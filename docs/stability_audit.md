@@ -62,3 +62,10 @@ See `docs/validation.md`.
 - Apple Speech service outages (1101/1107) may exhaust recovery after 8 attempts — user must toggle Always again.
 - Enhanced (non on-device) mode quality depends on Apple network speech availability.
 - Menu bar still requires Cocoa main thread; if pywebview changes threading, re-validate.
+
+## Parked option (not implemented)
+
+**Wake → Dictation handoff:** use continuous Apple Speech only to detect the wake word `VEGA`, then release the mic and trigger macOS Dictation for the command (same quality path as the system Dictation control). Resume Always Listening afterward.
+
+Why parked: needs mic handoff, accessibility/shortcut simulation, focus management, and a two-phase UX (`VEGA` then command). Revisit when Always Listening quality is the main gap.
+
