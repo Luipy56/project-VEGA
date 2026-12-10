@@ -71,6 +71,11 @@
           <span class="toggle-track" aria-hidden="true"></span>
           <span class="toggle-text">Execute</span>
         </label>
+        <label class="toggle" id="always-listen-main-label" title="Wake word VEGA — quick toggle">
+          <input type="checkbox" id="always-listen-main" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">Always</span>
+        </label>
         <button type="button" class="btn ghost" id="cancel-btn" disabled>Cancel</button>
         <button type="button" class="btn primary" id="run-btn">Run</button>
       </div>
@@ -132,10 +137,8 @@
     <label class="settings-field" for="always-locale">
       <span class="settings-field-label">Listen language</span>
       <select id="always-locale" class="settings-select">
-        <option value="es_ES">Español (España)</option>
-        <option value="en_US">English (US)</option>
-        <option value="ca_ES">Català</option>
-        <option value="es_MX">Español (México)</option>
+        <option value="es_ES">Español</option>
+        <option value="en_US">English</option>
       </select>
     </label>
     <label class="toggle settings-toggle" title="Off = Apple enhanced recognition (closer to the mic button). On = on-device only.">

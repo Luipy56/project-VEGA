@@ -30,7 +30,11 @@ class UiLaunchOrderTests(unittest.TestCase):
         js = (ROOT / "ui_assets" / "app.js").read_text(encoding="utf-8")
         self.assertIn("startAlwaysPoll", js)
         self.assertIn("set_always_listen_locale", ui)
-        self.assertIn("always-locale", (ROOT / "ui_assets" / "index.html").read_text(encoding="utf-8"))
+        html = (ROOT / "ui_assets" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("always-locale", html)
+        self.assertIn("always-listen-main", html)
+        self.assertNotIn("ca_ES", html)
+        self.assertNotIn("es_MX", html)
 
 
 

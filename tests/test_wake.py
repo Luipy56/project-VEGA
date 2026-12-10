@@ -44,6 +44,6 @@ class LocaleConfigTests(unittest.TestCase):
 
         self.assertEqual(normalize_locale("es"), "es_ES")
         self.assertEqual(normalize_locale("en-US"), "en_US")
-        self.assertEqual(normalize_locale("ca_ES"), "ca_ES")
+        self.assertEqual(normalize_locale("ca_ES"), "es_ES")
 
 

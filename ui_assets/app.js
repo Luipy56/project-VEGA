@@ -38,6 +38,7 @@
     settingsBackdrop: document.getElementById("settings-backdrop"),
     settingsClose: document.getElementById("settings-close"),
     alwaysListen: document.getElementById("always-listen"),
+    alwaysListenMain: document.getElementById("always-listen-main"),
     alwaysHint: document.getElementById("always-listen-hint"),
     alwaysLocale: document.getElementById("always-locale"),
     alwaysOnDevice: document.getElementById("always-on-device"),
@@ -445,6 +446,7 @@
     const phase = info.phase || info.always_listen_phase || (enabled ? "listening" : "disabled");
     const heard = info.last_text || info.always_listen_last_text || "";
     if (els.alwaysListen) els.alwaysListen.checked = enabled;
+    if (els.alwaysListenMain) els.alwaysListenMain.checked = enabled;
     if (els.statusAlways) {
       els.statusAlways.hidden = !enabled;
       els.statusAlways.textContent = enabled ? (phase === "listening" ? "Listening" : phase) : "Listening";
@@ -668,27 +670,44 @@
     });
   }
 
-  if (els.alwaysListen) {
-    els.alwaysListen.addEventListener("change", async () => {
-      if (!apiReady()) return;
-      const enabled = !!els.alwaysListen.checked;
-      try {
-        const info = await window.pywebview.api.set_always_listen(enabled);
-        applyAlwaysListen(info);
-        if (enabled && !(info && info.error)) {
-          startAlwaysPoll();
-        } else {
-          stopAlwaysPoll();
-        }
-        if (info && info.error) {
-          els.alwaysListen.checked = false;
-          stopAlwaysPoll();
-        }
-      } catch (err) {
-        els.alwaysListen.checked = false;
+  async function toggleAlwaysListen(enabled, sourceEl) {
+    if (!apiReady()) return;
+    // Keep both switches visually in sync while the request runs.
+    if (els.alwaysListen) els.alwaysListen.checked = enabled;
+    if (els.alwaysListenMain) els.alwaysListenMain.checked = enabled;
+    try {
+      const info = await window.pywebview.api.set_always_listen(enabled);
+      applyAlwaysListen(info);
+      if (enabled && !(info && info.error)) {
+        startAlwaysPoll();
+      } else {
         stopAlwaysPoll();
-        if (els.alwaysHint) els.alwaysHint.textContent = String(err);
       }
+      if (info && info.error) {
+        if (els.alwaysListen) els.alwaysListen.checked = false;
+        if (els.alwaysListenMain) els.alwaysListenMain.checked = false;
+        stopAlwaysPoll();
+      }
+    } catch (err) {
+      if (els.alwaysListen) els.alwaysListen.checked = false;
+      if (els.alwaysListenMain) els.alwaysListenMain.checked = false;
+      stopAlwaysPoll();
+      if (els.alwaysHint) els.alwaysHint.textContent = String(err);
+      if (sourceEl === els.alwaysListenMain && els.resultDetail) {
+        els.resultDetail.textContent = String(err);
+      }
+    }
+  }
+
+  if (els.alwaysListen) {
+    els.alwaysListen.addEventListener("change", () => {
+      toggleAlwaysListen(!!els.alwaysListen.checked, els.alwaysListen);
+    });
+  }
+
+  if (els.alwaysListenMain) {
+    els.alwaysListenMain.addEventListener("change", () => {
+      toggleAlwaysListen(!!els.alwaysListenMain.checked, els.alwaysListenMain);
     });
   }
 

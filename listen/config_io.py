@@ -6,10 +6,8 @@ import re
 from pathlib import Path
 
 ALLOWED_LOCALES = {
-    "es_ES": "Español (España)",
-    "en_US": "English (US)",
-    "ca_ES": "Català",
-    "es_MX": "Español (México)",
+    "es_ES": "Español",
+    "en_US": "English",
 }
 
 
@@ -23,10 +21,11 @@ def normalize_locale(locale: str) -> str:
         "es_es": "es_ES",
         "en": "en_US",
         "en_us": "en_US",
-        "ca": "ca_ES",
-        "ca_es": "ca_ES",
-        "mx": "es_MX",
-        "es_mx": "es_MX",
+        # legacy values collapse to Spanish
+        "ca": "es_ES",
+        "ca_es": "es_ES",
+        "mx": "es_ES",
+        "es_mx": "es_ES",
     }
     return mapping.get(low, "es_ES")
 
