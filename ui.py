@@ -1,0 +1,261 @@
+"""Native macOS liquid-glass UI for project-VEGA (pywebview + WKWebView).
+
+Uses system vibrancy (NSVisualEffectView) for real backdrop blur. HTML/CSS
+provides frosted panels and edge lighting inspired by raro42/mac-stats (MIT).
+CommandService / Ollaya / tools stay in Python. Optional MLX Whisper runs only
+in an isolated short-lived subprocess via SpeechManager.
+"""
+
+from __future__ import annotations
+
+import atexit
+import json
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+from main import CommandService
+from speech.manager import MODE_DICTATION, MODE_WHISPER, SpeechManager, speech_deps_status
+
+ASSETS = Path(__file__).resolve().parent / "ui_assets"
+INDEX = ASSETS / "index.html"
+ROOT = Path(__file__).resolve().parent
+
+_INTENT_LABELS = {
+    "chrome_open": "Open Chrome",
+    "chrome_new_window": "New Chrome window",
+    "terminal_open": "Open Terminal",
+    "terminal_new_window": "New Terminal window",
+    "finder_open": "Open Finder",
+    "volume_up": "Volume up",
+    "volume_down": "Volume down",
+    "volume_mute": "Mute volume",
+}
+
+
+class VegaApi:
+    """Methods exposed to the WebKit page via pywebview.api."""
+
+    def __init__(
+        self,
+        service: CommandService,
+        speech: SpeechManager,
+        window_holder: dict[str, Any],
+    ) -> None:
+        self.service = service
+        self.speech = speech
+        self._window_holder = window_holder
+        self._active_handle = None
+        self._lock = threading.Lock()
+        self._compact_height = int(service.config.ui.get("window_height", 340))
+        self._details_height = int(service.config.ui.get("window_height_details", 480))
+        self._width = int(service.config.ui.get("window_width", 460))
+
+    def bootstrap(self) -> dict[str, Any]:
+        ok, msg = self.service.client.reachable()
+        mok, mmsg = self.service.client.model_available()
+        deps = speech_deps_status()
+        snap = self.speech.snapshot()
+        return {
+            "ollaya_ok": ok,
+            "model_ok": mok,
+            "ollaya_label": f"{'reachable' if ok else 'unreachable'} — {msg[:80]}",
+            "model_label": f"{'available' if mok else 'missing'} — {mmsg}",
+            "model": self.service.client.model,
+            "threshold": self.service.client.acceptance_threshold,
+            "base_url": self.service.client.base_url,
+            "speech_mode": snap.mode,
+            "speech_phase": snap.phase,
+            "whisper_ready": snap.whisper_ready,
+            "whisper_deps": deps,
+            "whisper_model": self.speech.model,
+            "worker_pid": snap.worker_pid,
+        }
+
+    def get_speech_status(self) -> dict[str, Any]:
+        snap = self.speech.snapshot()
+        deps = speech_deps_status()
+        return {
+            **snap.__dict__,
+            "whisper_deps": deps,
+            "worker_running": self.speech.worker_running(),
+        }
+
+    def set_speech_mode(self, mode: str) -> dict[str, Any]:
+        # Mode changes must not load Whisper — SpeechManager enforces that.
+        return self.speech.set_mode(mode)
+
+    def speech_toggle_record(self) -> dict[str, Any]:
+        # May block while the isolated worker runs; pywebview executes API
+        # methods on a worker thread so the UI can keep polling status.
+        return self.speech.toggle_record()
+
+    def speech_cancel(self) -> dict[str, Any]:
+        return self.speech.cancel()
+
+    def submit(self, text: str, execute: bool) -> dict[str, Any]:
+        text = (text or "").strip()
+        if not text:
+            return {
+                "state": "Rejected",
+                "transcript": "",
+                "intent": None,
+                "model_score": None,
+                "result_text": "Empty input",
+                "decide_ms": 0.0,
+                "tool_ms": 0.0,
+                "details_json": "—",
+            }
+
+        with self._lock:
+            handle = self.service.begin_request(execute_allowed=bool(execute))
+            if handle is None:
+                return {
+                    "state": "Error",
+                    "transcript": text,
+                    "intent": None,
+                    "model_score": None,
+                    "result_text": "Another request is active",
+                    "decide_ms": 0.0,
+                    "tool_ms": 0.0,
+                    "details_json": "—",
+                }
+            self._active_handle = handle
+
+        try:
+            outcome = self.service.process_text(
+                text,
+                handle,
+                execute_now=lambda: bool(execute),
+            )
+            return self._serialize_outcome(outcome)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "state": "Error",
+                "transcript": text,
+                "intent": None,
+                "model_score": None,
+                "result_text": str(exc),
+                "decide_ms": 0.0,
+                "tool_ms": 0.0,
+                "details_json": str(exc),
+            }
+        finally:
+            with self._lock:
+                if self._active_handle is handle:
+                    self.service.clear_active(handle)
+                    self._active_handle = None
+
+    def cancel(self) -> dict[str, str]:
+        # Cancel active classify and any Whisper work.
+        self.service.cancel()
+        self.speech.cancel()
+        with self._lock:
+            handle = self._active_handle
+            if handle is not None:
+                self.service.clear_active(handle)
+                self._active_handle = None
+        return {"state": "Cancelled"}
+
+    def set_details_open(self, open_: bool) -> None:
+        window = self._window_holder.get("window")
+        if window is None:
+            return
+        height = self._details_height if open_ else self._compact_height
+        try:
+            window.resize(self._width, height)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _serialize_outcome(self, outcome: Any) -> dict[str, Any]:
+        details = {
+            "confidence": outcome.confidence,
+            "decide_ms": round(outcome.decide_ms, 1),
+            "tool_ms": round(outcome.tool_ms, 1),
+            "server_eval_ms": None
+            if outcome.server_eval_ms is None
+            else round(outcome.server_eval_ms, 1),
+            "executed": outcome.executed,
+            "model": self.service.client.model,
+            "threshold": self.service.client.acceptance_threshold,
+            "preview_only_intents": sorted(self.service.preview_only_intents),
+            "input": self.speech.mode,
+            "intent_label": _INTENT_LABELS.get(outcome.intent or "", outcome.intent),
+            "raw_decision": outcome.raw_decision,
+        }
+        return {
+            "state": outcome.state,
+            "transcript": outcome.transcript,
+            "intent": outcome.intent,
+            "model_score": outcome.model_score,
+            "result_text": outcome.result_text,
+            "decide_ms": outcome.decide_ms,
+            "tool_ms": outcome.tool_ms,
+            "details_json": json.dumps(details, indent=2, ensure_ascii=False),
+        }
+
+
+def run_app(service: CommandService) -> int:
+    try:
+        import webview
+    except ImportError:
+        print(
+            "pywebview is required for the VEGA UI. Run ./install.sh",
+            file=sys.stderr,
+        )
+        return 1
+
+    if not INDEX.is_file():
+        print(f"Missing UI assets at {INDEX}", file=sys.stderr)
+        return 1
+
+    speech_cfg = service.config.raw.get("speech", {})
+    speech = SpeechManager(
+        mode=str(speech_cfg.get("input_mode", MODE_DICTATION)),
+        model=str(speech_cfg.get("whisper_model", "mlx-community/whisper-large-v3-turbo")),
+        language=str(speech_cfg.get("language", "auto")),
+        max_seconds=float(speech_cfg.get("max_seconds", 15.0)),
+        timeout_seconds=float(speech_cfg.get("timeout_seconds", 180.0)),
+        config_path=ROOT / "config.toml",
+    )
+    atexit.register(speech.shutdown)
+
+    width = int(service.config.ui.get("window_width", 460))
+    height = int(service.config.ui.get("window_height", 340))
+    on_top = bool(service.config.ui.get("always_on_top", False))
+
+    holder: dict[str, Any] = {}
+    api = VegaApi(service, speech, holder)
+
+    entry = str(INDEX.resolve())
+
+    window = webview.create_window(
+        title="\u2009",
+        url=entry,
+        js_api=api,
+        width=width,
+        height=height,
+        min_size=(400, 300),
+        resizable=True,
+        on_top=on_top,
+        text_select=True,
+        confirm_close=False,
+        background_color="#1c1c1e",
+        transparent=True,
+        vibrancy=True,
+        shadow=True,
+    )
+    holder["window"] = window
+
+    def _on_closing() -> None:
+        speech.shutdown()
+
+    try:
+        window.events.closing += _on_closing
+    except Exception:  # noqa: BLE001
+        pass
+
+    webview.start(debug=False)
+    speech.shutdown()
+    return 0

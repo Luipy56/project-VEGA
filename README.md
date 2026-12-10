@@ -1,0 +1,81 @@
+# project-VEGA (PoC)
+
+Local macOS command Pre-PoC: **text (typed, macOS Dictation, or optional MLX Whisper) → Ollaya (`laya:multilingual`) → fixed Python tools**.
+
+## Speech input
+
+| Mode | Default | Behavior |
+| --- | --- | --- |
+| **macOS Dictation** | Yes | Focus the command field, press the Dictation key/shortcut, speak, then Enter/Run. VEGA does not capture mic audio or load Whisper. |
+| **MLX Whisper** | Optional | Gear → Settings → MLX Whisper. Press the mic to record, press again to stop. Transcription is inserted for review — never auto-executed. |
+
+Whisper runs in a **short-lived isolated subprocess**. Selecting the mode does nothing until you record; after transcription the worker exits and releases model memory.
+
+## UI
+
+Compact native macOS utility window built with **pywebview** (WKWebView) and system **vibrancy** for a liquid-glass look. Python still owns Ollaya, intents, guards, and tools.
+
+Visual direction is inspired by [raro42/mac-stats](https://github.com/raro42/mac-stats) (MIT) — see `THIRD_PARTY_NOTICES.md`.
+
+## Install / run
+
+```bash
+cd project-VEGA
+./install.sh
+./run.sh
+```
+
+### Optional Whisper setup
+
+```bash
+./install-whisper.sh
+```
+
+This installs `mlx-whisper` + `sounddevice` and downloads model weights (`mlx-community/whisper-large-v3-turbo` by default). Mode switches never download models.
+
+```bash
+./run.sh --text "Abre Chrome" --dry-run
+./run.sh --evaluate tests/eval_intents.jsonl
+.venv/bin/python -m unittest tests.test_core tests.test_speech_isolation -v
+```
+
+## Workflow
+
+1. Focus the **command** field (focused on launch).
+2. **Dictation (default):** type, or press the **macOS Dictation** key and speak.
+3. **Whisper (optional):** open the gear Settings popover, choose MLX Whisper, use the mic button to record/stop.
+4. Press **Enter** or **Run** after the text is in the field.
+5. With **Execute** off (default), VEGA only previews the intent.
+6. Enable **Execute** to run supported tools.
+7. **Details** (collapsed by default) shows Ollaya / timing / worker diagnostics.
+
+Enter waits briefly so Dictation can finish inserting text before submit. First Whisper transcription after install incurs model-load latency in the worker (by design).
+
+## Permissions
+
+| Need | Why |
+| --- | --- |
+| **Dictation** (System Settings → Keyboard → Dictation) | System inserts text into the WebKit field |
+| **Microphone** for Dictation | Granted to macOS Dictation, not to VEGA’s Python process |
+| **Microphone** for Whisper | Granted to the Terminal/IDE that launches Python when Record is used |
+| **Automation** | Chrome / Terminal / Finder / volume when Execute is on |
+
+## Configuration
+
+`config.toml` `[speech]`:
+
+- `input_mode` — `macos_dictation` (default) or `mlx_whisper`
+- `whisper_model` — HF repo / local path (must be cached unless installed via `install-whisper.sh`)
+- `language` — `auto` | `en` | `es`
+- `max_seconds`, `timeout_seconds`
+
+## Frozen classifier settings
+
+Catalogue, threshold (`0.55`), and lexical guards are frozen. `chrome_new_window` and `terminal_new_window` remain **preview-only**.
+
+## Notes
+
+- Console line `error messaging the mach port for IMKCFRunLoopWakeUpReliable` is benign macOS Input Method Kit noise during Dictation/IME. `./run.sh` filters it; set `VEGA_SHOW_OS_LOGS=1` to show OS logs.
+- Model score = `probabilities[selected]`; API `confidence` only in Details.
+- Rejection eval files under `tests/` are development/regression, not an independent final hold-out.
+- Optional `always_on_top` lives in `config.toml` `[ui]` (default off).

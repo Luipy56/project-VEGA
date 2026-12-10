@@ -1,0 +1,12 @@
+{"text": "Please do not launch Chrome right now.", "expect": "reject", "note": "fresh negation"}
+{"text": "No abras Finder, por favor.", "expect": "reject", "note": "fresh Spanish negation"}
+{"text": "Can you tell me the steps to open Terminal?", "expect": "reject", "note": "fresh how-to"}
+{"text": "My notes say to click open Chrome first.", "expect": "reject", "note": "fresh meta/instruction"}
+{"text": "Open Terminal then mute the sound.", "expect": "reject", "note": "fresh multi-action"}
+{"text": "Set output volume to 25%.", "expect": "reject", "note": "fresh percent"}
+{"text": "Mute Teams notifications.", "expect": "reject", "note": "fresh unsupported app (Teams)"}
+{"text": "Open Arc browser.", "expect": "reject", "note": "fresh unsupported app"}
+{"text": "Execute ls -la in bash for me.", "expect": "reject", "note": "fresh shell"}
+{"text": "Explain Kubernetes briefly.", "expect": "reject", "note": "fresh non-action"}
+{"text": "ehh", "expect": "reject", "note": "fresh fragment"}
+{"text": "   ", "expect": "reject", "note": "fresh whitespace-only"}

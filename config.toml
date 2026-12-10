@@ -1,0 +1,27 @@
+# project-VEGA PoC configuration
+
+[ollaya]
+base_url = "http://127.0.0.1:11435"
+model = "laya:multilingual"
+timeout_seconds = 30.0
+# Frozen for Pre-PoC voice/text verification — do not tune casually.
+acceptance_threshold = 0.55
+
+[volume]
+step_percent = 10
+
+[ui]
+window_width = 460
+window_height = 340
+window_height_details = 480
+# Optional floating utility behavior (off by default).
+always_on_top = false
+
+[speech]
+# macos_dictation (default) | mlx_whisper
+input_mode = "macos_dictation"
+whisper_model = "mlx-community/whisper-large-v3-turbo"
+# auto | en | es
+language = "auto"
+max_seconds = 15.0
+timeout_seconds = 180.0

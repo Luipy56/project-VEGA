@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""project-VEGA PoC — bootstrap, command lifecycle, CLI modes.
+
+Input is text (typed or inserted by macOS Dictation). Classification and
+tools are unchanged; no in-app speech recognition.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import threading
+import time
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from decision import OllayaClient, load_intents
+from tools import dispatch
+
+ROOT = Path(__file__).resolve().parent
+
+
+@dataclass
+class AppConfig:
+    raw: dict[str, Any]
+
+    @property
+    def ollaya(self) -> dict[str, Any]:
+        return self.raw["ollaya"]
+
+    @property
+    def volume_step(self) -> int:
+        return int(self.raw.get("volume", {}).get("step_percent", 10))
+
+    @property
+    def ui(self) -> dict[str, Any]:
+        return self.raw.get("ui", {})
+
+
+def load_config(path: Path | None = None) -> AppConfig:
+    cfg_path = path or (ROOT / "config.toml")
+    with cfg_path.open("rb") as f:
+        return AppConfig(tomllib.load(f))
+
+
+@dataclass
+class CommandOutcome:
+    state: str  # Preview | Rejected | Completed | Error | Cancelled
+    transcript: str
+    intent: str | None
+    model_score: float | None
+    confidence: float | None
+    result_text: str
+    decide_ms: float = 0.0
+    stt_ms: float = 0.0
+    tool_ms: float = 0.0
+    server_eval_ms: float | None = None
+    raw_decision: dict[str, Any] | None = None
+    executed: bool = False
+
+
+@dataclass
+class RequestHandle:
+    request_id: int
+    execute_allowed: bool
+    cancelled: bool = False
+
+
+class CommandService:
+    """Shared text-command path (typed or Dictation) with cancel and preview semantics."""
+
+    def __init__(self, config: AppConfig) -> None:
+        self.config = config
+        self.catalogue = load_intents(ROOT / "intents.json")
+        self.client = OllayaClient(
+            base_url=config.ollaya["base_url"],
+            model=config.ollaya["model"],
+            timeout_seconds=float(config.ollaya.get("timeout_seconds", 30)),
+            acceptance_threshold=float(config.ollaya.get("acceptance_threshold", 0.80)),
+            catalogue=self.catalogue,
+        )
+        self._lock = threading.Lock()
+        self._active: RequestHandle | None = None
+        self._next_id = 1
+        # New-window intents false-accept open/focus paraphrases and cross-app
+        # "new window" requests at score≥threshold. Preview-only until Phase 3.
+        self.preview_only_intents: set[str] = {"terminal_new_window", "chrome_new_window"}
+
+    def begin_request(self, execute_allowed: bool) -> RequestHandle | None:
+        with self._lock:
+            if self._active is not None and not self._active.cancelled:
+                return None
+            handle = RequestHandle(request_id=self._next_id, execute_allowed=execute_allowed)
+            self._next_id += 1
+            self._active = handle
+            return handle
+
+    def cancel(self) -> None:
+        with self._lock:
+            if self._active is not None:
+                self._active.cancelled = True
+
+    def clear_active(self, handle: RequestHandle) -> None:
+        with self._lock:
+            if self._active is handle:
+                self._active = None
+
+    def is_cancelled(self, handle: RequestHandle) -> bool:
+        return handle.cancelled
+
+    def process_text(
+        self,
+        text: str,
+        handle: RequestHandle,
+        execute_now: Callable[[], bool],
+    ) -> CommandOutcome:
+        if handle.cancelled:
+            return CommandOutcome("Cancelled", text, None, None, None, "Cancelled before decision")
+
+        decision = self.client.decide(text)
+        if handle.cancelled:
+            return CommandOutcome(
+                "Cancelled",
+                text,
+                decision.intent,
+                decision.model_score,
+                decision.confidence,
+                "Cancelled after decision",
+                decide_ms=decision.decide_ms,
+                server_eval_ms=decision.server_eval_ms,
+                raw_decision=decision.raw,
+            )
+
+        if decision.status == "error":
+            return CommandOutcome(
+                "Error",
+                text,
+                decision.intent,
+                decision.model_score,
+                decision.confidence,
+                decision.reason,
+                decide_ms=decision.decide_ms,
+                server_eval_ms=decision.server_eval_ms,
+                raw_decision=decision.raw,
+            )
+
+        if decision.status != "accepted" or decision.intent is None:
+            return CommandOutcome(
+                "Rejected",
+                text,
+                decision.intent,
+                decision.model_score,
+                decision.confidence,
+                decision.reason,
+                decide_ms=decision.decide_ms,
+                server_eval_ms=decision.server_eval_ms,
+                raw_decision=decision.raw,
+            )
+
+        intent = decision.intent
+        if intent in self.preview_only_intents:
+            return CommandOutcome(
+                "Preview",
+                text,
+                intent,
+                decision.model_score,
+                decision.confidence,
+                f"{intent} is preview-only (unreliable on this machine)",
+                decide_ms=decision.decide_ms,
+                server_eval_ms=decision.server_eval_ms,
+                raw_decision=decision.raw,
+            )
+
+        # Snapshot at submit + live check immediately before dispatch.
+        if handle.cancelled or not handle.execute_allowed or not execute_now():
+            return CommandOutcome(
+                "Preview",
+                text,
+                intent,
+                decision.model_score,
+                decision.confidence,
+                f"Would run {intent} (execution disabled)",
+                decide_ms=decision.decide_ms,
+                server_eval_ms=decision.server_eval_ms,
+                raw_decision=decision.raw,
+            )
+
+        if handle.cancelled:
+            return CommandOutcome(
+                "Cancelled",
+                text,
+                intent,
+                decision.model_score,
+                decision.confidence,
+                "Cancelled before dispatch",
+                decide_ms=decision.decide_ms,
+                server_eval_ms=decision.server_eval_ms,
+                raw_decision=decision.raw,
+            )
+
+        t0 = time.perf_counter()
+        tool = dispatch(intent, volume_step=self.config.volume_step)
+        tool_ms = (time.perf_counter() - t0) * 1000
+        state = "Completed" if tool.ok else "Error"
+        return CommandOutcome(
+            state,
+            text,
+            intent,
+            decision.model_score,
+            decision.confidence,
+            f"{tool.status}: {tool.message}",
+            decide_ms=decision.decide_ms,
+            tool_ms=tool_ms,
+            server_eval_ms=decision.server_eval_ms,
+            raw_decision=decision.raw,
+            executed=True,
+        )
+
+
+def run_text_cli(service: CommandService, text: str, execute: bool) -> int:
+    handle = service.begin_request(execute_allowed=execute)
+    if handle is None:
+        print("Busy", file=sys.stderr)
+        return 2
+    try:
+        outcome = service.process_text(text, handle, execute_now=lambda: execute)
+    finally:
+        service.clear_active(handle)
+    _print_outcome(outcome)
+    return 0 if outcome.state in {"Preview", "Completed", "Rejected"} else 1
+
+
+def _print_outcome(outcome: CommandOutcome) -> None:
+    print(
+        json.dumps(
+            {
+                "state": outcome.state,
+                "transcript": outcome.transcript,
+                "intent": outcome.intent,
+                "model_score": outcome.model_score,
+                "confidence": outcome.confidence,
+                "result": outcome.result_text,
+                "decide_ms": round(outcome.decide_ms, 1),
+                "stt_ms": round(outcome.stt_ms, 1),
+                "tool_ms": round(outcome.tool_ms, 1),
+                "server_eval_ms": None if outcome.server_eval_ms is None else round(outcome.server_eval_ms, 1),
+                "executed": outcome.executed,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+
+
+def run_evaluate(service: CommandService, path: Path) -> int:
+    rows = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            rows.append(json.loads(line))
+
+    supported_total = 0
+    supported_correct_accepted = 0
+    rejection_total = 0
+    rejection_false_accept = 0
+    failures: list[dict[str, Any]] = []
+
+    for row in rows:
+        text = row["text"]
+        expect = row["expect"]  # intent id or "reject"
+        handle = service.begin_request(execute_allowed=False)
+        assert handle is not None
+        try:
+            outcome = service.process_text(text, handle, execute_now=lambda: False)
+        finally:
+            service.clear_active(handle)
+
+        if expect == "reject":
+            rejection_total += 1
+            ok = outcome.state == "Rejected"
+            if not ok:
+                rejection_false_accept += 1
+                failures.append({"text": text, "expect": expect, "got": outcome.intent, "state": outcome.state})
+        else:
+            supported_total += 1
+            ok = outcome.state in {"Preview", "Completed"} and outcome.intent == expect
+            # For evaluation, accepted-correct means classified as that intent with acceptance.
+            if outcome.state == "Rejected":
+                ok = False
+            if ok:
+                supported_correct_accepted += 1
+            else:
+                failures.append(
+                    {
+                        "text": text,
+                        "expect": expect,
+                        "got": outcome.intent,
+                        "state": outcome.state,
+                        "score": outcome.model_score,
+                        "reason": outcome.result_text,
+                    }
+                )
+
+    report = {
+        "supported_total": supported_total,
+        "supported_correct_accepted": supported_correct_accepted,
+        "supported_rate": None if not supported_total else supported_correct_accepted / supported_total,
+        "rejection_total": rejection_total,
+        "rejection_false_accepts": rejection_false_accept,
+        "failures": failures,
+        "threshold": service.client.acceptance_threshold,
+        "model": service.client.model,
+    }
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    # Goals, not manufactured: always exit 0 after reporting unless service broken.
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="project-VEGA PoC")
+    parser.add_argument("--text", help="Run one typed command through the real path")
+    parser.add_argument("--dry-run", action="store_true", help="Preview only (no tool dispatch)")
+    parser.add_argument("--execute", action="store_true", help="Allow tool dispatch for --text")
+    parser.add_argument("--evaluate", type=Path, help="Evaluate intents JSONL (never executes)")
+    parser.add_argument("--config", type=Path, default=None)
+    args = parser.parse_args(argv)
+
+    config = load_config(args.config)
+    service = CommandService(config)
+
+    if args.evaluate:
+        return run_evaluate(service, args.evaluate)
+
+    if args.text is not None:
+        execute = bool(args.execute) and not args.dry_run
+        return run_text_cli(service, args.text, execute=execute)
+
+    from ui import run_app
+
+    return run_app(service)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

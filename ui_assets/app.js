@@ -1,0 +1,540 @@
+(() => {
+  "use strict";
+
+  const DICTATION_SETTLE_MS = 280;
+  const MODE_DICTATION = "macos_dictation";
+  const MODE_WHISPER = "mlx_whisper";
+
+  const INTENT_LABELS = {
+    chrome_open: "Open Chrome",
+    chrome_new_window: "New Chrome window",
+    terminal_open: "Open Terminal",
+    terminal_new_window: "New Terminal window",
+    finder_open: "Open Finder",
+    volume_up: "Volume up",
+    volume_down: "Volume down",
+    volume_mute: "Mute volume",
+    unknown: "Unknown",
+    unsupported_app: "Unsupported app",
+    meta_or_negation: "Not actionable",
+  };
+
+  const els = {
+    command: document.getElementById("command"),
+    runBtn: document.getElementById("run-btn"),
+    cancelBtn: document.getElementById("cancel-btn"),
+    execute: document.getElementById("execute"),
+    statusDot: document.getElementById("status-dot"),
+    statusLabel: document.getElementById("status-label"),
+    modePill: document.getElementById("mode-pill"),
+    resultBadge: document.getElementById("result-badge"),
+    resultAction: document.getElementById("result-action"),
+    resultDetail: document.getElementById("result-detail"),
+    resultCommand: document.getElementById("result-command"),
+    settingsBtn: document.getElementById("settings-btn"),
+    settingsPanel: document.getElementById("settings-panel"),
+    settingsBackdrop: document.getElementById("settings-backdrop"),
+    settingsClose: document.getElementById("settings-close"),
+    detailsToggle: document.getElementById("details-toggle"),
+    detailsBody: document.getElementById("details-body"),
+    modeDictation: document.getElementById("mode-dictation"),
+    modeWhisper: document.getElementById("mode-whisper"),
+    whisperDeps: document.getElementById("whisper-deps"),
+    composerTools: document.getElementById("composer-tools"),
+    micBtn: document.getElementById("mic-btn"),
+    levelFill: document.getElementById("level-fill"),
+    hintText: document.getElementById("hint-text"),
+    dOllaya: document.getElementById("d-ollaya"),
+    dModel: document.getElementById("d-model"),
+    dSpeech: document.getElementById("d-speech"),
+    dWorker: document.getElementById("d-worker"),
+    dScore: document.getElementById("d-score"),
+    dDecide: document.getElementById("d-decide"),
+    dTool: document.getElementById("d-tool"),
+    dThreshold: document.getElementById("d-threshold"),
+    dRaw: document.getElementById("d-raw"),
+  };
+
+  let busy = false;
+  let speechBusy = false;
+  let submitTimer = null;
+  let lastEditAt = 0;
+  let detailsOpen = false;
+  let settingsOpen = false;
+  let speechMode = MODE_DICTATION;
+  let speechPhase = "idle";
+  let pollTimer = null;
+
+  function labelForIntent(intent) {
+    if (!intent) return "—";
+    return INTENT_LABELS[intent] || intent.replaceAll("_", " ");
+  }
+
+  function apiReady() {
+    return !!(window.pywebview && window.pywebview.api);
+  }
+
+  function setBusy(next) {
+    busy = next;
+    document.body.classList.toggle("is-busy", busy);
+    syncControls();
+  }
+
+  function syncControls() {
+    const blocked = busy || speechBusy;
+    els.runBtn.disabled = blocked;
+    els.command.disabled = busy;
+    els.execute.disabled = blocked;
+    const canCancel = busy || speechBusy || speechPhase === "recording";
+    els.cancelBtn.disabled = !canCancel;
+    els.micBtn.disabled =
+      busy ||
+      speechPhase === "loading_whisper" ||
+      speechPhase === "transcribing" ||
+      speechMode !== MODE_WHISPER;
+    if (els.modeDictation) els.modeDictation.disabled = blocked;
+    if (els.modeWhisper) els.modeWhisper.disabled = blocked;
+  }
+
+  function setStatus(state, label) {
+    const key = String(state || "ready").toLowerCase();
+    els.statusDot.dataset.state = key;
+    els.statusLabel.textContent = label || state || "Ready";
+  }
+
+  function toneForState(state) {
+    switch (String(state || "").toLowerCase()) {
+      case "completed":
+      case "success":
+      case "ready":
+        return "ok";
+      case "preview":
+      case "recording":
+        return "preview";
+      case "rejected":
+      case "loading_whisper":
+      case "transcribing":
+        return "warn";
+      case "error":
+      case "cancelled":
+        return "err";
+      default:
+        return "";
+    }
+  }
+
+  function applySpeechMode(mode, deps) {
+    speechMode = mode === MODE_WHISPER ? MODE_WHISPER : MODE_DICTATION;
+    document.body.dataset.speechMode = speechMode;
+    els.modeDictation.checked = speechMode === MODE_DICTATION;
+    els.modeWhisper.checked = speechMode === MODE_WHISPER;
+    els.composerTools.hidden = speechMode !== MODE_WHISPER;
+    els.modePill.textContent = speechMode === MODE_WHISPER ? "Whisper" : "Dictation";
+    els.hintText.textContent =
+      speechMode === MODE_WHISPER ? "MLX Whisper · mic to record" : "macOS Dictation";
+    els.dSpeech.textContent = speechMode;
+    if (deps) updateWhisperDeps(deps);
+    syncControls();
+  }
+
+  function updateWhisperDeps(deps) {
+    if (!deps) return;
+    if (deps.ready) {
+      els.whisperDeps.textContent = "Whisper packages installed. Model loads only when you record.";
+      els.whisperDeps.dataset.state = "ready";
+    } else {
+      const missing = [];
+      if (!deps.sounddevice) missing.push("sounddevice");
+      if (!deps.mlx_whisper) missing.push("mlx-whisper");
+      els.whisperDeps.textContent = `Optional install needed (${missing.join(", ")}). Run ./install-whisper.sh`;
+      els.whisperDeps.dataset.state = "missing";
+    }
+  }
+
+  function applySpeechPhase(snap) {
+    speechPhase = snap.phase || "idle";
+    document.body.dataset.speechPhase = speechPhase;
+    speechBusy =
+      speechPhase === "recording" ||
+      speechPhase === "loading_whisper" ||
+      speechPhase === "transcribing";
+
+    const labels = {
+      idle: "Ready",
+      recording: "Recording",
+      loading_whisper: "Loading Whisper",
+      transcribing: "Transcribing",
+      ready: "Ready",
+      error: "Error",
+    };
+    if (!busy) {
+      if (speechPhase === "idle" || speechPhase === "ready") {
+        setStatus(speechPhase === "error" ? "error" : "ready", labels[speechPhase] || "Ready");
+      } else {
+        setStatus(speechPhase, labels[speechPhase] || speechPhase);
+      }
+    }
+
+    if (typeof snap.level === "number") {
+      const pct = Math.min(100, Math.round(snap.level * 140));
+      els.levelFill.style.width = `${pct}%`;
+    }
+
+    els.dWorker.textContent = snap.worker_pid ? `pid ${snap.worker_pid}` : "none";
+    if (snap.message && (speechPhase === "error" || speechPhase === "ready")) {
+      els.resultDetail.textContent = snap.message;
+    }
+    if (snap.whisper_deps) updateWhisperDeps(snap.whisper_deps);
+    syncControls();
+  }
+
+  function applyOutcome(outcome) {
+    const state = outcome.state || "Error";
+    const badge = state === "Completed" ? "Success" : state;
+    els.resultBadge.textContent = badge;
+    els.resultBadge.dataset.tone = toneForState(state);
+    if (state === "Error" || state === "Cancelled") {
+      setStatus(state, state);
+    } else {
+      setStatus("ready", "Ready");
+    }
+
+    const intentLabel = labelForIntent(outcome.intent);
+    if (state === "Rejected" && !outcome.intent) {
+      els.resultAction.textContent = "No action";
+    } else if (outcome.intent) {
+      els.resultAction.textContent = intentLabel;
+    } else if (state === "Cancelled") {
+      els.resultAction.textContent = "Cancelled";
+    } else {
+      els.resultAction.textContent = "—";
+    }
+
+    els.resultDetail.textContent = outcome.result_text || "—";
+
+    if (outcome.transcript) {
+      els.resultCommand.hidden = false;
+      els.resultCommand.textContent = `“${outcome.transcript}”`;
+    } else {
+      els.resultCommand.hidden = true;
+      els.resultCommand.textContent = "";
+    }
+
+    const score =
+      outcome.model_score == null ? "—" : Number(outcome.model_score).toFixed(4);
+    els.dScore.textContent = score;
+    els.dDecide.textContent =
+      outcome.decide_ms == null ? "—" : `${Number(outcome.decide_ms).toFixed(1)} ms`;
+    els.dTool.textContent =
+      outcome.tool_ms == null || Number(outcome.tool_ms) === 0
+        ? "—"
+        : `${Number(outcome.tool_ms).toFixed(1)} ms`;
+    els.dRaw.textContent = outcome.details_json || "—";
+
+    if (["Preview", "Completed", "Rejected"].includes(state)) {
+      els.command.value = "";
+    }
+  }
+
+  function focusCommand() {
+    requestAnimationFrame(() => {
+      els.command.focus();
+      const len = els.command.value.length;
+      els.command.setSelectionRange(len, len);
+    });
+  }
+
+  function scheduleSubmit() {
+    if (submitTimer != null) clearTimeout(submitTimer);
+    submitTimer = setTimeout(submitSettled, DICTATION_SETTLE_MS);
+  }
+
+  async function submitSettled() {
+    submitTimer = null;
+    const age = performance.now() - lastEditAt;
+    if (age < DICTATION_SETTLE_MS) {
+      scheduleSubmit();
+      return;
+    }
+    await runNow();
+  }
+
+  async function runNow() {
+    if (busy || speechBusy) return;
+    const text = els.command.value.trim();
+    if (!text) {
+      setStatus("rejected", "Rejected");
+      els.resultBadge.textContent = "Rejected";
+      els.resultBadge.dataset.tone = "warn";
+      els.resultAction.textContent = "No action";
+      els.resultDetail.textContent = "Empty input";
+      els.resultCommand.hidden = true;
+      focusCommand();
+      return;
+    }
+    if (!apiReady()) {
+      setStatus("error", "Error");
+      els.resultDetail.textContent = "UI bridge not ready";
+      return;
+    }
+
+    setBusy(true);
+    setStatus("processing", "Processing");
+    els.resultBadge.textContent = "Processing";
+    els.resultBadge.dataset.tone = "warn";
+    els.resultAction.textContent = "Deciding…";
+    els.resultDetail.textContent = "Asking Ollaya";
+
+    try {
+      const outcome = await window.pywebview.api.submit(text, !!els.execute.checked);
+      applyOutcome(outcome || { state: "Error", result_text: "No response" });
+    } catch (err) {
+      setStatus("error", "Error");
+      els.resultBadge.textContent = "Error";
+      els.resultBadge.dataset.tone = "err";
+      els.resultAction.textContent = "Failed";
+      els.resultDetail.textContent = String(err && err.message ? err.message : err);
+    } finally {
+      setBusy(false);
+      focusCommand();
+    }
+  }
+
+  async function cancel() {
+    if (!apiReady()) return;
+    try {
+      await window.pywebview.api.cancel();
+    } catch (_) {
+      /* ignore */
+    }
+    setBusy(false);
+    speechBusy = false;
+    speechPhase = "idle";
+    document.body.dataset.speechPhase = "idle";
+    setStatus("cancelled", "Cancelled");
+    els.resultBadge.textContent = "Cancelled";
+    els.resultBadge.dataset.tone = "err";
+    els.resultAction.textContent = "Cancelled";
+    els.resultDetail.textContent = "Cancelled";
+    els.dWorker.textContent = "none";
+    syncControls();
+    focusCommand();
+  }
+
+  function setSettingsOpen(open) {
+    settingsOpen = open;
+    els.settingsPanel.hidden = !open;
+    els.settingsBackdrop.hidden = !open;
+    els.settingsBtn.setAttribute("aria-pressed", open ? "true" : "false");
+    // Settings is an overlay — never resize the main window for it.
+  }
+
+  function setDetailsOpen(open) {
+    detailsOpen = open;
+    els.detailsBody.hidden = !open;
+    els.detailsToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open && settingsOpen) setSettingsOpen(false);
+    if (apiReady() && window.pywebview.api.set_details_open) {
+      window.pywebview.api.set_details_open(open).catch(() => {});
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(async () => {
+      if (!apiReady()) return;
+      if (!(speechBusy || speechPhase === "recording")) {
+        if (speechPhase === "idle" || speechPhase === "ready" || speechPhase === "error") {
+          stopPolling();
+        }
+        return;
+      }
+      try {
+        const snap = await window.pywebview.api.get_speech_status();
+        applySpeechPhase(snap);
+      } catch (_) {
+        /* ignore */
+      }
+    }, 120);
+  }
+
+  function stopPolling() {
+    if (pollTimer != null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  async function toggleMic() {
+    if (!apiReady() || busy) return;
+    if (speechMode !== MODE_WHISPER) return;
+    els.micBtn.disabled = true;
+    try {
+      // Optimistic UI for start
+      if (speechPhase !== "recording") {
+        speechPhase = "recording";
+        document.body.dataset.speechPhase = "recording";
+        setStatus("recording", "Recording");
+        speechBusy = true;
+        syncControls();
+        startPolling();
+      } else {
+        setStatus("loading_whisper", "Loading Whisper");
+        speechPhase = "loading_whisper";
+        document.body.dataset.speechPhase = "loading_whisper";
+        speechBusy = true;
+        syncControls();
+        startPolling();
+      }
+      const result = await window.pywebview.api.speech_toggle_record();
+      applySpeechPhase(result);
+      if (result && result.ok && result.text) {
+        els.command.value = result.text;
+        els.resultBadge.textContent = "Transcribed";
+        els.resultBadge.dataset.tone = "ok";
+        els.resultAction.textContent = "Review transcript";
+        els.resultDetail.textContent = "Edit if needed, then press Enter or Run.";
+        els.resultCommand.hidden = false;
+        els.resultCommand.textContent = `“${result.text}”`;
+        focusCommand();
+      } else if (result && result.error && !result.cancelled) {
+        els.resultBadge.textContent = "Error";
+        els.resultBadge.dataset.tone = "err";
+        els.resultAction.textContent = "Whisper";
+        els.resultDetail.textContent = result.error;
+      }
+      if (!speechBusy) stopPolling();
+    } catch (err) {
+      speechBusy = false;
+      speechPhase = "error";
+      document.body.dataset.speechPhase = "error";
+      setStatus("error", "Error");
+      els.resultDetail.textContent = String(err && err.message ? err.message : err);
+      stopPolling();
+    } finally {
+      syncControls();
+    }
+  }
+
+  async function changeMode(mode) {
+    if (!apiReady()) {
+      applySpeechMode(mode);
+      return;
+    }
+    try {
+      const snap = await window.pywebview.api.set_speech_mode(mode);
+      applySpeechMode(snap.mode || mode, snap.whisper_deps);
+      applySpeechPhase(snap);
+      els.dWorker.textContent = "none";
+    } catch (err) {
+      els.resultDetail.textContent = String(err && err.message ? err.message : err);
+    }
+  }
+
+  async function bootstrap() {
+    if (!apiReady()) return;
+    try {
+      const info = await window.pywebview.api.bootstrap();
+      if (!info) return;
+      els.dOllaya.textContent = info.ollaya_label || "—";
+      els.dModel.textContent = info.model_label || "—";
+      els.dThreshold.textContent =
+        info.threshold == null ? "—" : String(info.threshold);
+      applySpeechMode(info.speech_mode || MODE_DICTATION, info.whisper_deps);
+      els.dWorker.textContent = info.worker_pid ? `pid ${info.worker_pid}` : "none";
+      if (info.ollaya_ok === false) {
+        setStatus("error", "Ollaya offline");
+      } else if (info.model_ok === false) {
+        setStatus("error", "Model missing");
+      } else {
+        setStatus("ready", "Ready");
+      }
+    } catch (err) {
+      els.dOllaya.textContent = `error: ${err}`;
+      setStatus("error", "Error");
+    }
+  }
+
+  els.command.addEventListener("input", () => {
+    lastEditAt = performance.now();
+    if (submitTimer != null) scheduleSubmit();
+  });
+
+  els.command.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      lastEditAt = performance.now();
+      scheduleSubmit();
+    }
+  });
+
+  els.runBtn.addEventListener("click", () => {
+    lastEditAt = performance.now();
+    scheduleSubmit();
+  });
+
+  els.cancelBtn.addEventListener("click", () => {
+    cancel();
+  });
+
+  els.micBtn.addEventListener("click", () => {
+    toggleMic();
+  });
+
+  els.modeDictation.addEventListener("change", () => {
+    if (els.modeDictation.checked) changeMode(MODE_DICTATION);
+  });
+  els.modeWhisper.addEventListener("change", () => {
+    if (els.modeWhisper.checked) changeMode(MODE_WHISPER);
+  });
+
+  els.detailsToggle.addEventListener("click", () => {
+    setDetailsOpen(!detailsOpen);
+  });
+
+  async function openSettings() {
+    setSettingsOpen(true);
+    if (!apiReady()) return;
+    try {
+      const snap = await window.pywebview.api.get_speech_status();
+      applySpeechMode(snap.mode || MODE_DICTATION, snap.whisper_deps);
+      applySpeechPhase(snap);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  els.settingsBtn.addEventListener("click", () => {
+    if (settingsOpen) setSettingsOpen(false);
+    else openSettings();
+  });
+
+  els.settingsClose.addEventListener("click", () => {
+    setSettingsOpen(false);
+    focusCommand();
+  });
+
+  els.settingsBackdrop.addEventListener("click", () => {
+    setSettingsOpen(false);
+    focusCommand();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && settingsOpen) {
+      setSettingsOpen(false);
+      focusCommand();
+    }
+  });
+
+  window.addEventListener("pywebviewready", () => {
+    bootstrap();
+    focusCommand();
+  });
+
+  if (apiReady()) {
+    bootstrap();
+    focusCommand();
+  } else {
+    focusCommand();
+  }
+})();

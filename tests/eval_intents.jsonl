@@ -1,0 +1,44 @@
+{"text": "Launch Google Chrome", "expect": "chrome_open"}
+{"text": "Focus Chrome please", "expect": "chrome_open"}
+{"text": "Pon Chrome delante", "expect": "chrome_open"}
+{"text": "Abre Google Chrome", "expect": "chrome_open"}
+{"text": "Create another Chrome window", "expect": "chrome_new_window"}
+{"text": "Please open a brand new Chrome window", "expect": "chrome_new_window"}
+{"text": "Ábreme una ventana nueva de Chrome", "expect": "chrome_new_window"}
+{"text": "Quiero una ventana nueva en Chrome", "expect": "chrome_new_window"}
+{"text": "Bring up Terminal", "expect": "terminal_open"}
+{"text": "Show me the Terminal app", "expect": "terminal_open"}
+{"text": "Abre la Terminal de macOS", "expect": "terminal_open"}
+{"text": "Muéstrame Terminal", "expect": "terminal_open"}
+{"text": "Make a new Terminal window", "expect": "terminal_new_window"}
+{"text": "Open another Terminal window", "expect": "terminal_new_window"}
+{"text": "Crea una ventana nueva de Terminal", "expect": "terminal_new_window"}
+{"text": "Abre otra ventana de Terminal", "expect": "terminal_new_window"}
+{"text": "Show Finder", "expect": "finder_open"}
+{"text": "Bring Finder to the front", "expect": "finder_open"}
+{"text": "Abre el Finder", "expect": "finder_open"}
+{"text": "Muéstrame Finder", "expect": "finder_open"}
+{"text": "Raise the volume", "expect": "volume_up"}
+{"text": "Make it louder", "expect": "volume_up"}
+{"text": "Sube un poco el volumen", "expect": "volume_up"}
+{"text": "Aumenta el volumen", "expect": "volume_up"}
+{"text": "Lower the volume", "expect": "volume_down"}
+{"text": "Make it quieter", "expect": "volume_down"}
+{"text": "Baja un poco el volumen", "expect": "volume_down"}
+{"text": "Reduce el volumen", "expect": "volume_down"}
+{"text": "Silence the speakers", "expect": "volume_mute"}
+{"text": "Mute audio now", "expect": "volume_mute"}
+{"text": "Silencia el audio", "expect": "volume_mute"}
+{"text": "Pon el sonido en silencio", "expect": "volume_mute"}
+{"text": "Don't open Chrome.", "expect": "reject"}
+{"text": "No abras Terminal.", "expect": "reject"}
+{"text": "How do I open Chrome?", "expect": "reject"}
+{"text": "The tutorial says ‘open Chrome’.", "expect": "reject"}
+{"text": "Open Chrome and lower the volume.", "expect": "reject"}
+{"text": "Set the volume to 37 percent.", "expect": "reject"}
+{"text": "Mute Slack notifications.", "expect": "reject"}
+{"text": "Open Safari.", "expect": "reject"}
+{"text": "Run this shell command.", "expect": "reject"}
+{"text": "What is Docker?", "expect": "reject"}
+{"text": "um", "expect": "reject"}
+{"text": "", "expect": "reject"}

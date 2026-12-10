@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ollaya Voice interface mockup</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0; padding: 18px 0; background: light-dark(#f2f3f6, #141519); }
+main { max-width: 736px; margin: auto; }
+</style>
+</head>
+<body><main>
+<div id="ollaya-voice-poc-preview" class="viz-dotted-background">
+  <style>
+    #ollaya-voice-poc-preview {
+      --ov-window: light-dark(#f8f8fa, #1d1e22);
+      --ov-panel: light-dark(#ffffff, #26272d);
+      --ov-text: light-dark(#24252c, #eeeeF2);
+      --ov-muted: light-dark(#62636d, #a4a5b1);
+      --ov-line: light-dark(#dedee5, #3b3c45);
+      --ov-accent: light-dark(#5559ad, #c0c2ff);
+      --ov-accent-text: light-dark(#ffffff, #20213d);
+      --ov-soft: light-dark(#eeeefa, #30314a);
+      --ov-good: light-dark(#30694b, #9ad0ae);
+      --ov-warn: light-dark(#88611e, #e1be7a);
+      --ov-shadow: light-dark(#1f20301c, #00000038);
+      box-sizing: border-box;
+      padding: 26px 12px 14px;
+      width: 100%;
+      color: var(--ov-text);
+      font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #ollaya-voice-poc-preview * { box-sizing: border-box; }
+    #ollaya-voice-poc-preview .ov-window {
+      width: min(460px, 100%);
+      margin: 0 auto;
+      background: var(--ov-window);
+      border: 1px solid var(--ov-line);
+      border-radius: 14px;
+      box-shadow: 0 10px 32px var(--ov-shadow);
+      overflow: hidden;
+    }
+    #ollaya-voice-poc-preview .ov-titlebar {
+      display: grid;
+      grid-template-columns: 58px 1fr 58px;
+      align-items: center;
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid var(--ov-line);
+    }
+    #ollaya-voice-poc-preview .ov-lights { display: flex; gap: 6px; }
+    #ollaya-voice-poc-preview .ov-lights span {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--ov-line);
+    }
+    #ollaya-voice-poc-preview .ov-title { text-align: center; font-weight: 500; }
+    #ollaya-voice-poc-preview .ov-version { text-align: right; color: var(--ov-muted); font-size: 11px; }
+    #ollaya-voice-poc-preview .ov-content { display: grid; gap: 18px; padding: 20px; }
+    #ollaya-voice-poc-preview .ov-connections {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      color: var(--ov-muted);
+      font-size: 12px;
+    }
+    #ollaya-voice-poc-preview .ov-connection { display: inline-flex; gap: 6px; align-items: center; }
+    #ollaya-voice-poc-preview .ov-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ov-good); }
+    #ollaya-voice-poc-preview .ov-listening { display: grid; justify-items: center; gap: 7px; padding: 0 0 4px; }
+    #ollaya-voice-poc-preview .ov-wave {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 54px;
+      width: 100%;
+    }
+    #ollaya-voice-poc-preview .ov-wave span { width: 4px; height: 5px; background: var(--ov-line); border-radius: 3px; }
+    #ollaya-voice-poc-preview[data-stage="listening"] .ov-wave span { height: var(--h); background: var(--ov-accent); }
+    #ollaya-voice-poc-preview .ov-stage { font-size: 18px; font-weight: 500; }
+    #ollaya-voice-poc-preview .ov-hint { color: var(--ov-muted); font-size: 12px; text-align: center; }
+    #ollaya-voice-poc-preview .ov-command {
+      background: var(--ov-panel);
+      padding: 14px;
+      border: 1px solid var(--ov-line);
+      border-radius: 10px;
+      display: grid;
+      gap: 10px;
+    }
+    #ollaya-voice-poc-preview .ov-small-label { color: var(--ov-muted); font-size: 12px; }
+    #ollaya-voice-poc-preview .ov-transcript { font-size: 16px; overflow-wrap: anywhere; min-height: 24px; }
+    #ollaya-voice-poc-preview .ov-divider { height: 1px; background: var(--ov-line); }
+    #ollaya-voice-poc-preview .ov-fact { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+    #ollaya-voice-poc-preview .ov-value { font-variant-numeric: tabular-nums; }
+    #ollaya-voice-poc-preview .ov-intent { color: var(--ov-accent); font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+    #ollaya-voice-poc-preview .ov-result { font-size: 12px; color: var(--ov-muted); min-height: 18px; overflow-wrap: anywhere; }
+    #ollaya-voice-poc-preview .ov-result[data-tone="done"] { color: var(--ov-good); }
+    #ollaya-voice-poc-preview .ov-result[data-tone="unknown"] { color: var(--ov-warn); }
+    #ollaya-voice-poc-preview .ov-buttons { display: flex; gap: 10px; align-items: center; }
+    #ollaya-voice-poc-preview button {
+      font: inherit;
+      padding: 9px 13px;
+      border: 1px solid var(--ov-line);
+      border-radius: 7px;
+      color: var(--ov-text);
+      background: var(--ov-panel);
+      white-space: normal;
+      min-height: 38px;
+    }
+    #ollaya-voice-poc-preview button:disabled { opacity: .45; }
+    #ollaya-voice-poc-preview .ov-record { flex: 1; background: var(--ov-accent); color: var(--ov-accent-text); border-color: transparent; font-weight: 500; }
+    #ollaya-voice-poc-preview .ov-typeform { display: grid; gap: 7px; }
+    #ollaya-voice-poc-preview .ov-inputrow { display: flex; gap: 8px; align-items: center; }
+    #ollaya-voice-poc-preview .ov-input {
+      flex: 1;
+      width: 0;
+      min-width: 0;
+      font: inherit;
+      color: var(--ov-text);
+      background: var(--ov-panel);
+      border: 1px solid var(--ov-line);
+      border-radius: 7px;
+      padding: 9px 10px;
+      min-height: 38px;
+    }
+    #ollaya-voice-poc-preview .ov-switchrow { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    #ollaya-voice-poc-preview .ov-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+    #ollaya-voice-poc-preview .ov-switch input { margin: 0; width: 16px; height: 16px; accent-color: var(--ov-accent); }
+    #ollaya-voice-poc-preview .ov-mode { font-size: 12px; color: var(--ov-muted); }
+    #ollaya-voice-poc-preview .ov-details { border-top: 1px solid var(--ov-line); padding-top: 12px; }
+    #ollaya-voice-poc-preview .ov-details summary { font-size: 12px; color: var(--ov-muted); }
+    #ollaya-voice-poc-preview .ov-detailbody { display: grid; gap: 7px; padding-top: 12px; font-size: 12px; }
+    #ollaya-voice-poc-preview .ov-note { color: var(--ov-muted); }
+    #ollaya-voice-poc-preview .ov-caption { margin: 12px 0 0; text-align: center; color: var(--ov-muted); font-size: 12px; }
+    @media (max-width: 380px) {
+      #ollaya-voice-poc-preview { padding-inline: 5px; }
+      #ollaya-voice-poc-preview .ov-content { padding: 15px; gap: 15px; }
+      #ollaya-voice-poc-preview .ov-titlebar { padding-inline: 12px; }
+    }
+    @media (pointer: coarse) {
+      #ollaya-voice-poc-preview button, #ollaya-voice-poc-preview .ov-input { min-height: 44px; }
+      #ollaya-voice-poc-preview .ov-input { font-size: 16px; }
+      #ollaya-voice-poc-preview .ov-switch, #ollaya-voice-poc-preview .ov-details summary { min-height: 44px; display: flex; align-items: center; }
+    }
+  </style>
+  <section class="ov-window" aria-label="Ollaya Voice interface mockup">
+    <header class="ov-titlebar">
+      <div class="ov-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="ov-title">Ollaya Voice</div>
+      <div class="ov-version">PoC 0.1</div>
+    </header>
+    <div class="ov-content">
+      <div class="ov-connections">
+        <span class="ov-connection"><span class="ov-dot" aria-hidden="true"></span>Ollaya ready</span>
+        <span class="ov-connection"><span class="ov-dot" aria-hidden="true"></span>Speech model ready</span>
+      </div>
+      <div class="ov-listening">
+        <div class="ov-wave" aria-hidden="true">
+          <span style="--h:8px"></span><span style="--h:13px"></span><span style="--h:20px"></span><span style="--h:14px"></span><span style="--h:29px"></span><span style="--h:39px"></span><span style="--h:23px"></span><span style="--h:45px"></span><span style="--h:32px"></span><span style="--h:48px"></span><span style="--h:25px"></span><span style="--h:36px"></span><span style="--h:18px"></span><span style="--h:31px"></span><span style="--h:24px"></span><span style="--h:13px"></span><span style="--h:18px"></span><span style="--h:8px"></span>
+        </div>
+        <div class="ov-stage" data-role="stage" role="status" aria-live="polite">Ready</div>
+        <div class="ov-hint" data-role="hint">Start recording, or type a command below.</div>
+      </div>
+      <div class="ov-command">
+        <div class="ov-small-label">Transcript</div>
+        <div class="ov-transcript" data-role="transcript">Abre Chrome</div>
+        <div class="ov-divider"></div>
+        <div class="ov-fact"><span class="ov-small-label">Detected intent</span><span class="ov-intent" data-role="intent">chrome_open</span></div>
+        <div class="ov-fact"><span class="ov-small-label">Model score</span><span class="ov-value" data-role="score">—</span></div>
+        <div class="ov-result" data-role="result" aria-live="polite">Example command. No action has run.</div>
+      </div>
+      <div class="ov-buttons">
+        <button type="button" class="ov-record cursor-interaction" data-role="record">Start recording</button>
+        <button type="button" class="cursor-interaction" data-role="cancel" disabled>Cancel</button>
+      </div>
+      <form class="ov-typeform" data-role="form">
+        <label class="ov-small-label" for="ov-poc-command">Test with text</label>
+        <div class="ov-inputrow">
+          <input id="ov-poc-command" class="ov-input" data-role="input" value="Abre Chrome" autocomplete="off" spellcheck="false" aria-describedby="ov-poc-demo-note">
+          <button type="submit" class="cursor-interaction" data-role="run">Run</button>
+        </div>
+      </form>
+      <div class="ov-switchrow">
+        <label class="ov-switch cursor-interaction"><input type="checkbox" data-role="execute">Execute actions</label>
+        <span class="ov-mode" data-role="mode">Preview only</span>
+      </div>
+      <details class="ov-details">
+        <summary class="cursor-interaction">Details</summary>
+        <div class="ov-detailbody">
+          <div class="ov-fact"><span>Decision model</span><span class="ov-intent">laya:multilingual</span></div>
+          <div class="ov-fact"><span>Transcription</span><span class="ov-value" data-role="stt-time">—</span></div>
+          <div class="ov-fact"><span>Decision</span><span class="ov-value" data-role="decision-time">—</span></div>
+          <div class="ov-fact"><span>Tool</span><span class="ov-value" data-role="tool-time">—</span></div>
+          <div class="ov-note">Illustrative timings and uncalibrated model scores.</div>
+        </div>
+      </details>
+    </div>
+  </section>
+  <p class="ov-caption" id="ov-poc-demo-note">Interactive mockup · simulated data · no microphone or system access</p>
+  <script>
+    (() => {
+      const root = document.getElementById('ollaya-voice-poc-preview');
+      const el = (name) => root.querySelector('[data-role="' + name + '"]');
+      const timers = new Set();
+      let phase = 'ready';
+      let generation = 0;
+      const later = (fn, delay) => {
+        const id = setTimeout(() => { timers.delete(id); fn(); }, delay);
+        timers.add(id);
+      };
+      const clearTimers = () => { timers.forEach(clearTimeout); timers.clear(); generation += 1; };
+      const stage = (value, label, hint) => {
+        phase = value;
+        root.dataset.stage = value;
+        el('stage').textContent = label;
+        el('hint').textContent = hint;
+      };
+      const lock = (busy) => {
+        el('run').disabled = busy;
+        el('input').disabled = busy;
+        el('execute').disabled = busy;
+        el('cancel').disabled = !busy;
+      };
+      const clearMetrics = () => {
+        ['score', 'stt-time', 'decision-time', 'tool-time'].forEach(name => { el(name).textContent = '—'; });
+        el('result').dataset.tone = '';
+      };
+      const classifyDemo = (text) => {
+        const t = text.trim().toLowerCase();
+        if (!t || /\b(don't|do not|no|never|and|y|then|luego)\b/.test(t)) return ['unknown', 'No supported single command in this demo.'];
+        if (/chrome/.test(t)) return /new|nueva/.test(t)
+          ? ['chrome_new_window', 'Demo: new Chrome window opened.']
+          : ['chrome_open', 'Demo: Chrome brought forward.'];
+        if (/terminal/.test(t)) return /new|nueva|nuevo/.test(t)
+          ? ['terminal_new_window', 'Demo: new Terminal window opened.']
+          : ['terminal_open', 'Demo: Terminal brought forward.'];
+        if (/mute|silencia/.test(t)) return ['volume_mute', 'Demo: system audio muted.'];
+        if (/volume|volumen|sound|sonido/.test(t)) {
+          if (/up|sube|raise|louder/.test(t)) return ['volume_up', 'Demo: volume increased by 10 points.'];
+          if (/down|baja|lower|quieter/.test(t)) return ['volume_down', 'Demo: volume decreased by 10 points.'];
+        }
+        return ['unknown', 'No supported single command in this demo.'];
+      };
+      const process = (text, voice) => {
+        clearTimers();
+        const request = generation;
+        lock(true);
+        clearMetrics();
+        el('record').disabled = true;
+        el('record').textContent = 'Processing…';
+        el('intent').textContent = '—';
+        el('result').textContent = 'Demo sequence in progress.';
+        stage(voice ? 'transcribing' : 'deciding', voice ? 'Transcribing…' : 'Deciding…', voice ? 'Turning speech into a command.' : 'Selecting one supported action.');
+        el('transcript').textContent = voice ? '…' : text || '(empty)';
+        later(() => {
+          if (request !== generation) return;
+          el('transcript').textContent = text || '(empty)';
+          el('stt-time').textContent = voice ? '286 ms · demo' : 'Skipped · text input';
+          stage('deciding', 'Deciding…', 'Selecting one supported action.');
+          later(() => {
+            if (request !== generation) return;
+            const [intent, result] = classifyDemo(text);
+            el('intent').textContent = intent;
+            el('score').textContent = intent === 'unknown' ? '0.61 · demo' : '0.94 · demo';
+            el('decision-time').textContent = '34 ms · demo';
+            const shouldExecute = el('execute').checked && intent !== 'unknown';
+            if (shouldExecute) stage('executing', 'Executing…', 'Demonstrating the tool result.');
+            later(() => {
+              if (request !== generation) return;
+              if (intent === 'unknown') {
+                stage('unknown', 'Not supported', 'Try one simple application or volume command.');
+                el('result').textContent = result + ' Nothing executed.';
+                el('result').dataset.tone = 'unknown';
+              } else {
+                stage('ready', shouldExecute ? 'Done' : 'Preview only', shouldExecute ? 'Simulated completion. No system action occurred.' : 'Intent selected. Execution is switched off.');
+                el('result').textContent = shouldExecute ? result : 'Would execute ' + intent + '. Nothing executed.';
+                el('result').dataset.tone = 'done';
+                if (shouldExecute) el('tool-time').textContent = '68 ms · demo';
+              }
+              el('record').disabled = false;
+              el('record').textContent = 'Start recording';
+              lock(false);
+            }, shouldExecute ? 360 : 100);
+          }, 480);
+        }, voice ? 450 : 80);
+      };
+      el('record').addEventListener('click', () => {
+        if (phase === 'listening') { process('Abre Chrome', true); return; }
+        clearTimers();
+        clearMetrics();
+        lock(true);
+        stage('listening', 'Listening…', 'Click Stop & process to finish this demo recording.');
+        el('record').textContent = 'Stop & process';
+        el('transcript').textContent = '…';
+        el('intent').textContent = '—';
+        el('result').textContent = 'Microphone simulation only.';
+      });
+      el('cancel').addEventListener('click', () => {
+        clearTimers();
+        clearMetrics();
+        stage('ready', 'Ready', 'Recording or processing cancelled.');
+        el('record').disabled = false;
+        el('record').textContent = 'Start recording';
+        el('transcript').textContent = '—';
+        el('intent').textContent = '—';
+        el('result').textContent = 'Cancelled. Nothing executed.';
+        lock(false);
+      });
+      el('form').addEventListener('submit', event => { event.preventDefault(); if (!el('run').disabled) process(el('input').value, false); });
+      el('execute').addEventListener('change', () => { el('mode').textContent = el('execute').checked ? 'Execution demo' : 'Preview only'; });
+    })();
+  </script>
+</div>
+
+</main></body>
+</html>

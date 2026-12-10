@@ -1,0 +1,61 @@
+{
+  "question_id": "intent",
+  "instructions": "Choose the single best label. Spanish and English are equal.\n\nterminal_open / chrome_open / finder_open = bring the app forward (show/open/focus). Use *_new_window only when the utterance explicitly asks for a new/another window (nueva/otra ventana).\n\nvolume_up = louder / sube / aumenta. volume_down = quieter / baja / lower / reduce. volume_mute = silence/mute speakers only.\n\nunsupported_app ONLY if the user names a third-party or other app as the target (Safari, Slack, Docker, Firefox, …) — never for volume/Finder/Terminal/Chrome phrasing.\nmeta_or_negation = don't/no, how-to, tutorial quotes, multi-step, percent levels, shell commands.\nunknown = unclear fragments only.",
+  "intents": [
+    {
+      "id": "chrome_open",
+      "description": "Open, launch, focus, or switch to Google Chrome / Abre Chrome / Pon Chrome delante. Includes 'Abre Google Chrome'. Not a new window. Not Safari.",
+      "examples": ["Open Chrome", "Switch to Chrome", "Abre Chrome", "Abre Google Chrome", "Pon Chrome delante"]
+    },
+    {
+      "id": "chrome_new_window",
+      "description": "Explicitly create a new/another Chrome window / ventana nueva de Chrome. Must mention new/another/nueva window for Chrome.",
+      "examples": ["Open a new Chrome window", "Abre una ventana nueva de Chrome", "New Chrome window"]
+    },
+    {
+      "id": "terminal_open",
+      "description": "Open, show, or focus Terminal (Bring up Terminal, Show me the Terminal app, Abre Terminal, Muéstrame Terminal). No 'new window' wording.",
+      "examples": ["Open Terminal", "Abre Terminal", "Show Terminal", "Bring up Terminal", "Show me the Terminal app", "Muéstrame Terminal"]
+    },
+    {
+      "id": "terminal_new_window",
+      "description": "Explicit new/another Terminal window only (Open another Terminal window, ventana nueva de Terminal). Not mere show/open Terminal.",
+      "examples": ["Open a new Terminal window", "Abre una ventana nueva de Terminal", "New Terminal window", "Open another Terminal window"]
+    },
+    {
+      "id": "finder_open",
+      "description": "Open or show Finder (Show Finder, Bring Finder to the front, Abre Finder, Muéstrame Finder, Abre el Finder).",
+      "examples": ["Open Finder", "Show Finder", "Abre Finder", "Muéstrame Finder", "Bring Finder to the front"]
+    },
+    {
+      "id": "volume_up",
+      "description": "Increase loudness: turn up, louder, raise volume, sube el volumen, sube un poco el volumen, aumenta el volumen. Not mute. Not a percent.",
+      "examples": ["Turn up the volume", "Make it louder", "Sube el volumen", "Sube un poco el volumen", "Aumenta el volumen"]
+    },
+    {
+      "id": "volume_down",
+      "description": "Decrease loudness: turn down, lower, quieter, baja el volumen, baja un poco el volumen, reduce el volumen. Not mute. Not a percent.",
+      "examples": ["Turn down the volume", "Lower the volume", "Make it quieter", "Baja el volumen", "Baja un poco el volumen", "Reduce el volumen"]
+    },
+    {
+      "id": "volume_mute",
+      "description": "Mute or silence the speakers / silencia el audio / pon el sonido en silencio. Not Slack. Not volume up/down.",
+      "examples": ["Mute the sound", "Silence the speakers", "Silencia el audio", "Mute"]
+    },
+    {
+      "id": "unsupported_app",
+      "description": "User asks to open or control a named app that is not Chrome, Terminal, or Finder — e.g. Safari, Slack, Docker, Firefox. Do not use for volume phrases.",
+      "examples": ["Open Safari.", "Open Firefox", "What is Docker?"]
+    },
+    {
+      "id": "meta_or_negation",
+      "description": "Negation, how-to question, tutorial quote, multi-action sentence, arbitrary volume percent, or shell-command request.",
+      "examples": ["Don't open Chrome.", "How do I open Chrome?", "Open Chrome and lower the volume.", "Set the volume to 37 percent."]
+    },
+    {
+      "id": "unknown",
+      "description": "Unclear fragment with no actionable meaning.",
+      "examples": ["um", "asdf"]
+    }
+  ]
+}

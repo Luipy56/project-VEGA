@@ -1,0 +1,26 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local runtime
+.ollaya-serve.log
+.ollaya-serve.pid
+*.aiff
+*.wav
+*.flac
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Local reference clones / large non-product trees
+_ref/
+
+# Optional local secrets (none expected yet)
+.env
+.env.*
+!.env.example
