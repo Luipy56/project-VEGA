@@ -2,18 +2,17 @@ import AVFoundation
 import Foundation
 import Speech
 
-/// On-device continuous listener for Project VEGA (macOS 14+/15).
-/// JSON lines on stdout. Commands on stdin: start | stop | quit
-///
-/// Requires BOTH:
-/// - Microphone access
-/// - Speech Recognition access (separate TCC prompt from Microphone)
+/// On-device / Apple Speech continuous listener for Project VEGA.
+/// JSON lines on stdout = IPC only.
+/// Diagnostics: JSONL to --log-file (or VEGA_LISTENER_LOG), not duplicated on stderr.
 
 final class Listener: NSObject, SFSpeechRecognizerDelegate {
     private let localeId: String
     private let silenceSeconds: Double
     private let maxUtteranceSeconds: Double
     private let onDevice: Bool
+    private let logFileURL: URL?
+
     private let engine = AVAudioEngine()
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -25,24 +24,59 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
     private let queue = DispatchQueue(label: "vega.listener")
     private var silenceTimer: DispatchSourceTimer?
     private var restarting = false
+    private var sessionId = 0
+    private var intentionalCancel = false
+    private let logLock = NSLock()
 
-    init(localeId: String, silenceSeconds: Double, maxUtteranceSeconds: Double, onDevice: Bool) {
+    init(localeId: String, silenceSeconds: Double, maxUtteranceSeconds: Double, onDevice: Bool, logFile: String?) {
         self.localeId = localeId
         self.silenceSeconds = silenceSeconds
         self.maxUtteranceSeconds = maxUtteranceSeconds
         self.onDevice = onDevice
+        if let logFile, !logFile.isEmpty {
+            self.logFileURL = URL(fileURLWithPath: logFile)
+        } else if let env = ProcessInfo.processInfo.environment["VEGA_LISTENER_LOG"], !env.isEmpty {
+            self.logFileURL = URL(fileURLWithPath: env)
+        } else {
+            self.logFileURL = nil
+        }
         super.init()
     }
 
-    func emit(_ obj: [String: Any]) {
+    func emitIPC(_ obj: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: obj, options: []),
               let line = String(data: data, encoding: .utf8) else { return }
         fputs(line + "\n", stdout)
         fflush(stdout)
-        if let type = obj["type"] as? String, type == "error" || type == "debug" {
-            if let message = obj["message"] as? String {
-                fputs("vega-listener: \(message)\n", stderr)
-                fflush(stderr)
+    }
+
+    func logEvent(_ event: String, level: String = "INFO", _ fields: [String: Any] = [:]) {
+        var payload: [String: Any] = [
+            "ts": ISO8601DateFormatter().string(from: Date()),
+            "level": level,
+            "component": "vega_listener",
+            "event": event,
+            "pid": ProcessInfo.processInfo.processIdentifier,
+            "session_id": sessionId,
+            "state": running ? (restarting ? "RESTARTING" : "LISTENING") : "STOPPED",
+        ]
+        for (k, v) in fields { payload[k] = v }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []),
+              let line = String(data: data, encoding: .utf8) else { return }
+        if let url = logFileURL {
+            logLock.lock()
+            defer { logLock.unlock() }
+            let dir = url.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                FileManager.default.createFile(atPath: url.path, contents: nil)
+            }
+            if let handle = try? FileHandle(forWritingTo: url) {
+                defer { try? handle.close() }
+                handle.seekToEndOfFile()
+                if let d = (line + "\n").data(using: .utf8) {
+                    handle.write(d)
+                }
             }
         }
     }
@@ -51,18 +85,21 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
         queue.async {
             if self.running { return }
             self.running = true
+            self.intentionalCancel = false
+            self.logEvent("listener.ready", level: "INFO", ["locale": self.localeId, "on_device": self.onDevice])
             self.requestAllAccessThenListen()
         }
     }
 
     func stop() {
         queue.async {
+            self.intentionalCancel = true
+            self.logEvent("listener.cancel_requested", level: "INFO", ["reason": "stop"])
             self.teardown(emitState: true)
         }
     }
 
     private func requestAllAccessThenListen() {
-        // Microphone first
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             self.requestSpeechThenListen()
@@ -72,13 +109,23 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
                     if granted {
                         self.requestSpeechThenListen()
                     } else {
-                        self.emit(["type": "error", "message": "Microphone permission denied for vega-listener. Enable it in System Settings → Privacy & Security → Microphone."])
+                        self.emitIPC([
+                            "type": "error",
+                            "recoverable": false,
+                            "message": "Microphone permission denied for vega-listener. Enable it in System Settings → Privacy & Security → Microphone.",
+                        ])
+                        self.logEvent("listener.fatal_error", level: "ERROR", ["reason": "mic_denied"])
                         self.running = false
                     }
                 }
             }
         default:
-            self.emit(["type": "error", "message": "Microphone permission denied for vega-listener. Enable it in System Settings → Privacy & Security → Microphone."])
+            self.emitIPC([
+                "type": "error",
+                "recoverable": false,
+                "message": "Microphone permission denied for vega-listener. Enable it in System Settings → Privacy & Security → Microphone.",
+            ])
+            self.logEvent("listener.fatal_error", level: "ERROR", ["reason": "mic_denied"])
             self.running = false
         }
     }
@@ -88,31 +135,52 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
         switch speechStatus {
         case .authorized:
             self.beginSession()
-            self.emit(["type": "state", "state": "listening", "locale": self.localeId])
+            self.emitIPC(["type": "state", "state": "listening", "locale": self.localeId])
+            self.logEvent("listener.recognition_started", level: "INFO")
         case .notDetermined:
             SFSpeechRecognizer.requestAuthorization { status in
                 self.queue.async {
                     guard status == .authorized else {
-                        self.emit(["type": "error", "message": "Speech Recognition permission denied for vega-listener. Enable it in System Settings → Privacy & Security → Speech Recognition."])
+                        self.emitIPC([
+                            "type": "error",
+                            "recoverable": false,
+                            "message": "Speech Recognition permission denied for vega-listener. Enable it in System Settings → Privacy & Security → Speech Recognition.",
+                        ])
+                        self.logEvent("listener.fatal_error", level: "ERROR", ["reason": "speech_denied"])
                         self.running = false
                         return
                     }
                     self.beginSession()
-                    self.emit(["type": "state", "state": "listening", "locale": self.localeId])
+                    self.emitIPC(["type": "state", "state": "listening", "locale": self.localeId])
+                    self.logEvent("listener.recognition_started", level: "INFO")
                 }
             }
         case .denied, .restricted:
-            self.emit(["type": "error", "message": "Speech Recognition permission denied for vega-listener. Enable it in System Settings → Privacy & Security → Speech Recognition (allow vega-listener / Terminal / Python as shown)."])
+            self.emitIPC([
+                "type": "error",
+                "recoverable": false,
+                "message": "Speech Recognition permission denied for vega-listener. Enable it in System Settings → Privacy & Security → Speech Recognition.",
+            ])
+            self.logEvent("listener.fatal_error", level: "ERROR", ["reason": "speech_denied"])
             self.running = false
         @unknown default:
-            self.emit(["type": "error", "message": "Speech Recognition status unknown (\(speechStatus.rawValue))."])
+            self.emitIPC([
+                "type": "error",
+                "recoverable": false,
+                "message": "Speech Recognition status unknown (\(speechStatus.rawValue)).",
+            ])
             self.running = false
         }
     }
 
     private func beginSession() {
-        teardownSessionOnly()
+        teardownSessionOnly(intentional: true)
         restarting = false
+        intentionalCancel = false
+        if !running { return }
+
+        sessionId += 1
+        let thisSession = sessionId
 
         let locale = Locale(identifier: localeId)
         let recognizer = SFSpeechRecognizer(locale: locale)
@@ -120,7 +188,11 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
         recognizer?.delegate = self
 
         guard let recognizer, recognizer.isAvailable else {
-            emit(["type": "error", "message": "Speech recognizer unavailable for locale \(localeId). Install the language in System Settings → Keyboard → Dictation / Spoken Content."])
+            emitIPC([
+                "type": "error",
+                "recoverable": false,
+                "message": "Speech recognizer unavailable for locale \(localeId). Install the language in System Settings.",
+            ])
             running = false
             return
         }
@@ -128,7 +200,11 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
         if onDevice {
             if #available(macOS 10.15, *) {
                 if recognizer.supportsOnDeviceRecognition == false {
-                    emit(["type": "error", "message": "On-device speech recognition is not available for \(localeId). Install language assets, pick another locale, or disable on-device mode in Settings."])
+                    emitIPC([
+                        "type": "error",
+                        "recoverable": false,
+                        "message": "On-device speech recognition is not available for \(localeId). Install language assets, pick another locale, or disable on-device mode in Settings.",
+                    ])
                     running = false
                     return
                 }
@@ -148,7 +224,11 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            emit(["type": "error", "message": "Audio input format invalid (sampleRate=0). Check microphone permissions / default input device."])
+            emitIPC([
+                "type": "error",
+                "recoverable": false,
+                "message": "Audio input format invalid (sampleRate=0). Check microphone permissions / default input device.",
+            ])
             running = false
             return
         }
@@ -162,8 +242,13 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
             try AVAudioSessionConfigure()
             engine.prepare()
             try engine.start()
+            logEvent("listener.audio_ready", level: "INFO", ["sample_rate": format.sampleRate])
         } catch {
-            emit(["type": "error", "message": "Audio engine failed: \(error.localizedDescription)"])
+            emitIPC([
+                "type": "error",
+                "recoverable": true,
+                "message": "Audio engine failed: \(error.localizedDescription)",
+            ])
             running = false
             return
         }
@@ -176,6 +261,9 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             guard let self else { return }
             self.queue.async {
+                // Ignore stale callbacks from an older session.
+                guard thisSession == self.sessionId else { return }
+
                 if let result {
                     let text = result.bestTranscription.formattedString
                         .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -183,10 +271,11 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
                         self.lastSpeechAt = Date()
                         if self.utteranceStartedAt == nil { self.utteranceStartedAt = Date() }
                         self.latestText = text
-                        self.emit([
+                        self.emitIPC([
                             "type": result.isFinal ? "final" : "partial",
                             "text": text,
                             "is_final": result.isFinal,
+                            "session_id": thisSession,
                         ])
                         if result.isFinal {
                             self.scheduleRestart(reason: "final")
@@ -195,22 +284,88 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
                 }
                 if let error {
                     let ns = error as NSError
-                    // Common transient end-of-stream codes — restart quietly.
-                    let transient = (ns.domain == "kAFAssistantErrorDomain" && (ns.code == 1110 || ns.code == 1101 || ns.code == 216))
-                        || (ns.domain == "NSOSStatusErrorDomain")
-                    if transient {
-                        self.emit(["type": "debug", "message": "recognition transient \(ns.domain)/\(ns.code); restarting"])
-                        self.scheduleRestart(reason: "transient")
-                    } else {
-                        self.emit(["type": "error", "message": "recognition error \(ns.domain) \(ns.code): \(ns.localizedDescription)"])
-                        if self.running {
-                            self.scheduleRestart(reason: "error")
-                        }
-                    }
+                    self.handleRecognitionError(ns, session: thisSession)
                 }
             }
         }
     }
+
+    private func handleRecognitionError(_ ns: NSError, session: Int) {
+        guard session == sessionId else { return }
+
+        let domain = ns.domain
+        let code = ns.code
+
+        // Intentional cancel during our restart/stop — not a fatal IPC error.
+        if intentionalCancel || restarting || code == 301 {
+            let intentional = intentionalCancel || restarting || code == 301 && restarting
+            logEvent(
+                "listener.recognition_cancelled",
+                level: intentional || code == 301 ? "DEBUG" : "WARNING",
+                [
+                    "domain": domain,
+                    "code": code,
+                    "intentional": intentionalCancel || restarting,
+                    "message": ns.localizedDescription,
+                ]
+            )
+            if code == 301 && (intentionalCancel || restarting) {
+                // Expected. Restart path already scheduled or stop in progress.
+                return
+            }
+            if code == 301 && running && !restarting {
+                // Unexpected cancel while we wanted to keep listening → recover.
+                emitIPC([
+                    "type": "error",
+                    "recoverable": true,
+                    "intentional": false,
+                    "domain": domain,
+                    "code": code,
+                    "session_id": session,
+                    "message": "recognition error \(domain) \(code): \(ns.localizedDescription)",
+                ])
+                scheduleRestart(reason: "unexpected_301")
+                return
+            }
+            if restarting || intentionalCancel {
+                return
+            }
+        }
+
+        // No speech / connection blips — normal continuous-listen churn.
+        let noSpeech = (domain == "kAFAssistantErrorDomain" && (code == 1110 || code == 1101 || code == 1107 || code == 216))
+            || (domain == "NSOSStatusErrorDomain")
+        if noSpeech {
+            logEvent(
+                "listener.recognition_failed",
+                level: "DEBUG",
+                ["domain": domain, "code": code, "recoverable": true, "reason": "no_speech_or_transient"]
+            )
+            if running {
+                scheduleRestart(reason: "transient_\(code)")
+            }
+            return
+        }
+
+        logEvent(
+            "listener.recognition_failed",
+            level: "WARNING",
+            ["domain": domain, "code": code, "message": ns.localizedDescription]
+        )
+        emitIPC([
+            "type": "error",
+            "recoverable": true,
+            "intentional": false,
+            "domain": domain,
+            "code": code,
+            "session_id": session,
+            "message": "recognition error \(domain) \(code): \(ns.localizedDescription)",
+        ])
+        if running {
+            scheduleRestart(reason: "error_\(code)")
+        }
+    }
+
 
     private func armSilenceTimer() {
         silenceTimer?.cancel()
@@ -220,13 +375,14 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
             guard let self, self.running else { return }
             if let started = self.utteranceStartedAt,
                Date().timeIntervalSince(started) > self.maxUtteranceSeconds {
-                self.emit(["type": "endpoint", "text": self.latestText])
+                self.emitIPC(["type": "endpoint", "text": self.latestText, "session_id": self.sessionId])
                 self.scheduleRestart(reason: "max-utterance")
                 return
             }
             let silence = Date().timeIntervalSince(self.lastSpeechAt)
             if silence >= self.silenceSeconds, self.utteranceStartedAt != nil, !self.latestText.isEmpty {
-                self.emit(["type": "endpoint", "text": self.latestText])
+                self.emitIPC(["type": "endpoint", "text": self.latestText, "session_id": self.sessionId])
+                self.logEvent("listener.silence_timeout", level: "DEBUG", ["silence_s": silence])
                 self.scheduleRestart(reason: "silence")
             }
         }
@@ -237,18 +393,26 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
     private func scheduleRestart(reason: String) {
         guard running, !restarting else { return }
         restarting = true
-        emit(["type": "debug", "message": "restart (\(reason))"])
-        teardownSessionOnly()
-        queue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+        intentionalCancel = true
+        logEvent("listener.restart_requested", level: "INFO", ["reason": reason, "session_id": sessionId])
+        teardownSessionOnly(intentional: true)
+        queue.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self, self.running else { return }
+            self.intentionalCancel = false
             self.beginSession()
+            if self.running {
+                self.emitIPC(["type": "state", "state": "listening", "locale": self.localeId])
+                self.logEvent("listener.recovery_succeeded", level: "INFO", ["reason": reason])
+            }
         }
     }
 
-    private func teardownSessionOnly() {
+    private func teardownSessionOnly(intentional: Bool) {
         silenceTimer?.cancel()
         silenceTimer = nil
-        task?.finish()
+        if intentional {
+            intentionalCancel = true
+        }
         task?.cancel()
         task = nil
         request?.endAudio()
@@ -262,31 +426,30 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
 
     private func teardown(emitState: Bool) {
         running = false
-        teardownSessionOnly()
+        restarting = false
+        teardownSessionOnly(intentional: true)
         if emitState {
-            emit(["type": "state", "state": "stopped"])
+            emitIPC(["type": "state", "state": "stopped"])
+            logEvent("listener.stopped", level: "INFO")
         }
     }
 }
 
-/// AVAudioSession is iOS-oriented; on macOS we only need the engine. Keep helper for clarity.
 func AVAudioSessionConfigure() throws {}
-
-func readLineNonBlocking() -> String? {
-    return readLine(strippingNewline: true)
-}
 
 let args = CommandLine.arguments
 var locale = "es_ES"
 var silence = 1.0
 var maxUtt = 12.0
 var onDevice = true
+var logFile: String? = nil
 var i = 1
 while i < args.count {
     let a = args[i]
     if a == "--locale", i + 1 < args.count { locale = args[i + 1]; i += 2; continue }
     if a == "--silence", i + 1 < args.count { silence = Double(args[i + 1]) ?? silence; i += 2; continue }
     if a == "--max-utterance", i + 1 < args.count { maxUtt = Double(args[i + 1]) ?? maxUtt; i += 2; continue }
+    if a == "--log-file", i + 1 < args.count { logFile = args[i + 1]; i += 2; continue }
     if a == "--on-device", i + 1 < args.count {
         let v = args[i + 1].lowercased()
         onDevice = !(v == "false" || v == "0" || v == "no" || v == "off")
@@ -296,11 +459,24 @@ while i < args.count {
     i += 1
 }
 
-let listener = Listener(localeId: locale, silenceSeconds: silence, maxUtteranceSeconds: maxUtt, onDevice: onDevice)
-listener.emit(["type": "state", "state": "ready", "locale": locale, "engine": "SFSpeechRecognizer"])
+let listener = Listener(
+    localeId: locale,
+    silenceSeconds: silence,
+    maxUtteranceSeconds: maxUtt,
+    onDevice: onDevice,
+    logFile: logFile
+)
+listener.emitIPC([
+    "type": "state",
+    "state": "ready",
+    "locale": locale,
+    "engine": "SFSpeechRecognizer",
+    "on_device": onDevice,
+])
+listener.logEvent("app.started", level: "INFO", ["locale": locale, "on_device": onDevice])
 
 DispatchQueue.global(qos: .userInitiated).async {
-    while let line = readLineNonBlocking() {
+    while let line = readLine(strippingNewline: true) {
         let cmd = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch cmd {
         case "start": listener.start()
@@ -309,7 +485,7 @@ DispatchQueue.global(qos: .userInitiated).async {
             listener.stop()
             exit(0)
         default:
-            listener.emit(["type": "debug", "message": "unknown command: \(cmd)"])
+            listener.logEvent("listener.unknown_command", level: "DEBUG", ["command": cmd])
         }
     }
     listener.stop()

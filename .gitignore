@@ -27,3 +27,8 @@ _ref/
 
 # SwiftPM
 native/**/.build/
+
+# Runtime diagnostics
+logs/
+*.log
+

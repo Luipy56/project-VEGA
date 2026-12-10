@@ -1,15 +1,16 @@
-"""Manage the Swift on-device SFSpeechRecognizer helper subprocess."""
+"""Manage the Swift SFSpeechRecognizer helper subprocess."""
 
 from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
+
+from listen.logging_util import log_dir, log_event
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BIN = ROOT / "bin" / "VegaListener.app" / "Contents" / "MacOS" / "vega-listener"
@@ -43,6 +44,7 @@ class AppleListenerProcess:
         self.on_event = on_event
         self._proc: subprocess.Popen[str] | None = None
         self._reader: threading.Thread | None = None
+        self._err_reader: threading.Thread | None = None
         self._lock = threading.Lock()
 
     @property
@@ -62,6 +64,9 @@ class AppleListenerProcess:
                 raise FileNotFoundError(
                     f"vega-listener missing at {self.binary}. Build native/VegaListener."
                 )
+            log_path = log_dir() / "vega-listener.log"
+            env = os.environ.copy()
+            env["VEGA_LISTENER_LOG"] = str(log_path)
             self._proc = subprocess.Popen(
                 [
                     str(self.binary),
@@ -73,16 +78,27 @@ class AppleListenerProcess:
                     str(self.max_utterance_seconds),
                     "--on-device",
                     "true" if self.on_device else "false",
+                    "--log-file",
+                    str(log_path),
                 ],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
                 bufsize=1,
+                env=env,
             )
-            self._reader = threading.Thread(target=self._read_stdout, daemon=True)
+            log_event(
+                "listener_proc",
+                "listener.process_started",
+                file_name="vega.log",
+                child_pid=self._proc.pid,
+                locale=self.locale,
+                on_device=self.on_device,
+            )
+            self._reader = threading.Thread(target=self._read_stdout, daemon=True, name="vega-listen-stdout")
             self._reader.start()
-            self._err_reader = threading.Thread(target=self._read_stderr, daemon=True)
+            self._err_reader = threading.Thread(target=self._read_stderr, daemon=True, name="vega-listen-stderr")
             self._err_reader.start()
             time.sleep(0.05)
             self._send("start")
@@ -93,6 +109,7 @@ class AppleListenerProcess:
             self._proc = None
         if not proc:
             return
+        log_event("listener_proc", "listener.process_stop", child_pid=proc.pid)
         try:
             if proc.stdin:
                 proc.stdin.write("stop\nquit\n")
@@ -116,7 +133,16 @@ class AppleListenerProcess:
         self._proc.stdin.write(cmd + "\n")
         self._proc.stdin.flush()
 
+    def _dispatch(self, event: dict[str, Any]) -> None:
+        if not self.on_event:
+            return
+        try:
+            self.on_event(event)
+        except Exception:
+            pass
+
     def _read_stdout(self) -> None:
+        """Stdout is IPC only (JSON events)."""
         proc = self._proc
         if not proc or not proc.stdout:
             return
@@ -127,14 +153,19 @@ class AppleListenerProcess:
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
-                event = {"type": "debug", "message": line}
-            if self.on_event:
-                try:
-                    self.on_event(event)
-                except Exception:
-                    pass
+                log_event(
+                    "listener_proc",
+                    "listener.ipc_non_json",
+                    level="DEBUG",
+                    file_name="vega-listener.log",
+                    line=line[:200],
+                    rate_limit_s=2.0,
+                )
+                continue
+            self._dispatch(event)
 
     def _read_stderr(self) -> None:
+        """Stderr is diagnostics. Do not re-inject into on_event (avoids duplicate prefixes)."""
         proc = self._proc
         if not proc or not proc.stderr:
             return
@@ -142,9 +173,25 @@ class AppleListenerProcess:
             line = line.rstrip()
             if not line:
                 continue
-            print(line, file=__import__("sys").stderr)
-            if self.on_event:
+            # Prefer structured JSONL from helper; otherwise store as plain diagnostic.
+            if line.startswith("{"):
                 try:
-                    self.on_event({"type": "debug", "message": line})
-                except Exception:
+                    obj = json.loads(line)
+                    log_event(
+                        "vega_listener",
+                        str(obj.get("event") or "listener.stderr"),
+                        level=str(obj.get("level") or "DEBUG"),
+                        file_name="vega-listener.log",
+                        **{k: v for k, v in obj.items() if k not in {"event", "level"}},
+                    )
+                    continue
+                except json.JSONDecodeError:
                     pass
+            log_event(
+                "vega_listener",
+                "listener.stderr",
+                level="DEBUG",
+                file_name="vega-listener.log",
+                message=line[:500],
+                rate_limit_s=0.2,
+            )

@@ -36,6 +36,44 @@ _INTENT_LABELS = {
 }
 
 
+
+# Stable AppKit/PyObjC classes (never define nested NSObject subclasses in a loop).
+_VegaMenuTargetCls = None
+_VegaMainInstallerCls = None
+
+
+def _vega_menu_target_class():
+    global _VegaMenuTargetCls
+    if _VegaMenuTargetCls is not None:
+        return _VegaMenuTargetCls
+    from Foundation import NSObject
+
+    class VegaMenuTarget(NSObject):
+        def act_(self, sender):  # noqa: N802
+            cb = getattr(self, "_callback", None)
+            if cb is not None:
+                cb(sender)
+
+    _VegaMenuTargetCls = VegaMenuTarget
+    return _VegaMenuTargetCls
+
+
+def _vega_main_installer_class():
+    global _VegaMainInstallerCls
+    if _VegaMainInstallerCls is not None:
+        return _VegaMainInstallerCls
+    from Foundation import NSObject
+
+    class VegaMainInstaller(NSObject):
+        def run_(self, _sender):  # noqa: N802
+            cb = getattr(self, "_callback", None)
+            if cb is not None:
+                cb()
+
+    _VegaMainInstallerCls = VegaMainInstaller
+    return _VegaMainInstallerCls
+
+
 class VegaApi:
     """Methods exposed to the WebKit page via pywebview.api."""
 
@@ -444,14 +482,12 @@ def run_app(service: CommandService) -> int:
         targets.clear()
 
         def add_item(title: str, action) -> None:
-            class Target(NSObject):
-                def act_(self, sender):  # noqa: N802
-                    action(sender)
-
+            Target = _vega_menu_target_class()
             it = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
                 title, None, ""
             )
             target = Target.alloc().init()
+            target._callback = action
             targets.append(target)
             it.setTarget_(target)
             it.setAction_("act:")
@@ -461,6 +497,13 @@ def run_app(service: CommandService) -> int:
         add_item("Always Listening: On", _action_listen_on)
         add_item("Always Listening: Off", _action_listen_off)
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
+        def _action_logs(_sender):
+            import subprocess
+            from listen.logging_util import log_dir
+
+            subprocess.Popen(["open", str(log_dir())])
+
+        add_item("Open Logs", _action_logs)
         add_item("Quit VEGA", _action_quit)
         status.setMenu_(menu)
         holder["status_item"] = status
@@ -486,23 +529,27 @@ def run_app(service: CommandService) -> int:
 
         # pywebview may fire loaded/shown off the Cocoa main thread.
         try:
-            import AppKit
-            from Foundation import NSObject
-
-            class _MainInstaller(NSObject):
-                def run_(self, _sender):  # noqa: N802
-                    _run()
-
-            installer = _MainInstaller.alloc().init()
+            Installer = _vega_main_installer_class()
+            installer = Installer.alloc().init()
+            installer._callback = _run
+            holder["_menu_installer"] = installer
             installer.performSelectorOnMainThread_withObject_waitUntilDone_(
                 "run:",
                 None,
                 False,
             )
-            # Retain until installed.
-            holder["_menu_installer"] = installer
-        except Exception:
-            _run()
+        except Exception as exc:  # noqa: BLE001
+            from listen.logging_util import log_event
+
+            log_event("ui", "menu.install_schedule_failed", level="WARNING", error=str(exc))
+            # Last resort only if already on main; otherwise skip (never touch AppKit off-main).
+            try:
+                from Foundation import NSThread
+
+                if NSThread.isMainThread():
+                    _run()
+            except Exception:
+                pass
 
     # Install from window lifecycle callbacks (GUI/main thread), never before start().
     try:
@@ -514,6 +561,8 @@ def run_app(service: CommandService) -> int:
     except Exception:  # noqa: BLE001
         pass
 
+    from listen.logging_util import log_event
+    log_event("ui", "app.started", level="INFO", version=__version__)
     webview.start(debug=False)
     speech.shutdown()
     return 0

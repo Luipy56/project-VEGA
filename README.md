@@ -117,3 +117,21 @@ Source: `version.py` (now **v0.0.1**).
 - Model score = `probabilities[selected]`; API `confidence` only in Details.
 - Rejection eval files under `tests/` are development/regression, not an independent final hold-out.
 - Optional `always_on_top` lives in `config.toml` `[ui]` (default off).
+
+
+## Troubleshooting
+
+### Always Listening stops or flickers
+
+1. Open `logs/vega.log` and `logs/vega-listener.log` (menu **Open Logs**).
+2. Look for `listener.recovery_*` and Apple `domain`/`code` fields.
+3. Error **301** during a restart is normal if `intentional` is true. If Always turns off by itself on a current build, file a bug with the log excerpt.
+4. Permissions: grant Microphone + Speech Recognition to **VegaListener**.
+
+### Menu bar missing
+
+VEGA installs the status item only on the Cocoa main thread after the window loads. If logs show `menu.install_schedule_failed`, relaunch once. Nested ObjC class errors are fixed in v0.0.10+.
+
+### WKWebView transparent background warning
+
+`-[WKWebView _setDrawsTransparentBackground:] is deprecated` comes from **pywebview**, not VEGA application code. Harmless for Liquid Glass; do not “fix” by breaking vibrancy.
