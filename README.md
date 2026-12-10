@@ -73,6 +73,19 @@ Enter waits briefly so Dictation can finish inserting text before submit. First 
 
 Catalogue, threshold (`0.55`), and lexical guards are frozen. `chrome_new_window` and `terminal_new_window` remain **preview-only**.
 
+
+## Versioning
+
+Source: `version.py` (now **v0.0.1**).
+
+* Patch bumps on every material update: `./scripts/bump_version.py`
+* Minor / major only when the operator asks: `--minor` / `--major`
+* Details: `docs/VERSIONING.md`
+
+```bash
+./run.sh --version
+```
+
 ## Notes
 
 - Console line `error messaging the mach port for IMKCFRunLoopWakeUpReliable` is benign macOS Input Method Kit noise during Dictation/IME. `./run.sh` filters it; set `VEGA_SHOW_OS_LOGS=1` to show OS logs.

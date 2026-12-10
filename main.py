@@ -7,6 +7,8 @@ tools are unchanged; no in-app speech recognition.
 
 from __future__ import annotations
 
+from version import __version__, format_version
+
 import argparse
 import json
 import sys
@@ -323,6 +325,11 @@ def run_evaluate(service: CommandService, path: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="project-VEGA PoC")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=format_version(),
+    )
     parser.add_argument("--text", help="Run one typed command through the real path")
     parser.add_argument("--dry-run", action="store_true", help="Preview only (no tool dispatch)")
     parser.add_argument("--execute", action="store_true", help="Allow tool dispatch for --text")

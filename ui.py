@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from main import CommandService
+from version import __version__, format_version
 from speech.manager import MODE_DICTATION, MODE_WHISPER, SpeechManager, speech_deps_status
 
 ASSETS = Path(__file__).resolve().parent / "ui_assets"
@@ -71,6 +72,8 @@ class VegaApi:
             "whisper_deps": deps,
             "whisper_model": self.speech.model,
             "worker_pid": snap.worker_pid,
+            "version": __version__,
+            "version_label": format_version(),
         }
 
     def get_speech_status(self) -> dict[str, Any]:
@@ -231,7 +234,7 @@ def run_app(service: CommandService) -> int:
     entry = str(INDEX.resolve())
 
     window = webview.create_window(
-        title="\u2009",
+        title=f"VEGA {format_version()}",
         url=entry,
         js_api=api,
         width=width,

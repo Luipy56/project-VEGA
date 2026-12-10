@@ -27,6 +27,8 @@
     statusDot: document.getElementById("status-dot"),
     statusLabel: document.getElementById("status-label"),
     modePill: document.getElementById("mode-pill"),
+    appVersion: document.getElementById("app-version"),
+    dVersion: document.getElementById("d-version"),
     resultBadge: document.getElementById("result-badge"),
     resultAction: document.getElementById("result-action"),
     resultDetail: document.getElementById("result-detail"),
@@ -435,6 +437,11 @@
     if (!apiReady()) return;
     try {
       const info = await window.pywebview.api.bootstrap();
+      if (info.version_label) {
+        if (els.appVersion) els.appVersion.textContent = info.version_label;
+        if (els.dVersion) els.dVersion.textContent = info.version_label;
+        document.title = `VEGA ${info.version_label}`;
+      }
       if (!info) return;
       els.dOllaya.textContent = info.ollaya_label || "—";
       els.dModel.textContent = info.model_label || "—";
