@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from listen.apple_listener import AppleListenerProcess
+from listen.inprocess_apple import InProcessAppleListener
 from listen.wake import extract_command
 
 
@@ -45,7 +45,7 @@ class AlwaysListenManager:
         self.last_command: str | None = None
         self._last_fire = 0.0
         self._lock = threading.Lock()
-        self._listener = AppleListenerProcess(
+        self._listener = InProcessAppleListener(
             locale=locale,
             silence_seconds=silence_seconds,
             on_event=self._on_event,
@@ -101,7 +101,13 @@ class AlwaysListenManager:
         if et == "error":
             self.phase = "error"
             self.last_text = str(event.get("message") or "error")
+            print(f"vega-listener error: {self.last_text}", file=__import__("sys").stderr)
             self._emit_state()
+            return
+        if et == "debug":
+            msg = str(event.get("message") or "")
+            if msg:
+                print(f"vega-listener: {msg}", file=__import__("sys").stderr)
             return
         if et in {"partial", "final", "endpoint"}:
             text = str(event.get("text") or "").strip()

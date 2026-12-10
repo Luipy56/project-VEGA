@@ -69,6 +69,8 @@ class AppleListenerProcess:
             )
             self._reader = threading.Thread(target=self._read_stdout, daemon=True)
             self._reader.start()
+            self._err_reader = threading.Thread(target=self._read_stderr, daemon=True)
+            self._err_reader.start()
             time.sleep(0.05)
             self._send("start")
 
@@ -114,5 +116,20 @@ class AppleListenerProcess:
             if self.on_event:
                 try:
                     self.on_event(event)
+                except Exception:
+                    pass
+
+    def _read_stderr(self) -> None:
+        proc = self._proc
+        if not proc or not proc.stderr:
+            return
+        for line in proc.stderr:
+            line = line.rstrip()
+            if not line:
+                continue
+            print(line, file=__import__("sys").stderr)
+            if self.on_event:
+                try:
+                    self.on_event({"type": "debug", "message": line})
                 except Exception:
                     pass

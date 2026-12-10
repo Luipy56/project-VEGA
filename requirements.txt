@@ -1,3 +1,4 @@
 # Default runtime: pywebview UI + stdlib Ollaya HTTP client.
 # Optional speech: ./install-whisper.sh → requirements-whisper.txt
 pywebview>=5.4
+pyobjc-framework-Speech>=10.0

@@ -82,6 +82,8 @@ Catalogue, threshold (`0.55`), and lexical guards are frozen. `chrome_new_window
 Hands-free wake word **VEGA** using Apple on-device `SFSpeechRecognizer` (macOS 15.x).
 
 * Default **off**. Independent from **Execute**.
+* Permissions (same Python process): **Microphone** + **Speech Recognition** for Terminal/Python.
+* Live transcript appears in Settings hint / command field while listening; commands still require wake word **VEGA**.
 * Menu bar **VEGA** stays available when the window is closed.
 * Closing the window hides it; **Quit VEGA** from the menu stops the mic.
 * Swabble (MIT) inspired wake/cooldown patterns, but Swabble itself needs macOS 26 SpeechAnalyzer APIs and is not embedded.

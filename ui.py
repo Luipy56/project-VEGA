@@ -301,13 +301,14 @@ def run_app(service: CommandService) -> int:
         if not window:
             return
         try:
+            # Keep last heard text visible for debugging / UX.
             window.evaluate_js(
                 "window.vegaAlwaysListen && window.vegaAlwaysListen("
                 + json.dumps(payload)
                 + ")"
             )
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            print(f"always-state UI push failed: {exc}", file=sys.stderr)
 
     always = AlwaysListenManager(
         locale=str(always_cfg.get("locale", "en_US")),
@@ -434,11 +435,35 @@ def run_app(service: CommandService) -> int:
     def _install_menu_bar_safe(_arg=None) -> None:
         if menu_installed["done"]:
             return
+
+        def _run() -> None:
+            if menu_installed["done"]:
+                return
+            try:
+                _install_menu_bar()
+                menu_installed["done"] = True
+            except Exception as exc:  # noqa: BLE001
+                print(f"Menu bar unavailable: {exc}", file=sys.stderr)
+
+        # pywebview may fire loaded/shown off the Cocoa main thread.
         try:
-            _install_menu_bar()
-            menu_installed["done"] = True
-        except Exception as exc:  # noqa: BLE001
-            print(f"Menu bar unavailable: {exc}", file=sys.stderr)
+            import AppKit
+            from Foundation import NSObject
+
+            class _MainInstaller(NSObject):
+                def run_(self, _sender):  # noqa: N802
+                    _run()
+
+            installer = _MainInstaller.alloc().init()
+            installer.performSelectorOnMainThread_withObject_waitUntilDone_(
+                "run:",
+                None,
+                False,
+            )
+            # Retain until installed.
+            holder["_menu_installer"] = installer
+        except Exception:
+            _run()
 
     # Install from window lifecycle callbacks (GUI/main thread), never before start().
     try:

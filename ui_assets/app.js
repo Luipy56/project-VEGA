@@ -441,6 +441,7 @@
     if (!info) return;
     const enabled = !!info.enabled || !!info.always_listen_enabled;
     const phase = info.phase || info.always_listen_phase || (enabled ? "listening" : "disabled");
+    const heard = info.last_text || info.always_listen_last_text || "";
     if (els.alwaysListen) els.alwaysListen.checked = enabled;
     if (els.statusAlways) {
       els.statusAlways.hidden = !enabled;
@@ -449,10 +450,27 @@
     if (els.dAlways) {
       els.dAlways.textContent = enabled ? `${phase}` : "off";
     }
-    if (els.alwaysHint && info.error) {
-      els.alwaysHint.textContent = info.error;
-    } else if (els.alwaysHint && info.always_listen_binary_ok === false) {
-      els.alwaysHint.textContent = "Listener binary missing — build native/VegaListener.";
+    if (els.alwaysHint) {
+      if (info.error) {
+        els.alwaysHint.textContent = info.error;
+      } else if (info.always_listen_binary_ok === false) {
+        els.alwaysHint.textContent = "Listener binary missing — build native/VegaListener.";
+      } else if (enabled && heard) {
+        els.alwaysHint.textContent = `Heard: ${heard}`;
+      } else if (enabled) {
+        els.alwaysHint.textContent = "Listening for “VEGA …”. Grant Microphone + Speech Recognition to Python and vega-listener if prompted.";
+      } else {
+        els.alwaysHint.textContent = "Off by default. Works in background via menu bar.";
+      }
+    }
+    // Live preview of transcription while listening (does not auto-run).
+    if (enabled && heard && els.command && document.activeElement !== els.command) {
+      els.command.value = heard;
+    }
+    if (enabled && heard && els.resultDetail && (phase === "speech" || phase === "listening" || phase === "wake")) {
+      els.resultDetail.textContent = heard;
+      if (els.resultBadge) els.resultBadge.textContent = phase;
+      if (els.resultAction) els.resultAction.textContent = phase === "wake" ? "Wake detected" : "Listening";
     }
   }
 
