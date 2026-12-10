@@ -32,3 +32,5 @@ native/**/.build/
 logs/
 *.log
 
+apple-dictation-transcriber/results/
+experiments/**/results/
