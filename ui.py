@@ -221,11 +221,23 @@ class VegaApi:
         }
 
     def set_always_listen(self, enabled: bool) -> dict[str, Any]:
-        try:
-            self.always.set_enabled(bool(enabled))
-        except Exception as exc:  # noqa: BLE001
-            return {**self.get_always_listen(), "error": str(exc)}
-        return self.get_always_listen()
+        # Return immediately; start/stop on a worker so TCC dialogs never
+        # freeze the WebView/main runloop (beachball / stuck Allow sheet).
+        want = bool(enabled)
+
+        def _bg() -> None:
+            try:
+                self.always.set_enabled(want)
+            except Exception as exc:  # noqa: BLE001
+                print(f"Always Listening toggle failed: {exc}", file=sys.stderr)
+
+        threading.Thread(target=_bg, name="vega-api-always", daemon=True).start()
+        snap = self.get_always_listen()
+        if want and not snap.get("enabled"):
+            snap = {**snap, "enabled": True, "phase": "starting"}
+        elif not want:
+            snap = {**snap, "enabled": False, "phase": "disabled"}
+        return snap
 
     def show_window(self) -> bool:
         window = self._window_holder.get("window")
@@ -348,12 +360,19 @@ def run_app(service: CommandService) -> int:
     holder["window"] = window
 
     def _on_closing() -> bool:
-        # Keep process alive for Always Listening / menu bar when window is closed.
+        # Background only while Always Listening is on; otherwise quit cleanly.
+        if always.enabled:
+            try:
+                window.hide()
+            except Exception:
+                pass
+            return False
         try:
-            window.hide()
+            always.shutdown()
+            speech.shutdown()
         except Exception:
             pass
-        return False
+        return True
 
     try:
         window.events.closing += _on_closing
@@ -363,8 +382,12 @@ def run_app(service: CommandService) -> int:
     def _install_menu_bar() -> None:
         try:
             import AppKit
+            from Foundation import NSObject, NSThread
         except Exception:
             return
+
+        if not NSThread.isMainThread():
+            raise RuntimeError("menu bar must be installed on the main thread")
 
         # pywebview owns NSApp; do not create status items before start()/loaded.
         app = AppKit.NSApplication.sharedApplication()
@@ -385,13 +408,20 @@ def run_app(service: CommandService) -> int:
             api.show_window()
 
         def _action_listen_on(_sender):
-            try:
-                always.set_enabled(True)
-            except Exception as exc:  # noqa: BLE001
-                print(f"Always Listening failed: {exc}", file=sys.stderr)
+            # Never block the menu-bar / main thread on TCC.
+            def _bg():
+                try:
+                    always.set_enabled(True)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"Always Listening failed: {exc}", file=sys.stderr)
+
+            threading.Thread(target=_bg, name="vega-menu-listen-on", daemon=True).start()
 
         def _action_listen_off(_sender):
-            always.set_enabled(False)
+            def _bg():
+                always.set_enabled(False)
+
+            threading.Thread(target=_bg, name="vega-menu-listen-off", daemon=True).start()
 
         def _action_quit(_sender):
             always.shutdown()
@@ -403,20 +433,23 @@ def run_app(service: CommandService) -> int:
             AppKit.NSApp.terminate_(None)
 
         menu = AppKit.NSMenu.alloc().init()
+        # Retain NSObject targets in a Python list. Do not set Python attrs on
+        # NSMenuItem (PyObjC raises: object has no attribute '_vega_target').
+        targets: list[Any] = holder.setdefault("menu_targets", [])
+        targets.clear()
 
-        def add_item(title, action):
-            it = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-                title, None, ""
-            )
-
-            class Target(AppKit.NSObject):
+        def add_item(title: str, action) -> None:
+            class Target(NSObject):
                 def act_(self, sender):  # noqa: N802
                     action(sender)
 
+            it = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
+                title, None, ""
+            )
             target = Target.alloc().init()
+            targets.append(target)
             it.setTarget_(target)
             it.setAction_("act:")
-            it._vega_target = target  # retain
             menu.addItem_(it)
 
         add_item("Open VEGA", _action_open)
@@ -426,6 +459,7 @@ def run_app(service: CommandService) -> int:
         add_item("Quit VEGA", _action_quit)
         status.setMenu_(menu)
         holder["status_item"] = status
+        holder["menu"] = menu
 
     # IMPORTANT: never touch NSStatusBar / AppKit GUI before Cocoa is up.
     # Calling NSStatusBar before webview.start() aborts with:

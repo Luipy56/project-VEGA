@@ -3,11 +3,14 @@
 Runs inside the VEGA/Python process so Microphone and Speech Recognition
 TCC prompts attach to the same app the user launched (./run.sh → Python),
 instead of a separate vega-listener binary that needs its own permissions.
+
+IMPORTANT: never block the Cocoa main thread waiting for TCC dialogs.
+Permission waits and session setup run on a background thread so the
+UI runloop can show Allow sheets and stay responsive.
 """
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 from typing import Any, Callable
@@ -39,6 +42,7 @@ class InProcessAppleListener:
         self._last_speech = 0.0
         self._watch = None
         self._restarting = False
+        self._start_thread: threading.Thread | None = None
 
     @property
     def available(self) -> bool:
@@ -64,13 +68,15 @@ class InProcessAppleListener:
                 )
             self._running = True
         self._emit({"type": "state", "state": "starting", "locale": self.locale})
-        # Speech/audio APIs must be touched on main thread preferably.
-        self._run_on_main(self._start_main)
+        # Always background: TCC completion handlers need a live main runloop.
+        t = threading.Thread(target=self._start_pipeline, name="vega-listen-start", daemon=True)
+        self._start_thread = t
+        t.start()
 
     def stop(self) -> None:
         with self._lock:
             self._running = False
-        self._run_on_main(self._stop_main)
+        self._teardown_session()
         self._emit({"type": "state", "state": "stopped"})
 
     def shutdown(self) -> None:
@@ -84,30 +90,21 @@ class InProcessAppleListener:
         except Exception:
             pass
 
-    def _run_on_main(self, fn: Callable[[], None]) -> None:
-        """Schedule on Cocoa main thread without deadlocking auth dialogs."""
+    def _start_pipeline(self) -> None:
+        """Auth + audio session. Must NOT run on the Cocoa main thread."""
         try:
-            from Foundation import NSObject, NSThread
-
-            if NSThread.isMainThread():
-                fn()
+            if not self._ensure_permissions():
                 return
+            if not self._running:
+                return
+            self._begin_session()
+        except Exception as exc:  # noqa: BLE001
+            self._running = False
+            self._emit({"type": "error", "message": f"Listener start failed: {exc}"})
 
-            class _Runner(NSObject):
-                def run_(self, _sender):  # noqa: N802
-                    fn()
-
-            runner = _Runner.alloc().init()
-            self._main_runner = runner
-            # waitUntilDone=False so permission sheets can run on main.
-            runner.performSelectorOnMainThread_withObject_waitUntilDone_("run:", None, False)
-        except Exception:
-            threading.Thread(target=fn, daemon=True).start()
-
-    def _start_main(self) -> None:
+    def _ensure_permissions(self) -> bool:
         import AVFoundation
         import Speech
-        from Foundation import NSLocale
 
         # Mic permission
         status = AVFoundation.AVCaptureDevice.authorizationStatusForMediaType_(
@@ -121,7 +118,7 @@ class InProcessAppleListener:
                     "message": "Microphone denied for Python. System Settings → Privacy & Security → Microphone → enable Python / Terminal.",
                 }
             )
-            return
+            return False
         if status == AVFoundation.AVAuthorizationStatusNotDetermined:
             sem = threading.Event()
             granted_box = {"ok": False}
@@ -133,16 +130,15 @@ class InProcessAppleListener:
             AVFoundation.AVCaptureDevice.requestAccessForMediaType_completionHandler_(
                 AVFoundation.AVMediaTypeAudio, _cb
             )
-            sem.wait(timeout=60)
+            # Wait off-main so the Allow sheet can run on the main runloop.
+            if not sem.wait(timeout=120):
+                self._running = False
+                self._emit({"type": "error", "message": "Microphone permission timed out."})
+                return False
             if not granted_box["ok"]:
                 self._running = False
-                self._emit(
-                    {
-                        "type": "error",
-                        "message": "Microphone permission not granted.",
-                    }
-                )
-                return
+                self._emit({"type": "error", "message": "Microphone permission not granted."})
+                return False
 
         # Speech permission
         sp = Speech.SFSpeechRecognizer.authorizationStatus()
@@ -154,7 +150,7 @@ class InProcessAppleListener:
                     "message": "Speech Recognition denied for Python. System Settings → Privacy & Security → Speech Recognition → enable Python / Terminal.",
                 }
             )
-            return
+            return False
         if sp == Speech.SFSpeechRecognizerAuthorizationStatusNotDetermined:
             sem = threading.Event()
             box = {"status": sp}
@@ -164,7 +160,10 @@ class InProcessAppleListener:
                 sem.set()
 
             Speech.SFSpeechRecognizer.requestAuthorization_(_scb)
-            sem.wait(timeout=60)
+            if not sem.wait(timeout=120):
+                self._running = False
+                self._emit({"type": "error", "message": "Speech Recognition permission timed out."})
+                return False
             if box["status"] != Speech.SFSpeechRecognizerAuthorizationStatusAuthorized:
                 self._running = False
                 self._emit(
@@ -173,9 +172,8 @@ class InProcessAppleListener:
                         "message": "Speech Recognition permission not granted.",
                     }
                 )
-                return
-
-        self._begin_session()
+                return False
+        return True
 
     def _begin_session(self) -> None:
         import AVFoundation
@@ -262,7 +260,6 @@ class InProcessAppleListener:
                     if result.isFinal():
                         self._schedule_restart("final")
             if error is not None:
-                # Transient end-of-audio is common; restart quietly.
                 msg = str(error)
                 self._emit({"type": "debug", "message": f"recognition: {msg}"})
                 if self._running:
@@ -294,7 +291,7 @@ class InProcessAppleListener:
                         self._emit({"type": "endpoint", "text": self._latest})
                         self._schedule_restart("silence")
 
-        self._watch = threading.Thread(target=_loop, daemon=True)
+        self._watch = threading.Thread(target=_loop, name="vega-listen-watch", daemon=True)
         self._watch.start()
 
     def _schedule_restart(self, reason: str) -> None:
@@ -307,9 +304,12 @@ class InProcessAppleListener:
             time.sleep(0.2)
             if not self._running:
                 return
-            self._run_on_main(self._begin_session)
+            try:
+                self._begin_session()
+            except Exception as exc:  # noqa: BLE001
+                self._emit({"type": "error", "message": f"Listener restart failed: {exc}"})
 
-        threading.Thread(target=_restart, daemon=True).start()
+        threading.Thread(target=_restart, name="vega-listen-restart", daemon=True).start()
 
     def _teardown_session(self) -> None:
         try:
@@ -340,6 +340,3 @@ class InProcessAppleListener:
         self._recognizer = None
         self._utt_started = 0.0
         self._latest = ""
-
-    def _stop_main(self) -> None:
-        self._teardown_session()

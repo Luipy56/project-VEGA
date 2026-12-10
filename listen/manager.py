@@ -63,25 +63,32 @@ class AlwaysListenManager:
         )
 
     def set_enabled(self, enabled: bool) -> AlwaysListenSnapshot:
+        # Do not hold the lock across listener.start()/stop() — start is async
+        # and emits state from worker threads; nested lock would deadlock.
         with self._lock:
-            if enabled and not self.enabled:
+            turning_on = enabled and not self.enabled
+            turning_off = (not enabled) and self.enabled
+            if turning_on:
                 self.enabled = True
                 self.phase = "starting"
-                self._emit_state()
-                try:
-                    self._listener.start()
-                    self.phase = "listening"
-                except Exception as exc:  # noqa: BLE001
+            elif turning_off:
+                self.enabled = False
+                self.phase = "disabled"
+        if turning_on:
+            self._emit_state()
+            try:
+                self._listener.start()
+                # Phase becomes "listening" from listener state events.
+            except Exception as exc:  # noqa: BLE001
+                with self._lock:
                     self.enabled = False
                     self.phase = "error"
                     self.last_text = str(exc)
-                    self._emit_state()
-                    raise
-            elif not enabled and self.enabled:
-                self.enabled = False
-                self.phase = "disabled"
-                self._listener.stop()
                 self._emit_state()
+                raise
+        elif turning_off:
+            self._listener.stop()
+            self._emit_state()
         return self.snapshot()
 
     def shutdown(self) -> None:
