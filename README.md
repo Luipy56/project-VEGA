@@ -79,6 +79,9 @@ Catalogue, threshold (`0.55`), and lexical guards are frozen. `chrome_new_window
 
 ## Always Listening (Phase 1.1)
 
+Always Listening uses the isolated `VegaListener.app` helper (not in-process audio). Grant **Microphone** and **Speech Recognition** to **VegaListener** in System Settings. Closing the VEGA window always quits cleanly.
+
+
 Hands-free wake word **VEGA** using Apple on-device `SFSpeechRecognizer` (macOS 15.x).
 
 * Default **off**. Independent from **Execute**.

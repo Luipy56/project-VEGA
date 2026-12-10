@@ -458,7 +458,7 @@
       } else if (enabled && heard) {
         els.alwaysHint.textContent = `Heard: ${heard}`;
       } else if (enabled) {
-        els.alwaysHint.textContent = "Listening for “VEGA …”. Grant Microphone + Speech Recognition to Python and vega-listener if prompted.";
+        els.alwaysHint.textContent = "Listening for “VEGA …”. Grant Microphone + Speech Recognition to VegaListener if prompted.";
       } else {
         els.alwaysHint.textContent = "Off by default. Works in background via menu bar.";
       }
@@ -594,6 +594,38 @@
 
   window.addEventListener("pywebviewready", () => {
   
+  let alwaysPollTimer = null;
+
+  function stopAlwaysPoll() {
+    if (alwaysPollTimer != null) {
+      clearInterval(alwaysPollTimer);
+      alwaysPollTimer = null;
+    }
+  }
+
+  function startAlwaysPoll() {
+    if (alwaysPollTimer != null) return;
+    alwaysPollTimer = setInterval(async () => {
+      if (!apiReady()) return;
+      try {
+        const info = await window.pywebview.api.get_always_listen();
+        applyAlwaysListen(info);
+        if (info && info.last_result && window.vegaAlwaysResult) {
+          window.vegaAlwaysResult(info.last_result);
+        }
+        if (info && info.enabled === false && info.phase === "error") {
+          stopAlwaysPoll();
+        }
+        if (info && info.enabled === false && els.alwaysListen && els.alwaysListen.checked) {
+          els.alwaysListen.checked = false;
+          stopAlwaysPoll();
+        }
+      } catch (_) {
+        /* ignore transient poll errors */
+      }
+    }, 400);
+  }
+
   if (els.alwaysListen) {
     els.alwaysListen.addEventListener("change", async () => {
       if (!apiReady()) return;
@@ -601,11 +633,18 @@
       try {
         const info = await window.pywebview.api.set_always_listen(enabled);
         applyAlwaysListen(info);
+        if (enabled && !(info && info.error)) {
+          startAlwaysPoll();
+        } else {
+          stopAlwaysPoll();
+        }
         if (info && info.error) {
           els.alwaysListen.checked = false;
+          stopAlwaysPoll();
         }
       } catch (err) {
         els.alwaysListen.checked = false;
+        stopAlwaysPoll();
         if (els.alwaysHint) els.alwaysHint.textContent = String(err);
       }
     });

@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_BIN = ROOT / "bin" / "vega-listener"
+DEFAULT_BIN = ROOT / "bin" / "VegaListener.app" / "Contents" / "MacOS" / "vega-listener"
+FALLBACK_BIN = ROOT / "bin" / "vega-listener"
 
 
 class AppleListenerProcess:
@@ -25,7 +26,15 @@ class AppleListenerProcess:
         max_utterance_seconds: float = 12.0,
         on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
-        self.binary = Path(binary or os.environ.get("VEGA_LISTENER_BIN", DEFAULT_BIN))
+        env_bin = os.environ.get("VEGA_LISTENER_BIN")
+        if binary is not None:
+            self.binary = Path(binary)
+        elif env_bin:
+            self.binary = Path(env_bin)
+        elif DEFAULT_BIN.is_file():
+            self.binary = DEFAULT_BIN
+        else:
+            self.binary = FALLBACK_BIN
         self.locale = locale
         self.silence_seconds = silence_seconds
         self.max_utterance_seconds = max_utterance_seconds
@@ -76,21 +85,23 @@ class AppleListenerProcess:
 
     def stop(self) -> None:
         with self._lock:
-            if not self._proc:
-                return
-            try:
-                self._send("stop")
-            except Exception:
-                pass
-            try:
-                self._send("quit")
-            except Exception:
-                pass
-            try:
-                self._proc.wait(timeout=2)
-            except Exception:
-                self._proc.kill()
+            proc = self._proc
             self._proc = None
+        if not proc:
+            return
+        try:
+            if proc.stdin:
+                proc.stdin.write("stop\nquit\n")
+                proc.stdin.flush()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=1.5)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
     def shutdown(self) -> None:
         self.stop()

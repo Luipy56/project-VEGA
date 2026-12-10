@@ -18,14 +18,17 @@ class UiLaunchOrderTests(unittest.TestCase):
         self.assertIn("webview.start(debug=False)", run)
 
     def test_always_listen_not_blocking_main(self):
-        listen = (ROOT / "listen" / "inprocess_apple.py").read_text(encoding="utf-8")
-        self.assertIn("Must NOT run on the Cocoa main thread", listen)
-        self.assertIn('name="vega-listen-start"', listen)
-        self.assertNotIn("waitUntilDone", listen)
+        manager = (ROOT / "listen" / "manager.py").read_text(encoding="utf-8")
+        self.assertIn("AppleListenerProcess", manager)
+        self.assertNotIn("InProcessAppleListener", manager)
         ui = (ROOT / "ui.py").read_text(encoding="utf-8")
         self.assertIn('name="vega-api-always"', ui)
         self.assertIn("menu_targets", ui)
         self.assertNotIn("it._vega_target", ui)
+        self.assertIn("Intentionally no evaluate_js here", ui)
+        self.assertIn("Always allow close", ui)
+        js = (ROOT / "ui_assets" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("startAlwaysPoll", js)
 
 
 

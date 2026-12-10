@@ -210,7 +210,7 @@ class VegaApi:
 
     def get_always_listen(self) -> dict[str, Any]:
         snap = self.always.snapshot()
-        return {
+        out = {
             "enabled": snap.enabled,
             "phase": snap.phase,
             "locale": snap.locale,
@@ -219,6 +219,10 @@ class VegaApi:
             "listener_pid": snap.listener_pid,
             "binary_ok": snap.binary_ok,
         }
+        result = self._window_holder.get("always_result")
+        if result is not None:
+            out["last_result"] = result
+        return out
 
     def set_always_listen(self, enabled: bool) -> dict[str, Any]:
         # Return immediately; start/stop on a worker so TCC dialogs never
@@ -293,34 +297,18 @@ def run_app(service: CommandService) -> int:
                 execute_now=lambda: bool(getattr(api_obj, "_execute_pref", False)),
             )
             payload = api_obj._serialize_outcome(outcome) if api_obj else None
-            window = holder.get("window")
-            if window is not None and payload is not None:
-                try:
-                    window.evaluate_js(
-                        "window.vegaAlwaysResult && window.vegaAlwaysResult("
-                        + json.dumps(payload)
-                        + ")"
-                    )
-                except Exception:
-                    pass
+            if payload is not None:
+                holder["always_result"] = payload
         except Exception as exc:  # noqa: BLE001
             print(f"Always Listening command failed: {exc}", file=sys.stderr)
         finally:
             service.clear_active(handle)
 
     def _on_always_state(payload: dict[str, Any]) -> None:
-        window = holder.get("window")
-        if not window:
-            return
-        try:
-            # Keep last heard text visible for debugging / UX.
-            window.evaluate_js(
-                "window.vegaAlwaysListen && window.vegaAlwaysListen("
-                + json.dumps(payload)
-                + ")"
-            )
-        except Exception as exc:  # noqa: BLE001
-            print(f"always-state UI push failed: {exc}", file=sys.stderr)
+        # Intentionally no evaluate_js here. Listener threads + WKWebView
+        # evaluate_js deadlocks Cocoa (beachball / unclosable window).
+        # The Settings UI polls get_always_listen() while enabled.
+        holder["always_state"] = payload
 
     always = AlwaysListenManager(
         locale=str(always_cfg.get("locale", "en_US")),
@@ -360,15 +348,12 @@ def run_app(service: CommandService) -> int:
     holder["window"] = window
 
     def _on_closing() -> bool:
-        # Background only while Always Listening is on; otherwise quit cleanly.
-        if always.enabled:
-            try:
-                window.hide()
-            except Exception:
-                pass
-            return False
+        # Always allow close. Never trap the operator behind Always Listening.
         try:
             always.shutdown()
+        except Exception:
+            pass
+        try:
             speech.shutdown()
         except Exception:
             pass

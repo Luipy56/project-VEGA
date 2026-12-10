@@ -1,4 +1,4 @@
-"""Always Listening orchestration: Apple listener + wake gate + command callback."""
+"""Always Listening orchestration: native helper subprocess + wake gate."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from listen.inprocess_apple import InProcessAppleListener
+from listen.apple_listener import AppleListenerProcess
 from listen.wake import extract_command
 
 
@@ -23,6 +23,12 @@ class AlwaysListenSnapshot:
 
 
 class AlwaysListenManager:
+    """Uses the Swift vega-listener subprocess only.
+
+    Never runs AVAudioEngine / Speech inside the pywebview process — that
+    combination freezes the Cocoa UI (beachball, unclosable window).
+    """
+
     def __init__(
         self,
         *,
@@ -45,7 +51,7 @@ class AlwaysListenManager:
         self.last_command: str | None = None
         self._last_fire = 0.0
         self._lock = threading.Lock()
-        self._listener = InProcessAppleListener(
+        self._listener = AppleListenerProcess(
             locale=locale,
             silence_seconds=silence_seconds,
             on_event=self._on_event,
@@ -63,8 +69,6 @@ class AlwaysListenManager:
         )
 
     def set_enabled(self, enabled: bool) -> AlwaysListenSnapshot:
-        # Do not hold the lock across listener.start()/stop() — start is async
-        # and emits state from worker threads; nested lock would deadlock.
         with self._lock:
             turning_on = enabled and not self.enabled
             turning_off = (not enabled) and self.enabled
@@ -78,7 +82,6 @@ class AlwaysListenManager:
             self._emit_state()
             try:
                 self._listener.start()
-                # Phase becomes "listening" from listener state events.
             except Exception as exc:  # noqa: BLE001
                 with self._lock:
                     self.enabled = False
@@ -92,8 +95,14 @@ class AlwaysListenManager:
         return self.snapshot()
 
     def shutdown(self) -> None:
-        self.set_enabled(False)
-        self._listener.shutdown()
+        try:
+            self.set_enabled(False)
+        except Exception:
+            pass
+        try:
+            self._listener.shutdown()
+        except Exception:
+            pass
 
     def _on_event(self, event: dict[str, Any]) -> None:
         et = str(event.get("type") or "")
@@ -101,6 +110,8 @@ class AlwaysListenManager:
             st = str(event.get("state") or "")
             if self.enabled and st == "listening":
                 self.phase = "listening"
+            elif st == "ready" and self.enabled:
+                self.phase = "starting"
             elif st == "stopped" and not self.enabled:
                 self.phase = "disabled"
             self._emit_state()
@@ -109,6 +120,12 @@ class AlwaysListenManager:
             self.phase = "error"
             self.last_text = str(event.get("message") or "error")
             print(f"vega-listener error: {self.last_text}", file=__import__("sys").stderr)
+            # Auto-disable so the UI switch can recover without a hard kill.
+            self.enabled = False
+            try:
+                self._listener.stop()
+            except Exception:
+                pass
             self._emit_state()
             return
         if et == "debug":
@@ -125,7 +142,6 @@ class AlwaysListenManager:
                 self.phase = "speech"
                 self._emit_state()
                 return
-            # final / endpoint — wake gate once
             decision = extract_command(text, min_chars=self.min_chars)
             if not decision.activated or not decision.command:
                 self.phase = "listening"
@@ -143,24 +159,34 @@ class AlwaysListenManager:
             if self.on_command:
                 self.phase = "processing"
                 self._emit_state()
-                try:
-                    self.on_command(decision.command)
-                finally:
-                    self.phase = "listening" if self.enabled else "disabled"
-                    self._emit_state()
+                cmd = decision.command
+
+                def _run() -> None:
+                    try:
+                        self.on_command(cmd)
+                    finally:
+                        self.phase = "listening" if self.enabled else "disabled"
+                        self._emit_state()
+
+                threading.Thread(target=_run, name="vega-always-cmd", daemon=True).start()
 
     def _emit_state(self) -> None:
+        # State is polled by the WebView via get_always_listen().
+        # Do not push into WKWebView from listener threads (deadlocks Cocoa).
         if not self.on_state:
             return
         snap = self.snapshot()
-        self.on_state(
-            {
-                "enabled": snap.enabled,
-                "phase": snap.phase,
-                "locale": snap.locale,
-                "last_text": snap.last_text,
-                "last_command": snap.last_command,
-                "listener_pid": snap.listener_pid,
-                "binary_ok": snap.binary_ok,
-            }
-        )
+        try:
+            self.on_state(
+                {
+                    "enabled": snap.enabled,
+                    "phase": snap.phase,
+                    "locale": snap.locale,
+                    "last_text": snap.last_text,
+                    "last_command": snap.last_command,
+                    "listener_pid": snap.listener_pid,
+                    "binary_ok": snap.binary_ok,
+                }
+            )
+        except Exception:
+            pass
