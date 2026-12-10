@@ -365,6 +365,13 @@ def run_app(service: CommandService) -> int:
         except Exception:
             return
 
+        # pywebview owns NSApp; do not create status items before start()/loaded.
+        app = AppKit.NSApplication.sharedApplication()
+        try:
+            app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular)
+        except Exception:
+            pass
+
         status = AppKit.NSStatusBar.systemStatusBar().statusItemWithLength_(
             AppKit.NSVariableStatusItemLength
         )
@@ -419,7 +426,29 @@ def run_app(service: CommandService) -> int:
         status.setMenu_(menu)
         holder["status_item"] = status
 
-    _install_menu_bar()
+    # IMPORTANT: never touch NSStatusBar / AppKit GUI before Cocoa is up.
+    # Calling NSStatusBar before webview.start() aborts with:
+    #   Assertion failed: (CGAtomicGet(&is_initialized)), function CGSConnectionByID
+    menu_installed = {"done": False}
+
+    def _install_menu_bar_safe(_arg=None) -> None:
+        if menu_installed["done"]:
+            return
+        try:
+            _install_menu_bar()
+            menu_installed["done"] = True
+        except Exception as exc:  # noqa: BLE001
+            print(f"Menu bar unavailable: {exc}", file=sys.stderr)
+
+    # Install from window lifecycle callbacks (GUI/main thread), never before start().
+    try:
+        window.events.loaded += _install_menu_bar_safe
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        window.events.shown += _install_menu_bar_safe
+    except Exception:  # noqa: BLE001
+        pass
 
     webview.start(debug=False)
     speech.shutdown()

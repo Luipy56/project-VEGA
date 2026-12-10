@@ -72,3 +72,8 @@ Manual (operator mic):
 * [ ] Works while Chrome focused / window hidden
 * [ ] Menu bar quit releases mic
 * [ ] Execute off → preview only
+
+
+## UI launch smoke
+
+`./scripts/smoke_ui_launch.sh` starts the Liquid Glass window briefly and fails if macOS aborts with `CGSConnectionByID` (menu bar created before Cocoa init).

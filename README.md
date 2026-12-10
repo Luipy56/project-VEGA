@@ -22,6 +22,8 @@ Visual direction is inspired by [raro42/mac-stats](https://github.com/raro42/mac
 ```bash
 cd project-VEGA
 ./install.sh
+./scripts/build-listener.sh
+./scripts/smoke_ui_launch.sh
 ./run.sh
 ```
 
