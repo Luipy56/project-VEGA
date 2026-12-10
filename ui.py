@@ -81,6 +81,8 @@ class VegaApi:
             "always_listen_enabled": self.always.enabled,
             "always_listen_phase": self.always.phase,
             "always_listen_locale": self.always.locale,
+            "always_listen_on_device": self.always.on_device,
+            "always_listen_locales": self.always.snapshot().locales,
             "always_listen_binary_ok": self.always.snapshot().binary_ok,
         }
 
@@ -214,6 +216,8 @@ class VegaApi:
             "enabled": snap.enabled,
             "phase": snap.phase,
             "locale": snap.locale,
+            "on_device": snap.on_device,
+            "locales": snap.locales,
             "last_text": snap.last_text,
             "last_command": snap.last_command,
             "listener_pid": snap.listener_pid,
@@ -223,6 +227,20 @@ class VegaApi:
         if result is not None:
             out["last_result"] = result
         return out
+
+    def set_always_listen_locale(self, locale: str) -> dict[str, Any]:
+        try:
+            self.always.set_locale(str(locale or ""))
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_always_listen(), "error": str(exc)}
+        return self.get_always_listen()
+
+    def set_always_listen_on_device(self, on_device: bool) -> dict[str, Any]:
+        try:
+            self.always.set_on_device(bool(on_device))
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_always_listen(), "error": str(exc)}
+        return self.get_always_listen()
 
     def set_always_listen(self, enabled: bool) -> dict[str, Any]:
         # Return immediately; start/stop on a worker so TCC dialogs never
@@ -311,10 +329,12 @@ def run_app(service: CommandService) -> int:
         holder["always_state"] = payload
 
     always = AlwaysListenManager(
-        locale=str(always_cfg.get("locale", "en_US")),
+        locale=str(always_cfg.get("locale", "es_ES")),
+        on_device=bool(always_cfg.get("on_device", False)),
         silence_seconds=float(always_cfg.get("silence_seconds", 1.0)),
         cooldown_seconds=float(always_cfg.get("cooldown_seconds", 1.25)),
         min_chars=int(always_cfg.get("min_chars", 2)),
+        config_path=ROOT / "config.toml",
         on_command=_on_always_command,
         on_state=_on_always_state,
     )

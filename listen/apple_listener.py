@@ -21,9 +21,10 @@ class AppleListenerProcess:
         self,
         *,
         binary: Path | None = None,
-        locale: str = "en_US",
+        locale: str = "es_ES",
         silence_seconds: float = 1.0,
         max_utterance_seconds: float = 12.0,
+        on_device: bool = True,
         on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         env_bin = os.environ.get("VEGA_LISTENER_BIN")
@@ -36,6 +37,7 @@ class AppleListenerProcess:
         else:
             self.binary = FALLBACK_BIN
         self.locale = locale
+        self.on_device = bool(on_device)
         self.silence_seconds = silence_seconds
         self.max_utterance_seconds = max_utterance_seconds
         self.on_event = on_event
@@ -69,6 +71,8 @@ class AppleListenerProcess:
                     str(self.silence_seconds),
                     "--max-utterance",
                     str(self.max_utterance_seconds),
+                    "--on-device",
+                    "true" if self.on_device else "false",
                 ],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,

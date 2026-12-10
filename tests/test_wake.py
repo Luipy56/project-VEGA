@@ -36,3 +36,14 @@ class WakeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LocaleConfigTests(unittest.TestCase):
+    def test_normalize_locale(self):
+        from listen.config_io import normalize_locale
+
+        self.assertEqual(normalize_locale("es"), "es_ES")
+        self.assertEqual(normalize_locale("en-US"), "en_US")
+        self.assertEqual(normalize_locale("ca_ES"), "ca_ES")
+
+

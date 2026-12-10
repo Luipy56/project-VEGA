@@ -13,6 +13,7 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
     private let localeId: String
     private let silenceSeconds: Double
     private let maxUtteranceSeconds: Double
+    private let onDevice: Bool
     private let engine = AVAudioEngine()
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -25,10 +26,11 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
     private var silenceTimer: DispatchSourceTimer?
     private var restarting = false
 
-    init(localeId: String, silenceSeconds: Double, maxUtteranceSeconds: Double) {
+    init(localeId: String, silenceSeconds: Double, maxUtteranceSeconds: Double, onDevice: Bool) {
         self.localeId = localeId
         self.silenceSeconds = silenceSeconds
         self.maxUtteranceSeconds = maxUtteranceSeconds
+        self.onDevice = onDevice
         super.init()
     }
 
@@ -123,18 +125,21 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
             return
         }
 
-        if #available(macOS 10.15, *) {
-            // Prefer on-device; hard-require when supported.
-            if recognizer.supportsOnDeviceRecognition == false {
-                emit(["type": "error", "message": "On-device speech recognition is not available for \(localeId) on this Mac. Install language assets or pick another locale in config.toml [always_listen].locale."])
-                running = false
-                return
+        if onDevice {
+            if #available(macOS 10.15, *) {
+                if recognizer.supportsOnDeviceRecognition == false {
+                    emit(["type": "error", "message": "On-device speech recognition is not available for \(localeId). Install language assets, pick another locale, or disable on-device mode in Settings."])
+                    running = false
+                    return
+                }
             }
         }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = true
+        if onDevice {
+            request.requiresOnDeviceRecognition = true
+        }
         if #available(macOS 13, *) {
             request.addsPunctuation = true
         }
@@ -272,19 +277,26 @@ func readLineNonBlocking() -> String? {
 }
 
 let args = CommandLine.arguments
-var locale = "en_US"
+var locale = "es_ES"
 var silence = 1.0
 var maxUtt = 12.0
+var onDevice = true
 var i = 1
 while i < args.count {
     let a = args[i]
     if a == "--locale", i + 1 < args.count { locale = args[i + 1]; i += 2; continue }
     if a == "--silence", i + 1 < args.count { silence = Double(args[i + 1]) ?? silence; i += 2; continue }
     if a == "--max-utterance", i + 1 < args.count { maxUtt = Double(args[i + 1]) ?? maxUtt; i += 2; continue }
+    if a == "--on-device", i + 1 < args.count {
+        let v = args[i + 1].lowercased()
+        onDevice = !(v == "false" || v == "0" || v == "no" || v == "off")
+        i += 2
+        continue
+    }
     i += 1
 }
 
-let listener = Listener(localeId: locale, silenceSeconds: silence, maxUtteranceSeconds: maxUtt)
+let listener = Listener(localeId: locale, silenceSeconds: silence, maxUtteranceSeconds: maxUtt, onDevice: onDevice)
 listener.emit(["type": "state", "state": "ready", "locale": locale, "engine": "SFSpeechRecognizer"])
 
 DispatchQueue.global(qos: .userInitiated).async {

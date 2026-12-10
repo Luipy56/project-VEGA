@@ -980,3 +980,24 @@ body[data-speech-mode="mlx_whisper"] .hint-key {
 .settings-toggle {
   margin: 4px 0 2px;
 }
+
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 8px;
+}
+.settings-field-label {
+  font-size: 12px;
+  opacity: 0.75;
+}
+.settings-select {
+  appearance: none;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(0,0,0,0.28);
+  color: inherit;
+  padding: 8px 12px;
+  font: inherit;
+}

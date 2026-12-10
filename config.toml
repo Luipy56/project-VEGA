@@ -30,7 +30,9 @@ timeout_seconds = 180.0
 [always_listen]
 # Off by default. Independent from Execute Actions.
 enabled_default = false
-locale = "en_US"
+locale = "es_ES"
+# true = on-device only (private, weaker). false = Apple enhanced (closer to Dictation mic button).
+on_device = false
 # Also useful: es_ES when Spanish speech assets are installed.
 silence_seconds = 1.0
 cooldown_seconds = 1.25

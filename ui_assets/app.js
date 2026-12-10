@@ -39,6 +39,8 @@
     settingsClose: document.getElementById("settings-close"),
     alwaysListen: document.getElementById("always-listen"),
     alwaysHint: document.getElementById("always-listen-hint"),
+    alwaysLocale: document.getElementById("always-locale"),
+    alwaysOnDevice: document.getElementById("always-on-device"),
     statusAlways: document.getElementById("status-always"),
     dAlways: document.getElementById("d-always"),
     detailsToggle: document.getElementById("details-toggle"),
@@ -450,6 +452,14 @@
     if (els.dAlways) {
       els.dAlways.textContent = enabled ? `${phase}` : "off";
     }
+    if (els.alwaysLocale && info.locale) {
+      els.alwaysLocale.value = info.locale;
+    }
+    if (els.alwaysOnDevice && typeof info.on_device === "boolean") {
+      els.alwaysOnDevice.checked = !!info.on_device;
+    } else if (els.alwaysOnDevice && typeof info.always_listen_on_device === "boolean") {
+      els.alwaysOnDevice.checked = !!info.always_listen_on_device;
+    }
     if (els.alwaysHint) {
       if (info.error) {
         els.alwaysHint.textContent = info.error;
@@ -458,7 +468,7 @@
       } else if (enabled && heard) {
         els.alwaysHint.textContent = `Heard: ${heard}`;
       } else if (enabled) {
-        els.alwaysHint.textContent = "Listening for “VEGA …”. Grant Microphone + Speech Recognition to VegaListener if prompted.";
+        els.alwaysHint.textContent = "Listening for “VEGA …”. Language from the selector below. Grant Mic + Speech to VegaListener if prompted.";
       } else {
         els.alwaysHint.textContent = "Off by default. Works in background via menu bar.";
       }
@@ -507,6 +517,13 @@
       els.dThreshold.textContent =
         info.threshold == null ? "—" : String(info.threshold);
       applySpeechMode(info.speech_mode || MODE_DICTATION, info.whisper_deps);
+      applyAlwaysListen({
+        enabled: info.always_listen_enabled,
+        phase: info.always_listen_phase,
+        locale: info.always_listen_locale,
+        on_device: info.always_listen_on_device,
+        always_listen_binary_ok: info.always_listen_binary_ok,
+      });
       els.dWorker.textContent = info.worker_pid ? `pid ${info.worker_pid}` : "none";
       if (info.ollaya_ok === false) {
         setStatus("error", "Ollaya offline");
@@ -624,6 +641,31 @@
         /* ignore transient poll errors */
       }
     }, 400);
+  }
+
+
+  if (els.alwaysLocale) {
+    els.alwaysLocale.addEventListener("change", async () => {
+      if (!apiReady()) return;
+      try {
+        const info = await window.pywebview.api.set_always_listen_locale(els.alwaysLocale.value);
+        applyAlwaysListen(info);
+      } catch (err) {
+        if (els.alwaysHint) els.alwaysHint.textContent = String(err);
+      }
+    });
+  }
+
+  if (els.alwaysOnDevice) {
+    els.alwaysOnDevice.addEventListener("change", async () => {
+      if (!apiReady()) return;
+      try {
+        const info = await window.pywebview.api.set_always_listen_on_device(!!els.alwaysOnDevice.checked);
+        applyAlwaysListen(info);
+      } catch (err) {
+        if (els.alwaysHint) els.alwaysHint.textContent = String(err);
+      }
+    });
   }
 
   if (els.alwaysListen) {

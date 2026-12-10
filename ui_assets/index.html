@@ -129,6 +129,21 @@
       <span class="toggle-text">Listen for “VEGA”</span>
     </label>
     <p class="settings-hint" id="always-listen-hint">Off by default. Works in background via menu bar.</p>
+    <label class="settings-field" for="always-locale">
+      <span class="settings-field-label">Listen language</span>
+      <select id="always-locale" class="settings-select">
+        <option value="es_ES">Español (España)</option>
+        <option value="en_US">English (US)</option>
+        <option value="ca_ES">Català</option>
+        <option value="es_MX">Español (México)</option>
+      </select>
+    </label>
+    <label class="toggle settings-toggle" title="Off = Apple enhanced recognition (closer to the mic button). On = on-device only.">
+      <input type="checkbox" id="always-on-device" />
+      <span class="toggle-track" aria-hidden="true"></span>
+      <span class="toggle-text">On-device only (private, weaker)</span>
+    </label>
+    <p class="settings-hint">The mic button uses macOS Dictation (usually better). Always Listening uses Apple Speech; pick Español and leave on-device off for best Spanish.</p>
 
     <h3 class="settings-section">Speech Input</h3>
     <div class="speech-options" role="radiogroup" aria-label="Speech input mode">
