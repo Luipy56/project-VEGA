@@ -50,3 +50,25 @@ Rejection JSONL files are **development/regression** only (not independent final
 ## Automated boundaries
 
 `python -m unittest tests.test_core tests.test_speech_isolation -v`
+
+
+## Phase 1.1 — Always Listening
+
+Implementation choice:
+
+* Host macOS 15.7.9 cannot run Swabble's SpeechAnalyzer pipeline (macOS 26-only).
+* VEGA ships `bin/vega-listener` (Swift `SFSpeechRecognizer` + `requiresOnDeviceRecognition=true`).
+* Wake gate in Python (`listen/wake.py`): wake token must start the utterance; incidental mid-sentence "Vega" is ignored.
+
+Automated:
+
+* `python -m unittest tests.test_wake tests.test_core -v`
+
+Manual (operator mic):
+
+* [ ] "Open Chrome" ignored
+* [ ] "VEGA, open Chrome" / "VEGA, abre Chrome" activate
+* [ ] Wake-only ignored
+* [ ] Works while Chrome focused / window hidden
+* [ ] Menu bar quit releases mic
+* [ ] Execute off → preview only

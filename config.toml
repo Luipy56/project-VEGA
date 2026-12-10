@@ -25,3 +25,14 @@ whisper_model = "mlx-community/whisper-large-v3-turbo"
 language = "auto"
 max_seconds = 15.0
 timeout_seconds = 180.0
+
+
+[always_listen]
+# Off by default. Independent from Execute Actions.
+enabled_default = false
+locale = "en_US"
+# Also useful: es_ES when Spanish speech assets are installed.
+silence_seconds = 1.0
+cooldown_seconds = 1.25
+min_chars = 2
+max_utterance_seconds = 12.0

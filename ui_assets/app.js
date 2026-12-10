@@ -37,6 +37,10 @@
     settingsPanel: document.getElementById("settings-panel"),
     settingsBackdrop: document.getElementById("settings-backdrop"),
     settingsClose: document.getElementById("settings-close"),
+    alwaysListen: document.getElementById("always-listen"),
+    alwaysHint: document.getElementById("always-listen-hint"),
+    statusAlways: document.getElementById("status-always"),
+    dAlways: document.getElementById("d-always"),
     detailsToggle: document.getElementById("details-toggle"),
     detailsBody: document.getElementById("details-body"),
     modeDictation: document.getElementById("mode-dictation"),
@@ -433,6 +437,43 @@
     }
   }
 
+  function applyAlwaysListen(info) {
+    if (!info) return;
+    const enabled = !!info.enabled || !!info.always_listen_enabled;
+    const phase = info.phase || info.always_listen_phase || (enabled ? "listening" : "disabled");
+    if (els.alwaysListen) els.alwaysListen.checked = enabled;
+    if (els.statusAlways) {
+      els.statusAlways.hidden = !enabled;
+      els.statusAlways.textContent = enabled ? (phase === "listening" ? "Listening" : phase) : "Listening";
+    }
+    if (els.dAlways) {
+      els.dAlways.textContent = enabled ? `${phase}` : "off";
+    }
+    if (els.alwaysHint && info.error) {
+      els.alwaysHint.textContent = info.error;
+    } else if (els.alwaysHint && info.always_listen_binary_ok === false) {
+      els.alwaysHint.textContent = "Listener binary missing — build native/VegaListener.";
+    }
+  }
+
+  window.vegaAlwaysListen = applyAlwaysListen;
+
+  window.vegaAlwaysResult = function (payload) {
+    if (!payload) return;
+    if (typeof applyResult === "function") {
+      applyResult(payload);
+      return;
+    }
+    if (els.resultBadge) els.resultBadge.textContent = payload.state || "Done";
+    if (els.resultAction) els.resultAction.textContent = payload.intent || payload.result_text || "Done";
+    if (els.resultDetail) els.resultDetail.textContent = payload.result_text || "";
+    if (els.resultCommand) {
+      els.resultCommand.hidden = !payload.transcript;
+      els.resultCommand.textContent = payload.transcript || "";
+    }
+  };
+
+
   async function bootstrap() {
     if (!apiReady()) return;
     try {
@@ -534,7 +575,25 @@
   });
 
   window.addEventListener("pywebviewready", () => {
-    bootstrap();
+  
+  if (els.alwaysListen) {
+    els.alwaysListen.addEventListener("change", async () => {
+      if (!apiReady()) return;
+      const enabled = !!els.alwaysListen.checked;
+      try {
+        const info = await window.pywebview.api.set_always_listen(enabled);
+        applyAlwaysListen(info);
+        if (info && info.error) {
+          els.alwaysListen.checked = false;
+        }
+      } catch (err) {
+        els.alwaysListen.checked = false;
+        if (els.alwaysHint) els.alwaysHint.textContent = String(err);
+      }
+    });
+  }
+
+  bootstrap();
     focusCommand();
   });
 

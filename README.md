@@ -74,6 +74,24 @@ Enter waits briefly so Dictation can finish inserting text before submit. First 
 Catalogue, threshold (`0.55`), and lexical guards are frozen. `chrome_new_window` and `terminal_new_window` remain **preview-only**.
 
 
+
+## Always Listening (Phase 1.1)
+
+Hands-free wake word **VEGA** using Apple on-device `SFSpeechRecognizer` (macOS 15.x).
+
+* Default **off**. Independent from **Execute**.
+* Menu bar **VEGA** stays available when the window is closed.
+* Closing the window hides it; **Quit VEGA** from the menu stops the mic.
+* Swabble (MIT) inspired wake/cooldown patterns, but Swabble itself needs macOS 26 SpeechAnalyzer APIs and is not embedded.
+
+```bash
+# build listener binary (once / after Xcode updates)
+./scripts/build-listener.sh
+./run.sh
+```
+
+Then: Settings → Always Listening, or menu bar → Always Listening: On. Say **“VEGA, open Chrome”**.
+
 ## Versioning
 
 Source: `version.py` (now **v0.0.1**).

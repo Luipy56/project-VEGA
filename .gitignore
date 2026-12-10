@@ -24,3 +24,6 @@ _ref/
 .env
 .env.*
 !.env.example
+
+# SwiftPM
+native/**/.build/

@@ -18,6 +18,7 @@ from typing import Any
 from main import CommandService
 from version import __version__, format_version
 from speech.manager import MODE_DICTATION, MODE_WHISPER, SpeechManager, speech_deps_status
+from listen.manager import AlwaysListenManager
 
 ASSETS = Path(__file__).resolve().parent / "ui_assets"
 INDEX = ASSETS / "index.html"
@@ -42,11 +43,14 @@ class VegaApi:
         self,
         service: CommandService,
         speech: SpeechManager,
+        always: AlwaysListenManager,
         window_holder: dict[str, Any],
     ) -> None:
         self.service = service
         self.speech = speech
+        self.always = always
         self._window_holder = window_holder
+        self._execute_pref = False
         self._active_handle = None
         self._lock = threading.Lock()
         self._compact_height = int(service.config.ui.get("window_height", 340))
@@ -74,6 +78,10 @@ class VegaApi:
             "worker_pid": snap.worker_pid,
             "version": __version__,
             "version_label": format_version(),
+            "always_listen_enabled": self.always.enabled,
+            "always_listen_phase": self.always.phase,
+            "always_listen_locale": self.always.locale,
+            "always_listen_binary_ok": self.always.snapshot().binary_ok,
         }
 
     def get_speech_status(self) -> dict[str, Any]:
@@ -98,6 +106,7 @@ class VegaApi:
         return self.speech.cancel()
 
     def submit(self, text: str, execute: bool) -> dict[str, Any]:
+        self._execute_pref = bool(execute)
         text = (text or "").strip()
         if not text:
             return {
@@ -199,6 +208,37 @@ class VegaApi:
         }
 
 
+    def get_always_listen(self) -> dict[str, Any]:
+        snap = self.always.snapshot()
+        return {
+            "enabled": snap.enabled,
+            "phase": snap.phase,
+            "locale": snap.locale,
+            "last_text": snap.last_text,
+            "last_command": snap.last_command,
+            "listener_pid": snap.listener_pid,
+            "binary_ok": snap.binary_ok,
+        }
+
+    def set_always_listen(self, enabled: bool) -> dict[str, Any]:
+        try:
+            self.always.set_enabled(bool(enabled))
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_always_listen(), "error": str(exc)}
+        return self.get_always_listen()
+
+    def show_window(self) -> bool:
+        window = self._window_holder.get("window")
+        if not window:
+            return False
+        try:
+            window.show()
+            window.restore()
+            return True
+        except Exception:
+            return False
+
+
 def run_app(service: CommandService) -> int:
     try:
         import webview
@@ -224,12 +264,67 @@ def run_app(service: CommandService) -> int:
     )
     atexit.register(speech.shutdown)
 
+    always_cfg = service.config.raw.get("always_listen", {})
+    holder: dict[str, Any] = {}
+    api_holder: dict[str, Any] = {}
+
+    def _on_always_command(command: str) -> None:
+        api_obj = api_holder.get("api")
+        execute_allowed = bool(getattr(api_obj, "_execute_pref", False))
+        handle = service.begin_request(execute_allowed=execute_allowed)
+        if handle is None:
+            return
+        try:
+            outcome = service.process_text(
+                command,
+                handle,
+                execute_now=lambda: bool(getattr(api_obj, "_execute_pref", False)),
+            )
+            payload = api_obj._serialize_outcome(outcome) if api_obj else None
+            window = holder.get("window")
+            if window is not None and payload is not None:
+                try:
+                    window.evaluate_js(
+                        "window.vegaAlwaysResult && window.vegaAlwaysResult("
+                        + json.dumps(payload)
+                        + ")"
+                    )
+                except Exception:
+                    pass
+        except Exception as exc:  # noqa: BLE001
+            print(f"Always Listening command failed: {exc}", file=sys.stderr)
+        finally:
+            service.clear_active(handle)
+
+    def _on_always_state(payload: dict[str, Any]) -> None:
+        window = holder.get("window")
+        if not window:
+            return
+        try:
+            window.evaluate_js(
+                "window.vegaAlwaysListen && window.vegaAlwaysListen("
+                + json.dumps(payload)
+                + ")"
+            )
+        except Exception:
+            pass
+
+    always = AlwaysListenManager(
+        locale=str(always_cfg.get("locale", "en_US")),
+        silence_seconds=float(always_cfg.get("silence_seconds", 1.0)),
+        cooldown_seconds=float(always_cfg.get("cooldown_seconds", 1.25)),
+        min_chars=int(always_cfg.get("min_chars", 2)),
+        on_command=_on_always_command,
+        on_state=_on_always_state,
+    )
+    atexit.register(always.shutdown)
+
     width = int(service.config.ui.get("window_width", 460))
     height = int(service.config.ui.get("window_height", 340))
     on_top = bool(service.config.ui.get("always_on_top", False))
 
-    holder: dict[str, Any] = {}
-    api = VegaApi(service, speech, holder)
+    api = VegaApi(service, speech, always, holder)
+    api_holder["api"] = api
 
     entry = str(INDEX.resolve())
 
@@ -251,13 +346,80 @@ def run_app(service: CommandService) -> int:
     )
     holder["window"] = window
 
-    def _on_closing() -> None:
-        speech.shutdown()
+    def _on_closing() -> bool:
+        # Keep process alive for Always Listening / menu bar when window is closed.
+        try:
+            window.hide()
+        except Exception:
+            pass
+        return False
 
     try:
         window.events.closing += _on_closing
     except Exception:  # noqa: BLE001
         pass
+
+    def _install_menu_bar() -> None:
+        try:
+            import AppKit
+        except Exception:
+            return
+
+        status = AppKit.NSStatusBar.systemStatusBar().statusItemWithLength_(
+            AppKit.NSVariableStatusItemLength
+        )
+        button = status.button()
+        if button is not None:
+            button.setTitle_("VEGA")
+            button.setToolTip_(f"Project VEGA {format_version()}")
+
+        def _action_open(_sender):
+            api.show_window()
+
+        def _action_listen_on(_sender):
+            try:
+                always.set_enabled(True)
+            except Exception as exc:  # noqa: BLE001
+                print(f"Always Listening failed: {exc}", file=sys.stderr)
+
+        def _action_listen_off(_sender):
+            always.set_enabled(False)
+
+        def _action_quit(_sender):
+            always.shutdown()
+            speech.shutdown()
+            try:
+                window.destroy()
+            except Exception:
+                pass
+            AppKit.NSApp.terminate_(None)
+
+        menu = AppKit.NSMenu.alloc().init()
+
+        def add_item(title, action):
+            it = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
+                title, None, ""
+            )
+
+            class Target(AppKit.NSObject):
+                def act_(self, sender):  # noqa: N802
+                    action(sender)
+
+            target = Target.alloc().init()
+            it.setTarget_(target)
+            it.setAction_("act:")
+            it._vega_target = target  # retain
+            menu.addItem_(it)
+
+        add_item("Open VEGA", _action_open)
+        add_item("Always Listening: On", _action_listen_on)
+        add_item("Always Listening: Off", _action_listen_off)
+        menu.addItem_(AppKit.NSMenuItem.separatorItem())
+        add_item("Quit VEGA", _action_quit)
+        status.setMenu_(menu)
+        holder["status_item"] = status
+
+    _install_menu_bar()
 
     webview.start(debug=False)
     speech.shutdown()

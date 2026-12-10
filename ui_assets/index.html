@@ -28,6 +28,7 @@
       <div class="status-left">
         <span class="dot" id="status-dot" data-state="ready"></span>
         <span class="status-label" id="status-label">Ready</span>
+        <span class="always-pill" id="status-always" hidden>Listening</span>
       </div>
       <p class="hint" id="input-hint">
         <span class="hint-key" aria-hidden="true">⌨</span>
@@ -98,6 +99,7 @@
           <div><dt>Ollaya</dt><dd id="d-ollaya">checking…</dd></div>
           <div><dt>Model</dt><dd id="d-model">checking…</dd></div>
           <div><dt>Speech</dt><dd id="d-speech">macos_dictation</dd></div>
+          <div><dt>Always Listening</dt><dd id="d-always">off</dd></div>
           <div><dt>Whisper worker</dt><dd id="d-worker">none</dd></div>
           <div><dt>Model score</dt><dd id="d-score">—</dd></div>
           <div><dt>Decide</dt><dd id="d-decide">—</dd></div>
@@ -120,6 +122,14 @@
         </svg>
       </button>
     </div>
+    <h3 class="settings-section">Always Listening</h3>
+    <label class="toggle settings-toggle" title="Wake word VEGA via on-device Apple Speech">
+      <input type="checkbox" id="always-listen" />
+      <span class="toggle-track" aria-hidden="true"></span>
+      <span class="toggle-text">Listen for “VEGA”</span>
+    </label>
+    <p class="settings-hint" id="always-listen-hint">Off by default. Works in background via menu bar.</p>
+
     <h3 class="settings-section">Speech Input</h3>
     <div class="speech-options" role="radiogroup" aria-label="Speech input mode">
       <label class="speech-option">

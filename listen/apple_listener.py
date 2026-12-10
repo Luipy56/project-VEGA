@@ -1,0 +1,118 @@
+"""Manage the Swift on-device SFSpeechRecognizer helper subprocess."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_BIN = ROOT / "bin" / "vega-listener"
+
+
+class AppleListenerProcess:
+    def __init__(
+        self,
+        *,
+        binary: Path | None = None,
+        locale: str = "en_US",
+        silence_seconds: float = 1.0,
+        max_utterance_seconds: float = 12.0,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        self.binary = Path(binary or os.environ.get("VEGA_LISTENER_BIN", DEFAULT_BIN))
+        self.locale = locale
+        self.silence_seconds = silence_seconds
+        self.max_utterance_seconds = max_utterance_seconds
+        self.on_event = on_event
+        self._proc: subprocess.Popen[str] | None = None
+        self._reader: threading.Thread | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def available(self) -> bool:
+        return self.binary.is_file() and os.access(self.binary, os.X_OK)
+
+    @property
+    def pid(self) -> int | None:
+        return self._proc.pid if self._proc and self._proc.poll() is None else None
+
+    def start(self) -> None:
+        with self._lock:
+            if self._proc and self._proc.poll() is None:
+                self._send("start")
+                return
+            if not self.available:
+                raise FileNotFoundError(
+                    f"vega-listener missing at {self.binary}. Build native/VegaListener."
+                )
+            self._proc = subprocess.Popen(
+                [
+                    str(self.binary),
+                    "--locale",
+                    self.locale,
+                    "--silence",
+                    str(self.silence_seconds),
+                    "--max-utterance",
+                    str(self.max_utterance_seconds),
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+            )
+            self._reader = threading.Thread(target=self._read_stdout, daemon=True)
+            self._reader.start()
+            time.sleep(0.05)
+            self._send("start")
+
+    def stop(self) -> None:
+        with self._lock:
+            if not self._proc:
+                return
+            try:
+                self._send("stop")
+            except Exception:
+                pass
+            try:
+                self._send("quit")
+            except Exception:
+                pass
+            try:
+                self._proc.wait(timeout=2)
+            except Exception:
+                self._proc.kill()
+            self._proc = None
+
+    def shutdown(self) -> None:
+        self.stop()
+
+    def _send(self, cmd: str) -> None:
+        if not self._proc or not self._proc.stdin:
+            return
+        self._proc.stdin.write(cmd + "\n")
+        self._proc.stdin.flush()
+
+    def _read_stdout(self) -> None:
+        proc = self._proc
+        if not proc or not proc.stdout:
+            return
+        for line in proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                event = {"type": "debug", "message": line}
+            if self.on_event:
+                try:
+                    self.on_event(event)
+                except Exception:
+                    pass

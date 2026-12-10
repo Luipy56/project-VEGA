@@ -38,3 +38,11 @@ SOFTWARE.
 The VEGA window uses [pywebview](https://pywebview.flowrl.com/) (BSD-3-Clause)
 with the native macOS WKWebView / Cocoa backend for vibrancy and Dictation-
 compatible text input.
+
+
+## Design reference — Swabble (MIT)
+
+Always Listening wake/cooldown ideas were informed by
+[openclaw/Swabble](https://github.com/openclaw/Swabble) (MIT). VEGA does **not**
+vendor Swabble sources: Swabble requires macOS 26 SpeechAnalyzer APIs. VEGA's
+listener is an independent Swift helper using `SFSpeechRecognizer` on-device.
