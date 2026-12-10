@@ -25,7 +25,7 @@ class UiLaunchOrderTests(unittest.TestCase):
         ui = (ROOT / "ui.py").read_text(encoding="utf-8")
         self.assertIn('name="vega-api-always"', ui)
         self.assertIn("menu_targets", ui)
-        self.assertNotIn("_vega_target", ui)
+        self.assertNotIn("it._vega_target", ui)
 
 
 

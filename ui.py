@@ -434,7 +434,7 @@ def run_app(service: CommandService) -> int:
 
         menu = AppKit.NSMenu.alloc().init()
         # Retain NSObject targets in a Python list. Do not set Python attrs on
-        # NSMenuItem (PyObjC raises: object has no attribute '_vega_target').
+        # NSMenuItem (PyObjC rejects arbitrary Python attrs on menu items).
         targets: list[Any] = holder.setdefault("menu_targets", [])
         targets.clear()
 
