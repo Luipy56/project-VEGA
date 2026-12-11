@@ -1,3 +1,8 @@
+## Run the app
+
+**Desktop / Spotlight:** after `./scripts/rebuild-macos-app.sh` (or `./scripts/install-desktop-app.sh`), open **VEGA** from the Desktop or Cmd+Space. The `.app` lives in `~/Applications/VEGA.app` and `~/Desktop/VEGA.app` and launches `./run.sh`.
+
+
 # project-VEGA (PoC)
 
 Local macOS command Pre-PoC: **text (typed, macOS Dictation, or optional MLX Whisper) → Ollaya (`laya:multilingual`) → fixed Python tools**.
