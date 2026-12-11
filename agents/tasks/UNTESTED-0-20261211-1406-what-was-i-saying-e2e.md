@@ -6,9 +6,10 @@
 - **URL:**
 - **Labels:** `phase2,context,2b,sentinel`
 - **Created:** 2026-12-11
+- **Note:** No GitHub issue #0 exists; label/`gh issue comment` skipped (Sentinel placeholder).
 
 ## Meta
-- **Status:** `ready-for-dev` (queued)
+- **Status:** `untested` (implementation complete)
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P1
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
@@ -50,23 +51,38 @@ E2E: buffered speech + wake reminder via local LLM.
 **Out of scope:** Maestro 2C; embeddings; disk persistence; cloud LLM; changing wake matching rules; implementing later FEATs in this same PR.
 
 ## Acceptance Criteria
-- [ ] Synthetic timeline reproduces 10:30–10:31 reminder path with mocked LLM
-- [ ] Prompt to LLM contains neighborhood / recent cluster text, not entire 30m dump when older noise exists
-- [ ] Older talk beyond hard_gap is absent from the prompt in the 10:20 vs 10:30 scenario
-- [ ] Manual checklist documented
-- [ ] Phase 1 eval_heldout / smoke still green
+- [x] Synthetic timeline reproduces 10:30–10:31 reminder path with mocked LLM
+- [x] Prompt to LLM contains neighborhood / recent cluster text, not entire 30m dump when older noise exists
+- [x] Older talk beyond hard_gap is absent from the prompt in the 10:20 vs 10:30 scenario
+- [x] Manual checklist documented
+- [x] Phase 1 eval_heldout / smoke still green
 
+
+## Implementation notes (010 — 2026-12-11)
+- Added `tests/test_context_e2e.py`: product timeline (10:20 noise → 10:30 explanation → 10:31 lost thought) through buffer → cluster → `answer_context_query` / `CommandService` with mocked Ollama; FAIL gates if full retention dump enters the prompt.
+- Added `docs/phase2_validation.md` automated + optional live checklist.
+- No UI code change: `ui.py` / `ui_assets/app.js` already surface `context_reminder` `result_text` in the result panel.
+- Docs/MEMORY/AGENTS status touch. Version bump `0.0.25`.
+- GitHub issue #0 missing — skipped `gh issue comment` / `agent:wip` label.
 
 ## Testing instructions (020)
 1. `.venv/bin/python -m unittest tests.test_context_e2e -q`
-2. `./scripts/smoke_ui_launch.sh`
-3. Optional live: enable context, speak, ask VEGA what you were saying
+2. FAIL if prompt/`prompt_context` includes 10:20 (or pre–hard_gap) noise when the 10:30–10:31 cluster is present
+3. FAIL if the full retained buffer is dumped into the user prompt without retrieval windowing
+4. `.venv/bin/python -m unittest tests.test_core tests.test_laya_guards tests.test_wake tests.test_ui_launch_order -q`
+5. `./scripts/smoke_ui_launch.sh`
+6. Optional live: follow `docs/phase2_validation.md` (enable context, speak, ask VEGA what you were saying)
 
+### 010 self-check (2026-12-11)
+- Step 1: OK (`Ran 5` e2e)
+- Steps 4: OK (`Ran 25`)
+- Smoke UI: OK (`SMOKE OK: UI launched without Cocoa abort`)
+- UI glue: not needed (result panel already shows reminder text)
 
 ## Status
 | Phase | Status |
 |-------|--------|
 | Created | ready (queued) |
-| Development | |
+| Development | done 2026-12-11 |
 | Testing | |
 | Closed | |

@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Phase 2 e2e “what was I saying” path: synthetic timeline tests (`tests/test_context_e2e.py`) plus automated/manual checklist (`docs/phase2_validation.md`); prompt stays hard-gap windowed (no full retention dump).
 - Phase 2 Settings: Temporal Context privacy controls (opt-in off by default, retention, clear now, EN/ES room warning).
 - Phase 2 retrieval helpers (`retrieve_near`, recent cluster, prompt formatting) without embeddings or LLM.
 - Local Ollama client + health check for context replies (`docs/phase2_ollama.md`).

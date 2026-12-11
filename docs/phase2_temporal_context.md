@@ -1,6 +1,6 @@
 # Phase 2 — Temporal Context Engine (planned)
 
-**Status:** Sentinel plan + FEATs filed. **FEAT 0001** (TemporalBuffer), **FEAT 0004** (Settings privacy), **FEAT 0003** (`context/retrieve.py`), **FEAT 0005** (`context/ollama_client.py` + `docs/phase2_ollama.md`), **FEAT 0002** (listen finals → buffer wire), and **FEAT 0006** (`context/router.py` tool-first → allowlist + Ollama) are in-tree; e2e still queued. See `docs/phase2_sentinel_plan.md` and `agents/tasks/`.
+**Status:** Sentinel plan + FEATs filed. **FEAT 0001** (TemporalBuffer), **FEAT 0004** (Settings privacy), **FEAT 0003** (`context/retrieve.py`), **FEAT 0005** (`context/ollama_client.py` + `docs/phase2_ollama.md`), **FEAT 0002** (listen finals → buffer wire), **FEAT 0006** (`context/router.py` tool-first → allowlist + Ollama), and **FEAT 0007** (e2e synthetic reminder + `docs/phase2_validation.md`) are in-tree. See `docs/phase2_sentinel_plan.md` and `agents/tasks/`.
 
 **Ticket:** Redmine `#8564`  
 **Source brief:** Discord attach (2026-12-11) — Phase 2 Temporal Context Engine  
@@ -171,6 +171,7 @@ Recorded for the upcoming implementation brief — **not** decided here:
 | `docs/phase2_sentinel_plan.md` | Sentinel decisions + FEAT index |
 | `docs/phase2_sentinel_review.md` | Pre-promote architecture review |
 | `docs/phase2_ollama.md` | Local Ollama install + client (2B) |
+| `docs/phase2_validation.md` | E2E automated + manual reminder checklist |
 | `agents/tasks/hold/phase2/` | Hold FEATs (not promoted) |
 | `docs/stability_audit.md` | Always Listening as implemented |
 | `docs/laya_improvement.md` | Decision quality (Phase 1) |

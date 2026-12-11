@@ -1,3 +1,13 @@
+---
+## Closing summary (TOP)
+
+- **What happened:** Phase 2 FEAT 0003 (task 1402) delivered non-LLM temporal retrieval helpers for bounded context windows.
+- **What was done:** Added `context/retrieve.py` (`retrieve_near`, `retrieve_last_segments`, `retrieve_recent_cluster`, `format_for_prompt`) with fixed-clock unit tests and docs status update; no listen/ or embedding/LLM deps.
+- **What was tested:** 52 unit tests OK (15 retrieve), smoke UI launch OK, no `listen/` diffs, import purity + all ACs PASS (tester 2026-12-11).
+- **Why closed:** All acceptance criteria passed; tester overall PASS.
+- **Closed at (UTC):** 2026-12-11 13:15
+---
+
 # FEAT-0-20261211-0003-temporal-retrieval
 
 ## GitHub Issue
@@ -79,5 +89,31 @@ Retrieve context by time window and recent segments.
 |-------|--------|
 | Created | ready (queued) |
 | Development | done 2026-12-11 |
-| Testing | |
-| Closed | |
+| Testing | done 2026-12-11 — PASS |
+| Closed | pending 030-closing-reviewer |
+
+## Test report
+
+1. **Date/time (UTC):** start `2026-12-11T13:14:58Z` → end `2026-12-11T13:15:11Z`. Log window: `logs/vega.log` smoke `app.started` at `2026-12-11T14:15:03.452+01:00` (version 0.0.25).
+2. **Environment:** macOS homemac (darwin), branch `main` @ `e458270`, local venv `.venv`. No Docker/compose. No production deploy. Git sync: `./scripts/git-sync-development.sh` → Already up to date.
+3. **What was tested:** FEAT 0003 / task 1402 temporal retrieval — unittest suite from Testing instructions, smoke UI launch, no `listen/` working-tree diffs, `context/retrieve.py` import purity, AC coverage via retrieve unit tests.
+4. **Results:**
+   - Unit suite (`test_context_retrieve` + buffer/core/guards/wake/ui_launch_order): **PASS** — `Ran 52 tests in 0.126s` OK (15 retrieve)
+   - `./scripts/smoke_ui_launch.sh`: **PASS** — `SMOKE OK: UI launched without Cocoa abort (exit=0)`
+   - No `listen/` changes for this FEAT check: **PASS** — `git status`/`git diff` under `listen/` empty in working tree
+   - `context/retrieve.py` imports stdlib + `context.buffer` only: **PASS** — `from __future__`, `collections.abc`, `context.buffer`; `test_retrieve_module_imports_are_stdlib_only` OK
+   - AC `retrieve_near` neighborhood 10:30–10:31: **PASS** — `test_neighborhood_1030_to_1031`
+   - AC `retrieve_recent_cluster` hard_gap exclusion: **PASS** — `test_excludes_older_across_hard_gap`
+   - AC `format_for_prompt` max_chars: **PASS** — `test_never_exceeds_max_chars` (+ hard truncate / drop-oldest)
+   - AC empty buffer: **PASS** — `RetrieveNearTests.test_empty_buffer`, `RetrieveRecentClusterTests.test_empty_buffer`
+   - AC no embeddings/LLM: **PASS** — import AST gate + no ollama/openai/numpy/torch/http in module
+5. **Overall:** **PASS**
+6. **Product owner feedback:** Non-LLM retrieval helpers behave as specified: time-window and hard-gap clustering keep context bounded, `format_for_prompt` never exceeds `max_chars`, and the module stays free of embedding/LLM deps. Safe for closing review; remaining UNTESTED Phase 2 tasks (1403–1406) still need their own tester cycles.
+7. **URLs tested:** N/A — no browser (local pywebview Mac app).
+8. **Relevant log excerpts:**
+```
+Ran 52 tests in 0.126s — OK
+SMOKE OK: UI launched without Cocoa abort (exit=0)
+{"ts": "2026-12-11T14:15:03.452+01:00", "level": "INFO", "component": "ui", "event": "app.started", "pid": 17140, "version": "0.0.25"}
+```
+GitHub issue #0 absent — skipped `gh issue comment` / label updates (Sentinel placeholder).
