@@ -52,6 +52,11 @@ _VegaMainInstallerCls = None
 
 
 def _vega_menu_target_class():
+    """NSObject target that looks up callbacks by representedObject index.
+
+    PyObjC often drops arbitrary Python attrs on NSObject instances, so we keep
+    callables in a retained list and pass the index via NSNumber.
+    """
     global _VegaMenuTargetCls
     if _VegaMenuTargetCls is not None:
         return _VegaMenuTargetCls
@@ -59,10 +64,19 @@ def _vega_menu_target_class():
 
     class VegaMenuTarget(NSObject):
         def act_(self, sender):  # noqa: N802
-            cb = getattr(self, "_callback", None)
+            try:
+                obj = sender.representedObject()
+                idx = int(obj.integerValue()) if hasattr(obj, "integerValue") else int(obj)
+            except Exception:
+                return
+            cbs = getattr(VegaMenuTarget, "_callbacks", None)
+            if not cbs or idx < 0 or idx >= len(cbs):
+                return
+            cb = cbs[idx]
             if cb is not None:
                 cb(sender)
 
+    VegaMenuTarget._callbacks = []
     _VegaMenuTargetCls = VegaMenuTarget
     return _VegaMenuTargetCls
 
@@ -75,10 +89,12 @@ def _vega_main_installer_class():
 
     class VegaMainInstaller(NSObject):
         def run_(self, _sender):  # noqa: N802
-            cb = getattr(self, "_callback", None)
+            cbs = getattr(VegaMainInstaller, "_callbacks", {})
+            cb = cbs.get(id(self))
             if cb is not None:
                 cb()
 
+    VegaMainInstaller._callbacks = {}
     _VegaMainInstallerCls = VegaMainInstaller
     return _VegaMainInstallerCls
 
@@ -571,22 +587,6 @@ def run_app(service: CommandService) -> int:
         def _action_open(_sender):
             api.show_window()
 
-        def _action_listen_on(_sender):
-            # Never block the menu-bar / main thread on TCC.
-            def _bg():
-                try:
-                    always.set_enabled(True)
-                except Exception as exc:  # noqa: BLE001
-                    print(f"Always Listening failed: {exc}", file=sys.stderr)
-
-            threading.Thread(target=_bg, name="vega-menu-listen-on", daemon=True).start()
-
-        def _action_listen_off(_sender):
-            def _bg():
-                always.set_enabled(False)
-
-            threading.Thread(target=_bg, name="vega-menu-listen-off", daemon=True).start()
-
         def _action_quit(_sender):
             always.shutdown()
             speech.shutdown()
@@ -597,27 +597,79 @@ def run_app(service: CommandService) -> int:
             AppKit.NSApp.terminate_(None)
 
         menu = AppKit.NSMenu.alloc().init()
-        # Retain NSObject targets in a Python list. Do not set Python attrs on
-        # NSMenuItem (PyObjC rejects arbitrary Python attrs on menu items).
+        # Retain NSObject targets. Callbacks live on the Target class list
+        # (PyObjC drops arbitrary Python attrs on NSObject instances).
         targets: list[Any] = holder.setdefault("menu_targets", [])
         targets.clear()
+        Target = _vega_menu_target_class()
+        Target._callbacks = []
 
-        def add_item(title: str, action) -> None:
-            Target = _vega_menu_target_class()
+        def add_item(title: str, action, *, state: int | None = None):
+            from Foundation import NSNumber
+
             it = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
                 title, None, ""
             )
             target = Target.alloc().init()
-            target._callback = action
+            idx = len(Target._callbacks)
+            Target._callbacks.append(action)
             targets.append(target)
+            it.setRepresentedObject_(NSNumber.numberWithInteger_(idx))
             it.setTarget_(target)
             it.setAction_("act:")
+            if state is not None:
+                it.setState_(state)
             menu.addItem_(it)
+            return it
+
+        def _refresh_listen_item() -> None:
+            item = holder.get("listen_menu_item")
+            if item is None:
+                return
+            on = bool(getattr(always, "enabled", False))
+            item.setTitle_("Always Listening")
+            item.setState_(
+                AppKit.NSControlStateValueOn if on else AppKit.NSControlStateValueOff
+            )
+
+        def _action_listen_toggle(_sender):
+            # Never block the menu-bar / main thread on TCC.
+            want = not bool(getattr(always, "enabled", False))
+
+            def _bg() -> None:
+                try:
+                    always.set_enabled(want)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"Always Listening failed: {exc}", file=sys.stderr)
+                def _ui() -> None:
+                    _refresh_listen_item()
+                try:
+                    Installer = _vega_main_installer_class()
+                    installer = Installer.alloc().init()
+                    Installer._callbacks[id(installer)] = _ui
+                    holder["_listen_refresh"] = installer
+                    installer.performSelectorOnMainThread_withObject_waitUntilDone_(
+                        "run:", None, False
+                    )
+                except Exception:
+                    _ui()
+
+            threading.Thread(
+                target=_bg, name="vega-menu-listen-toggle", daemon=True
+            ).start()
 
         add_item("Open VEGA", _action_open)
-        add_item("Always Listening: On", _action_listen_on)
-        add_item("Always Listening: Off", _action_listen_off)
+        listen_state = (
+            AppKit.NSControlStateValueOn
+            if bool(getattr(always, "enabled", False))
+            else AppKit.NSControlStateValueOff
+        )
+        listen_item = add_item(
+            "Always Listening", _action_listen_toggle, state=listen_state
+        )
+        holder["listen_menu_item"] = listen_item
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
+
         def _action_logs(_sender):
             import subprocess
             from listen.logging_util import log_dir
@@ -652,7 +704,7 @@ def run_app(service: CommandService) -> int:
         try:
             Installer = _vega_main_installer_class()
             installer = Installer.alloc().init()
-            installer._callback = _run
+            Installer._callbacks[id(installer)] = _run
             holder["_menu_installer"] = installer
             installer.performSelectorOnMainThread_withObject_waitUntilDone_(
                 "run:",

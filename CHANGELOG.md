@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Header shows mark + VEGA; menu bar Always Listening is one working toggle.
 - White VEGA mark in header + menu-bar status item (no literal VEGA title).
 - macOS VEGA.app desktop + Spotlight launcher (scripts/rebuild-macos-app.sh).
 - AutoAgents: skip inter-cycle sleep while the task queue still has work.
