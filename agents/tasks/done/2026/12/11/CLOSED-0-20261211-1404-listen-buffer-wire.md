@@ -1,3 +1,13 @@
+---
+## Closing summary (TOP)
+
+- **What happened:** Phase 2 FEAT 0002 (Always Listening finals → TemporalBuffer wire) was implemented and tester-verified.
+- **What was done:** Opt-in recording of non-empty finals into a shared `TemporalBuffer` from `AlwaysListenManager`, with privacy-safe logging and wake actuation still using stripped commands only.
+- **What was tested:** 44 unit tests PASS (wire/partials/disabled/wake-strip/dedupe/engine) and `smoke_ui_launch` OK (no Cocoa abort).
+- **Why closed:** All acceptance criteria and testing instructions passed.
+- **Closed at (UTC):** 2026-12-11 13:24
+---
+
 # FEAT-0-20261211-0002-listen-buffer-wire
 
 ## GitHub Issue
@@ -88,5 +98,26 @@ Opt-in: record Always Listening finals into context buffer.
 |-------|--------|
 | Created | ready (queued) |
 | Development | done 2026-12-11 |
-| Testing | |
-| Closed | |
+| Testing | done 2026-12-11T13:23:58Z PASS |
+| Closed | pending 030 |
+
+## Test report
+1. **Date/time (UTC):** start 2026-12-11T13:23:50Z — end 2026-12-11T13:23:58Z. Log window: `logs/vega.log` ~14:23:51–14:23:53 local (+01).
+2. **Environment:** local macOS; branch `main`; venv `.venv`; no Docker / no `BASE_URL`.
+3. **What was tested:** Always Listening finals → TemporalBuffer wire (opt-in, partials, wake strip, dedupe/engine, smoke UI) per Testing instructions.
+4. **Results:**
+   - Unit suite (`test_listen_buffer_wire` + core/guards/wake/ui/engine_switch/recovery): **PASS** — `Ran 44 tests in 0.024s` OK
+   - Partials never recorded / `enabled=false` zero growth: **PASS** — `test_partials_never_recorded`, `test_disabled_buffer_does_not_grow`
+   - Wake strip (`on_command` stripped; buffer may keep full text): **PASS** — `test_wake_final_recorded_but_command_is_stripped`
+   - Dedupe / engine stamp / no double-append: **PASS** — dedicated wire tests OK
+   - No fragment body in default append-failure logs: **PASS** — `test_no_info_logs_fragment_text`; log uses `text_len` only
+   - `./scripts/smoke_ui_launch.sh`: **PASS** — `SMOKE OK: UI launched without Cocoa abort (exit=0)`
+5. **Overall:** **PASS**
+6. **Product owner feedback:** Opt-in buffer wire behaves as specified: finals only when enabled, wake path still stripped for actuation, and append failures stay privacy-safe (`text_len`). Ready for closing review; optional Settings fragment_count manual check not required for this pass.
+7. **URLs tested:** N/A — no browser
+8. **Relevant log excerpts:**
+```
+{"ts": "2026-12-11T14:23:53.163+01:00", "level": "INFO", "component": "ui", "event": "app.started", "pid": 20922, "version": "0.0.26"}
+{"ts": "2026-12-11T14:23:53.232+01:00", "level": "WARNING", "component": "always", "event": "context.append_failed", "pid": 20937, "error": "boom", "engine": "apple", "text_len": 14}
+{"ts": "2026-12-11T14:23:53.232+01:00", "level": "INFO", "component": "always", "event": "wake.activated", "pid": 20937, "command_len": 9, "engine": "apple"}
+```
