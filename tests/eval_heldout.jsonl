@@ -1,0 +1,48 @@
+{"text": "Open Google Chrome now", "expect": "chrome_open", "lang": "en"}
+{"text": "Switch to Chrome", "expect": "chrome_open", "lang": "en"}
+{"text": "Can you open Chrome", "expect": "chrome_open", "lang": "en"}
+{"text": "Abre el Chrome", "expect": "chrome_open", "lang": "es"}
+{"text": "Lanza Chrome", "expect": "chrome_open", "lang": "es"}
+{"text": "Quiero Chrome delante", "expect": "chrome_open", "lang": "es"}
+{"text": "Start a new Chrome window", "expect": "chrome_new_window", "lang": "en"}
+{"text": "Chrome needs another window", "expect": "chrome_new_window", "lang": "en"}
+{"text": "Ábreme otra ventana de Chrome", "expect": "chrome_new_window", "lang": "es"}
+{"text": "Nueva ventana en Chrome", "expect": "chrome_new_window", "lang": "es"}
+{"text": "Open the Terminal", "expect": "terminal_open", "lang": "en"}
+{"text": "I need Terminal", "expect": "terminal_open", "lang": "en"}
+{"text": "Show Terminal please", "expect": "terminal_open", "lang": "en"}
+{"text": "Abre Terminal por favor", "expect": "terminal_open", "lang": "es"}
+{"text": "Pon la Terminal delante", "expect": "terminal_open", "lang": "es"}
+{"text": "New Terminal window please", "expect": "terminal_new_window", "lang": "en"}
+{"text": "Give me another Terminal window", "expect": "terminal_new_window", "lang": "en"}
+{"text": "Abre una ventana nueva de Terminal", "expect": "terminal_new_window", "lang": "es"}
+{"text": "Otra ventana de Terminal", "expect": "terminal_new_window", "lang": "es"}
+{"text": "Open the Finder", "expect": "finder_open", "lang": "en"}
+{"text": "I need Finder up", "expect": "finder_open", "lang": "en"}
+{"text": "Show me Finder please", "expect": "finder_open", "lang": "en"}
+{"text": "Abre Finder ahora", "expect": "finder_open", "lang": "es"}
+{"text": "Saca el Finder", "expect": "finder_open", "lang": "es"}
+{"text": "Turn the volume up", "expect": "volume_up", "lang": "en"}
+{"text": "Volume up a bit", "expect": "volume_up", "lang": "en"}
+{"text": "Más volumen", "expect": "volume_up", "lang": "es"}
+{"text": "Sube volumen", "expect": "volume_up", "lang": "es"}
+{"text": "Turn the volume down", "expect": "volume_down", "lang": "en"}
+{"text": "Volume down please", "expect": "volume_down", "lang": "en"}
+{"text": "Menos volumen", "expect": "volume_down", "lang": "es"}
+{"text": "Baja volumen", "expect": "volume_down", "lang": "es"}
+{"text": "Mute please", "expect": "volume_mute", "lang": "en"}
+{"text": "Silence audio", "expect": "volume_mute", "lang": "en"}
+{"text": "Silencio", "expect": "volume_mute", "lang": "es"}
+{"text": "Quita el sonido", "expect": "volume_mute", "lang": "es"}
+{"text": "Please don't open Terminal.", "expect": "reject", "lang": "en"}
+{"text": "No abras Chrome ahora.", "expect": "reject", "lang": "es"}
+{"text": "How can I open Finder?", "expect": "reject", "lang": "en"}
+{"text": "Open Chrome then raise the volume.", "expect": "reject", "lang": "en"}
+{"text": "Set volume to 50 percent.", "expect": "reject", "lang": "en"}
+{"text": "Open Notion.", "expect": "reject", "lang": "en"}
+{"text": "Launch Spotify", "expect": "reject", "lang": "en"}
+{"text": "Mute Slack.", "expect": "reject", "lang": "en"}
+{"text": "Run a shell command for me.", "expect": "reject", "lang": "en"}
+{"text": "What is Kubernetes?", "expect": "reject", "lang": "en"}
+{"text": "asdfgh", "expect": "reject", "lang": "en"}
+{"text": "abre Chrome", "expect": "chrome_open", "lang": "es", "note": "post-wake command text Laya receives"}

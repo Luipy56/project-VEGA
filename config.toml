@@ -6,6 +6,9 @@ model = "laya:multilingual"
 timeout_seconds = 30.0
 # Frozen for Pre-PoC voice/text verification — do not tune casually.
 acceptance_threshold = 0.55
+# Client-side temperature on Laya probabilities (argmax unchanged).
+# <1 sharpens under-confident correct scores toward the acceptance threshold.
+score_temperature = 0.7
 
 [volume]
 step_percent = 10

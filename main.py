@@ -77,6 +77,13 @@ class CommandService:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
         self.catalogue = load_intents(ROOT / "intents.json")
+        temp = float(
+            config.ollaya.get(
+                "score_temperature",
+                self.catalogue.get("score_temperature", 1.0),
+            )
+        )
+        self.catalogue = {**self.catalogue, "score_temperature": temp}
         self.client = OllayaClient(
             base_url=config.ollaya["base_url"],
             model=config.ollaya["model"],

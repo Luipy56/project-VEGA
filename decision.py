@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from guards import lexical_reject_reason
+from guards import lexical_reject_reason, remap_new_window_without_cue
 
 
 SUPPORTED_ACTIONS = frozenset(
@@ -55,9 +55,23 @@ def load_intents(path: Path) -> dict[str, Any]:
     return data
 
 
+def _criteria_text(item: dict[str, Any]) -> str:
+    """Send description plus compact examples — Laya only sees criteria strings."""
+    desc = str(item.get("description") or "").strip()
+    examples = item.get("examples") or []
+    if not isinstance(examples, list):
+        return desc
+    cleaned = [str(x).strip() for x in examples if str(x).strip()]
+    if not cleaned:
+        return desc
+    # Cap length so large catalogues still fit context.
+    shown = cleaned[:8]
+    return f"{desc} Examples: {'; '.join(shown)}."
+
+
 def build_questions(catalogue: dict[str, Any]) -> dict[str, Any]:
     qid = catalogue["question_id"]
-    criteria = {item["id"]: item["description"] for item in catalogue["intents"]}
+    criteria = {item["id"]: _criteria_text(item) for item in catalogue["intents"]}
     questions = {
         qid: {
             "type": "choice",
@@ -106,6 +120,7 @@ class OllayaClient:
         self.actionable_threshold = float(
             guard.get("threshold", acceptance_threshold)
         )
+        self.score_temperature = float(catalogue.get("score_temperature", 1.0))
 
     def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any] | str:
         url = f"{self.base_url}{path}"
@@ -307,6 +322,8 @@ class OllayaClient:
         choice = answer.get("choice")
         probs = answer.get("probabilities")
         confidence = answer.get("confidence")
+        if isinstance(probs, dict) and probs:
+            probs = apply_score_temperature(probs, self.score_temperature)
         if not isinstance(choice, str) or choice not in ALL_CHOICES:
             return DecisionResult(
                 status="rejected",
@@ -318,6 +335,12 @@ class OllayaClient:
                 decide_ms=decide_ms,
                 server_eval_ms=server_eval_ms,
             )
+
+        remapped_from = None
+        remapped = remap_new_window_without_cue(choice, cleaned)
+        if remapped is not None:
+            remapped_from = choice
+            choice = remapped
         if not isinstance(probs, dict) or choice not in probs:
             return DecisionResult(
                 status="rejected",
@@ -331,6 +354,11 @@ class OllayaClient:
             )
 
         model_score = _finite_or_none(probs.get(choice))
+        if remapped_from is not None and choice in SUPPORTED_ACTIONS:
+            # Demotion corrects the label; keep the original top-option mass for thresholding.
+            prior = _finite_or_none(probs.get(remapped_from))
+            if prior is not None and (model_score is None or prior > model_score):
+                model_score = prior
         conf = _finite_or_none(confidence)
         if model_score is None:
             return DecisionResult(
@@ -390,6 +418,21 @@ class OllayaClient:
             decide_ms=decide_ms,
             server_eval_ms=server_eval_ms,
         )
+
+
+def apply_score_temperature(probs: dict[str, Any], temperature: float) -> dict[str, float]:
+    """Temperature-scale a probability dict. Argmax is unchanged for T > 0."""
+    if temperature <= 0:
+        raise ValueError("temperature must be > 0")
+    cleaned = {k: max(float(v), 1e-12) for k, v in probs.items()}
+    if abs(temperature - 1.0) < 1e-9:
+        total = sum(cleaned.values()) or 1.0
+        return {k: v / total for k, v in cleaned.items()}
+    logs = {k: math.log(v) / temperature for k, v in cleaned.items()}
+    peak = max(logs.values())
+    exps = {k: math.exp(v - peak) for k, v in logs.items()}
+    z = sum(exps.values()) or 1.0
+    return {k: v / z for k, v in exps.items()}
 
 
 def _finite_or_none(value: Any) -> float | None:

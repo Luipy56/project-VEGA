@@ -40,6 +40,40 @@ _MULTI = re.compile(
 )
 
 
+_NEW_WINDOW_CUE = re.compile(
+    r"(\b(new|another)\b.{0,24}\b(window|windows)\b)"
+    r"|(\b(window|windows)\b.{0,24}\b(new|another)\b)"
+    r"|(\b(nueva|nuevo|otra|otro)\b.{0,24}\bventana(s)?\b)"
+    r"|(\bventana(s)?\b.{0,24}\b(nueva|nuevo|otra|otro)\b)"
+    r"|\bnew\s+window\b|\banother\s+window\b|\bventana\s+nueva\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_CHROME_CUE = re.compile(r"\b(chrome|google\s+chrome)\b", re.IGNORECASE)
+_TERMINAL_CUE = re.compile(r"\bterminal\b", re.IGNORECASE)
+
+
+def has_new_window_cue(text: str) -> bool:
+    return bool(_NEW_WINDOW_CUE.search(text or ""))
+
+
+def remap_new_window_without_cue(choice: str, text: str) -> str | None:
+    """Demote *_new_window without a new-window cue.
+
+    - App cue present → corresponding *_open
+    - Otherwise → unknown (reject magnet on garbage / non-app phrases)
+
+    Category-level correction for a known failure mode. Returns new id or None.
+    """
+    if choice not in {"chrome_new_window", "terminal_new_window"}:
+        return None
+    if has_new_window_cue(text):
+        return None
+    if choice == "chrome_new_window":
+        return "chrome_open" if _CHROME_CUE.search(text or "") else "unknown"
+    return "terminal_open" if _TERMINAL_CUE.search(text or "") else "unknown"
+
+
 def lexical_reject_reason(text: str) -> str | None:
     cleaned = (text or "").strip()
     if not cleaned:

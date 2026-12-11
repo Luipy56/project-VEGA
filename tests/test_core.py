@@ -28,6 +28,7 @@ class DecisionValidationTests(unittest.TestCase):
             acceptance_threshold=0.80,
             catalogue=self.catalogue,
         )
+        self.client.score_temperature = 1.0  # unit tests assert raw probabilities
 
     def test_empty_input_rejected(self) -> None:
         result = self.client.decide("   ")

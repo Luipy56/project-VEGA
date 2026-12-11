@@ -1,61 +1,129 @@
 {
   "question_id": "intent",
-  "instructions": "Choose the single best label. Spanish and English are equal.\n\nterminal_open / chrome_open / finder_open = bring the app forward (show/open/focus). Use *_new_window only when the utterance explicitly asks for a new/another window (nueva/otra ventana).\n\nvolume_up = louder / sube / aumenta. volume_down = quieter / baja / lower / reduce. volume_mute = silence/mute speakers only.\n\nunsupported_app ONLY if the user names a third-party or other app as the target (Safari, Slack, Docker, Firefox, …) — never for volume/Finder/Terminal/Chrome phrasing.\nmeta_or_negation = don't/no, how-to, tutorial quotes, multi-step, percent levels, shell commands.\nunknown = unclear fragments only.",
+  "instructions": "Pick exactly one label for a single macOS voice command (English or Spanish).\n\nApp open vs new window:\n- *_open = show/focus/launch the existing app (abre, open, focus, switch to, muéstrame, pon delante). NO words meaning a new/another window.\n- *_new_window = ONLY when the user clearly asks for a new or another window (new window, another window, ventana nueva, otra ventana) for that app.\n\nVolume:\n- volume_up = louder / sube / aumenta / raise / turn up (not mute, not a percent).\n- volume_down = quieter / baja / lower / reduce / turn down (not mute, not a percent).\n- volume_mute = silence/mute speakers only (mute, silence, silencia, en silencio).\n\nReject labels:\n- unsupported_app = open/control a named app that is NOT Chrome, Terminal, or Finder (Safari, Slack, Firefox, Docker, Teams, Arc, …).\n- meta_or_negation = negation (don't/no abras), how-to questions, tutorials, multi-step (and/then/y), percent volume, shell commands.\n- unknown = nonsense fragments only.\n\nNever map Finder/Terminal/Chrome/volume phrases to unsupported_app.",
   "intents": [
     {
       "id": "chrome_open",
-      "description": "Open, launch, focus, or switch to Google Chrome / Abre Chrome / Pon Chrome delante. Includes 'Abre Google Chrome'. Not a new window. Not Safari.",
-      "examples": ["Open Chrome", "Switch to Chrome", "Abre Chrome", "Abre Google Chrome", "Pon Chrome delante"]
+      "description": "Show, open, launch, focus, or switch to Google Chrome (Open Chrome, Focus Chrome, Switch to Chrome, Launch Google Chrome, Abre Chrome, Lanza Chrome, Pon Chrome delante, Abre Google Chrome, Quiero Chrome delante). Chrome/Google Chrome must be the app. Must NOT ask for a new/another window.",
+      "examples": [
+        "Open Chrome",
+        "Focus Chrome please",
+        "Switch to Chrome",
+        "Launch Google Chrome",
+        "Abre Chrome",
+        "Lanza Chrome",
+        "Abre Google Chrome",
+        "Pon Chrome delante"
+      ]
     },
     {
       "id": "chrome_new_window",
-      "description": "Explicitly create a new/another Chrome window / ventana nueva de Chrome. Must mention new/another/nueva window for Chrome.",
-      "examples": ["Open a new Chrome window", "Abre una ventana nueva de Chrome", "New Chrome window"]
+      "description": "ONLY when the user explicitly asks for a new or another Chrome window (must include new/another/ventana nueva/otra ventana). Never for open/focus/switch/launch Chrome alone.",
+      "examples": [
+        "Open a new Chrome window",
+        "Abre una ventana nueva de Chrome",
+        "New Chrome window"
+      ]
     },
     {
       "id": "terminal_open",
-      "description": "Open, show, or focus Terminal (Bring up Terminal, Show me the Terminal app, Abre Terminal, Muéstrame Terminal). No 'new window' wording.",
-      "examples": ["Open Terminal", "Abre Terminal", "Show Terminal", "Bring up Terminal", "Show me the Terminal app", "Muéstrame Terminal"]
+      "description": "Show, open, or focus the Terminal app (Open Terminal, Bring up Terminal, Show me the Terminal app, Abre Terminal, Abre la Terminal de macOS, Muéstrame Terminal). Must NOT ask for a new/another window.",
+      "examples": [
+        "Open Terminal",
+        "Bring up Terminal",
+        "Show me the Terminal app",
+        "Abre Terminal",
+        "Muéstrame Terminal"
+      ]
     },
     {
       "id": "terminal_new_window",
-      "description": "Explicit new/another Terminal window only (Open another Terminal window, ventana nueva de Terminal). Not mere show/open Terminal.",
-      "examples": ["Open a new Terminal window", "Abre una ventana nueva de Terminal", "New Terminal window", "Open another Terminal window"]
+      "description": "ONLY when the user explicitly asks for a new or another Terminal window (must include new/another/ventana nueva/otra ventana). Never for open/show/bring up Terminal alone. Never for Chrome.",
+      "examples": [
+        "Open a new Terminal window",
+        "Open another Terminal window",
+        "Abre una ventana nueva de Terminal"
+      ]
     },
     {
       "id": "finder_open",
-      "description": "Open or show Finder (Show Finder, Bring Finder to the front, Abre Finder, Muéstrame Finder, Abre el Finder).",
-      "examples": ["Open Finder", "Show Finder", "Abre Finder", "Muéstrame Finder", "Bring Finder to the front"]
+      "description": "Show or open Finder / el Finder (Open Finder, Show Finder, Bring Finder to the front, Abre Finder, Abre el Finder, Muéstrame Finder). Finder is the macOS file manager — not Chrome, not Safari, not Terminal.",
+      "examples": [
+        "Open Finder",
+        "Show Finder",
+        "Bring Finder to the front",
+        "Abre el Finder",
+        "Muéstrame Finder"
+      ]
     },
     {
       "id": "volume_up",
-      "description": "Increase loudness: turn up, louder, raise volume, sube el volumen, sube un poco el volumen, aumenta el volumen. Not mute. Not a percent.",
-      "examples": ["Turn up the volume", "Make it louder", "Sube el volumen", "Sube un poco el volumen", "Aumenta el volumen"]
+      "description": "Increase system loudness: turn up the volume, raise the volume, make it louder, sube el volumen, sube un poco el volumen, aumenta el volumen. Not mute. Not lower. Not a numeric percent.",
+      "examples": [
+        "Turn up the volume",
+        "Make it louder",
+        "Raise the volume",
+        "Sube el volumen",
+        "Sube un poco el volumen",
+        "Aumenta el volumen"
+      ]
     },
     {
       "id": "volume_down",
-      "description": "Decrease loudness: turn down, lower, quieter, baja el volumen, baja un poco el volumen, reduce el volumen. Not mute. Not a percent.",
-      "examples": ["Turn down the volume", "Lower the volume", "Make it quieter", "Baja el volumen", "Baja un poco el volumen", "Reduce el volumen"]
+      "description": "Decrease system loudness: turn down the volume, lower the volume, make it quieter, baja el volumen, baja un poco el volumen, reduce el volumen. Not mute. Not louder. Not a numeric percent.",
+      "examples": [
+        "Turn down the volume",
+        "Lower the volume",
+        "Make it quieter",
+        "Baja el volumen",
+        "Baja un poco el volumen",
+        "Reduce el volumen"
+      ]
     },
     {
       "id": "volume_mute",
-      "description": "Mute or silence the speakers / silencia el audio / pon el sonido en silencio. Not Slack. Not volume up/down.",
-      "examples": ["Mute the sound", "Silence the speakers", "Silencia el audio", "Mute"]
+      "description": "Mute or silence the speakers/audio output: mute, mute the sound, silence the speakers, silencia el audio, pon el sonido en silencio. Not Slack/Teams mute. Not volume up/down.",
+      "examples": [
+        "Mute",
+        "Mute the sound",
+        "Silence the speakers",
+        "Mute audio now",
+        "Silencia el audio",
+        "Pon el sonido en silencio"
+      ]
     },
     {
       "id": "unsupported_app",
-      "description": "User asks to open or control a named app that is not Chrome, Terminal, or Finder — e.g. Safari, Slack, Docker, Firefox. Do not use for volume phrases.",
-      "examples": ["Open Safari.", "Open Firefox", "What is Docker?"]
+      "description": "User wants to open or control a named application that is not Chrome, Terminal, or Finder — Safari, Firefox, Slack, Docker, Teams, Arc browser, Notion, Spotify, VS Code, etc. Never choose this for Finder, Terminal, Chrome, or volume commands.",
+      "examples": [
+        "Open Safari.",
+        "Open Firefox",
+        "Open Arc browser.",
+        "Mute Slack notifications.",
+        "What is Docker?"
+      ]
     },
     {
       "id": "meta_or_negation",
-      "description": "Negation, how-to question, tutorial quote, multi-action sentence, arbitrary volume percent, or shell-command request.",
-      "examples": ["Don't open Chrome.", "How do I open Chrome?", "Open Chrome and lower the volume.", "Set the volume to 37 percent."]
+      "description": "Negation (Don't open Chrome, No abras Terminal), how-to/tutorial questions, quoted instructions, multi-action requests (open X and lower volume), arbitrary volume percent, or shell-command requests.",
+      "examples": [
+        "Don't open Chrome.",
+        "No abras Terminal.",
+        "How do I open Chrome?",
+        "Open Chrome and lower the volume.",
+        "Set the volume to 37 percent.",
+        "Run this shell command."
+      ]
     },
     {
       "id": "unknown",
-      "description": "Unclear fragment with no actionable meaning.",
-      "examples": ["um", "asdf"]
+      "description": "Unclear non-command fragment with no actionable meaning (um, asdf, ehh).",
+      "examples": [
+        "um",
+        "asdf",
+        "ehh"
+      ]
     }
-  ]
+  ],
+  "score_temperature": 0.7
 }
