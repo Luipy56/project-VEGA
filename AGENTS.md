@@ -59,9 +59,9 @@ Integration branch is **`main`** (see `agents/autoagents.env`).
 8. **Do not** expand the intent catalogue until held-out Laya reliability stays high; quality before quantity.
 9. **Redmine:** Product trail is issue **#8564** when notes are warranted (MaestroBot / operator).
 
-## Phase 2 (not implemented)
+## Phase 2 (partial)
 
-Temporal context buffer / context LLM / Maestro handoff are **planned only**. See `docs/phase2_temporal_context.md`. Do not implement from AGENTS.md alone.
+`context/` TemporalBuffer (FEAT 0001) exists; listen wire, privacy UI, retrieval, and LLM/Maestro remain planned. See `docs/phase2_temporal_context.md`. Do not implement further Phase 2 slices from AGENTS.md alone — promote one FEAT at a time.
 
 ## Minimum good enough (factory)
 

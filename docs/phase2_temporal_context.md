@@ -1,6 +1,6 @@
 # Phase 2 — Temporal Context Engine (planned)
 
-**Status:** Sentinel plan + FEATs filed (hold). **Not implemented.** See `docs/phase2_sentinel_plan.md` and `agents/tasks/hold/phase2/`.
+**Status:** Sentinel plan + FEATs filed. **FEAT 0001** (`context/` TemporalBuffer) implemented in-tree; listen wire / privacy UI / retrieval / LLM still hold. See `docs/phase2_sentinel_plan.md` and `agents/tasks/hold/phase2/`.
 
 **Ticket:** Redmine `#8564`  
 **Source brief:** Discord attach (2026-12-11) — Phase 2 Temporal Context Engine  

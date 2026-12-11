@@ -23,10 +23,10 @@
 - Machine: homemac (Apple Silicon), Ollaya + models local.
 - Redmine: `#8564`.
 
-## Phase 2 (planned — not built)
+## Phase 2 (partial)
 
-- Temporal context buffer (RAM, ~30 min proposal): retain non-wake transcripts briefly; wake still gates actions.
-- Docs: `docs/phase2_temporal_context.md`. No code until implementation brief.
+- `context/` TemporalBuffer (FEAT 0001): RAM-only, opt-in default off, expire/clear/caps/segment_gap/dedupe. Not wired to listen/ yet.
+- Docs: `docs/phase2_temporal_context.md`. Promote further FEATs one at a time from hold.
 
 
 ## Sentinel 2026-12-11

@@ -43,3 +43,15 @@ silence_seconds = 1.0
 cooldown_seconds = 1.25
 min_chars = 2
 max_utterance_seconds = 12.0
+
+# Phase 2A temporal context — RAM-only; not wired to listen/ yet (FEAT 0001).
+[context]
+# Opt-in. Non-wake speech is retained only when true (wired in a later FEAT).
+enabled = false
+retention_seconds = 1800
+segment_gap_seconds = 8
+# Retrieval cluster break (used by later retrieve FEAT); stored for config completeness.
+hard_gap_seconds = 120
+dedupe_seconds = 1.5
+max_fragments = 500
+max_chars = 80000
