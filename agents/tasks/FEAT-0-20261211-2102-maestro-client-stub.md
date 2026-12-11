@@ -12,6 +12,12 @@
 - **Depends on:** FEAT-0-20261211-2001
 - **Sentinel watch:** `sentinel-vega-phase2c-20261211`
 
+## Queue (operator 2026-12-11)
+
+- Phase 2C / VEMA stub wiring. Model + live transport TBD.
+- Process one FEAT at a time in filename order (2101-2106).
+- Do not start if an earlier FEAT-0-20261211-21xx still exists.
+
 ## What's wrong / Why
 Need a stable Python interface so AutoAgents can wire handoff without waiting for live Maestro transport.
 

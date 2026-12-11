@@ -46,3 +46,9 @@
 - 2026-12-11: Promoted FEAT-0001 only to agents/tasks/ (ready). 0002+ remain in hold/phase2. Dispatch blocked until homemac keychain unlock + gh auth login.
 
 - 2026-12-11: Operator ordered full Phase 2 queue promote (0002–0007). Filenames 1401–1406 enforce order.
+
+
+## Sentinel Phase 2C / VEMA 2026-12-11
+
+- Watch sentinel-vega-phase2c-20261211: FEATs 2101-2106 queued.
+- Model + live Maestro transport TBD.

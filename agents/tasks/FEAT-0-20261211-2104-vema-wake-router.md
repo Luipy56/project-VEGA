@@ -12,6 +12,12 @@
 - **Depends on:** FEAT-0-20261211-2002 and 2003
 - **Sentinel watch:** `sentinel-vega-phase2c-20261211`
 
+## Queue (operator 2026-12-11)
+
+- Phase 2C / VEMA stub wiring. Model + live transport TBD.
+- Process one FEAT at a time in filename order (2101-2106).
+- Do not start if an earlier FEAT-0-20261211-21xx still exists.
+
 ## What's wrong / Why
 Wake path can already do context reminders; need a branch for “dile a Maestro / ask Maestro / delega…” without stealing Laya tools.
 

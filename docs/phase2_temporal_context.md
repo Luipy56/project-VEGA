@@ -89,11 +89,11 @@ This is **short-lived conversational context**, not a knowledge base.
 - Keep tool execution on the existing Laya → tools path unless a new intent family is explicitly approved later.
 - Local model choice TBD (must run on homemac Apple Silicon; separate from Laya decide).
 
-### 2C — Maestro Integration
+### 2C — Maestro Integration (VEMA)
 
-- Turn contextual requests into structured tasks for Maestro.
-- Delegate / query status; keep lightweight local references only.
-- Depends on stable 2A/2B and a clear IPC/API contract with Maestro (not defined here).
+- Draft contract: `docs/vema_protocol.md`.
+- Stub wiring FEATs 2101-2106 (AutoAgents). Live transport + model choice remain open.
+- Turn contextual requests into structured tasks for Maestro; keep lightweight local references only.
 
 ---
 
