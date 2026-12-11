@@ -35,15 +35,38 @@ DEFAULT_MAX_SEGMENTS = 8
 DEFAULT_VEMA_CONTEXT_CHARS = 2000
 
 # Narrow allowlist — keep tool phrases like "abre Chrome" out.
+# Expanded carefully (FEAT 2401): reminder / train-of-thought paraphrases only.
 _CONTEXT_PHRASES: tuple[str, ...] = (
     "what was i saying",
     "what was i talking about",
     "what did i say",
+    "what have i been saying",
+    "what were we talking about",
+    "what were we discussing",
     "remind me what i was saying",
+    "remind me what i said",
+    "remind me what we were discussing",
+    "catch me up",
+    "i lost my train of thought",
+    "lost my train of thought",
+    "where was i",
     "que estaba diciendo",
     "que estaba hablando",
+    "que estabamos diciendo",
+    "que estabamos hablando",
     "que dije",
+    "que he dicho",
+    "de que hablaba",
+    "de que hablabamos",
+    "de que estaba hablando",
+    "de que estabamos hablando",
     "recuerdame que estaba diciendo",
+    "recuerdame que estabamos hablando",
+    "recuerdame que dije",
+    "recuerdame de que hablaba",
+    "se me fue el hilo",
+    "perdi el hilo",
+    "donde me quede",
 )
 
 # Narrow Maestro-delegation allowlist (EN/ES). Require Maestro cue.
@@ -75,13 +98,24 @@ SYSTEM_PROMPT = (
     "Reply in 1–3 short sentences. Match the user's language when clear."
 )
 
+GENERAL_SYSTEM_PROMPT = (
+    "You are VEGA, a local Mac assistant's short answer helper.\n"
+    "Answer clearly in 1–5 short sentences. Match the user's language when clear.\n"
+    "Never invent or execute tool calls, shell commands, app actions, or "
+    "settings changes. Do not claim you opened an app or changed volume.\n"
+    "If the user asks you to control the Mac, say you only answer questions "
+    "on this path and they should use a clear supported command."
+)
+
+REASON_NOT_GENERAL = "not a general LLM route"
+REASON_GENERAL_NO_CLIENT = "Ollama client is not configured"
+
 REASON_DISABLED = (
     "Context buffer is disabled. Enable temporal context in Settings to use "
     "reminders like “what was I saying?”."
 )
 REASON_EMPTY = (
-    "No recent speech in the context buffer. Speak while Always Listening "
-    "with context enabled, then ask again."
+    "No recent speech in the context buffer. With Temporal Context on, run VEGA commands (typed or Always Listening) first, then ask again."
 )
 REASON_NOT_CONTEXT = "not a context allowlist query"
 REASON_NO_CLIENT = "Ollama client is not configured"
@@ -219,6 +253,69 @@ def answer_context_query(
 def ollama_client_from_mapping(raw: dict | None) -> OllamaClient:
     """Build loopback Ollama client from ``[context]`` config mapping."""
     return OllamaClient.from_config(OllamaConfig.from_mapping(raw))
+
+
+@dataclass(frozen=True)
+class GeneralRouteResult:
+    """Outcome of a general Q&A path (never runs tools)."""
+
+    ok: bool
+    text: str
+    reason: str
+    matched: bool
+    elapsed_ms: float = 0.0
+    raw: dict[str, Any] | None = None
+
+
+def answer_general_query(
+    query: str,
+    *,
+    client: OllamaClient | None = None,
+    matched: bool = True,
+) -> GeneralRouteResult:
+    """Qwen chat for general knowledge / conversational wakes. Never raises.
+
+    Call only after Laya/tool classification did not accept an intent and the
+    top-level router selected ``llm_general``. Never dispatches tools.
+    """
+    cleaned = (query or "").strip()
+    if not matched:
+        return GeneralRouteResult(
+            ok=False, text="", reason=REASON_NOT_GENERAL, matched=False
+        )
+    if not cleaned:
+        return GeneralRouteResult(
+            ok=False, text="", reason="empty query", matched=True
+        )
+    if client is None:
+        return GeneralRouteResult(
+            ok=False,
+            text="",
+            reason=REASON_GENERAL_NO_CLIENT,
+            matched=True,
+        )
+
+    result = client.chat(
+        [{"role": "user", "content": cleaned}],
+        system=GENERAL_SYSTEM_PROMPT,
+    )
+    if not result.ok:
+        return GeneralRouteResult(
+            ok=False,
+            text="",
+            reason=result.reason or "Ollama request failed",
+            matched=True,
+            elapsed_ms=result.elapsed_ms,
+            raw=result.raw,
+        )
+    return GeneralRouteResult(
+        ok=True,
+        text=result.text.strip(),
+        reason="ok",
+        matched=True,
+        elapsed_ms=result.elapsed_ms,
+        raw=result.raw,
+    )
 
 
 def is_vema_query(text: str) -> bool:

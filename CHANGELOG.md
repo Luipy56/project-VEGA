@@ -6,6 +6,8 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Typed Run requires wake word VEGA; record typed wakes into temporal buffer; expand ES context paraphrases (estabamos); empty-buffer panel labeled System not Qwen Failed.
+- Laya lightweight intent router (`local_tool` / `llm_general` / `llm_context` / `unknown`): post-reject heuristics + labelled ES/EN dataset (`tests/eval_laya_routes*.jsonl`), general Qwen path into Response Panel, route diagnostics in Details; VEMA stays separate (`docs/laya_intent_router.md`).
 - VEGA Response panel in Liquid Glass UI: shows Qwen / Maestro replies with Generating / Completed / Failed / Timeout states, source labels, stale-request guard, and Details diagnostics (model + latency). Local tool results stay on Last action.
 - Homemac Qwen 3.5 9B benchmark (`scripts/benchmark_qwen35.py`, `docs/qwen35_9b_benchmark.md`): conditional yes; Ollama client defaults `think=false` + `DEFAULT_MODEL=qwen3.5:9b`.
 - Adopt Qwen 3.5 9B (`qwen3.5:9b`) as primary generative LLM (config + fallback); Laya stays tools-only.

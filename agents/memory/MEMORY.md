@@ -70,4 +70,9 @@
 ## Laya intent router 2026-12-11
 
 - FEAT 2301 CLOSED locally (Response Panel, 0.0.36) then archived to main.
-- FEAT 2401 queued: Laya top-level routes local_tool / llm_general / llm_context / unknown + labelled ES/EN dataset (≥100–150) and calibration; Qwen via Response Panel; VEMA still separate.
+- FEAT 2401 implemented (v0.0.37): `context/intent_route.py` + general Qwen path; dataset `tests/eval_laya_routes.jsonl` (158) + heldout; offline eval `scripts/eval_laya_routes.py` (100% on labelled set); docs `docs/laya_intent_router.md`. Thresholds unchanged; VEMA separate.
+
+## Wake gate hotfix 2026-12-11 (FEAT 2402)
+
+- Operator: typed Run answered without VEGA (Hola → Qwen); context ask empty with AL off.
+- Fix: ui.submit requires extract_command wake; note_user_utterance fills buffer for typed wakes; context phrases + System panel for empty buffer.

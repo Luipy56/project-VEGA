@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from context.intent_route import GENERAL_INTENT
 from context.router import CONTEXT_INTENT, VEMA_INTENT
 
 PHASE_IDLE = "idle"
@@ -71,7 +72,7 @@ _REJECT_LABELS = frozenset(
 def classify_source(intent: str | None, *, executed: bool = False) -> str:
     """Local tool vs generative Qwen vs Maestro stub (never imply executed)."""
     del executed  # reserved; Maestro must never look "executed" via source label
-    if intent == CONTEXT_INTENT:
+    if intent in {CONTEXT_INTENT, GENERAL_INTENT}:
         return SOURCE_QWEN
     if intent == VEMA_INTENT:
         return SOURCE_MAESTRO
@@ -90,6 +91,13 @@ def normalize_answer_text(text: str | None) -> str:
     if text is None:
         return ""
     return str(text).strip()
+
+
+
+def _is_system_context_reject(result_text: str | None) -> bool:
+    """Empty/disabled buffer messages are system status, not a model failure."""
+    text = (result_text or "").casefold()
+    return "context buffer" in text or "temporal context" in text
 
 
 def build_response_panel(
@@ -146,6 +154,14 @@ def build_response_panel(
         )
 
     if state_l in {"Error", "Rejected", "Cancelled"}:
+        if intent == CONTEXT_INTENT and _is_system_context_reject(raw):
+            return ResponsePanelView(
+                phase=PHASE_COMPLETED,
+                source=SOURCE_NONE,
+                text=raw or state_l,
+                label="System",
+                show_answer=True,
+            )
         return ResponsePanelView(
             phase=PHASE_FAILED,
             source=source,

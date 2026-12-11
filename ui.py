@@ -18,6 +18,8 @@ from typing import Any
 from main import CommandService
 from version import __version__, format_version
 from speech.manager import MODE_DICTATION, MODE_WHISPER, SpeechManager, speech_deps_status
+from listen.wake import extract_command
+from context.router import CONTEXT_INTENT, is_context_query
 from listen.manager import AlwaysListenManager
 from response_panel import build_response_panel
 from context import (
@@ -45,6 +47,7 @@ _INTENT_LABELS = {
     "volume_down": "Volume down",
     "volume_mute": "Mute volume",
     "context_reminder": "Context reminder",
+    "llm_general": "General answer",
     "vema_task": "Maestro task",
 }
 
@@ -206,6 +209,34 @@ class VegaApi:
                 "details_json": "—",
             }
 
+        wake = extract_command(text)
+        if not wake.activated or not wake.command:
+            reason = {
+                "no_wake": "Say VEGA first, then your command.",
+                "wake_only": "Wake word only — add a command after VEGA.",
+                "too_short": "Command after VEGA is too short.",
+                "empty": "Empty input",
+            }.get(wake.reason, "Say VEGA first, then your command.")
+            return {
+                "state": "Rejected",
+                "transcript": text,
+                "intent": None,
+                "model_score": None,
+                "result_text": reason,
+                "decide_ms": 0.0,
+                "tool_ms": 0.0,
+                "details_json": "—",
+                "response_phase": "idle",
+                "response_source": "none",
+                "response_text": "",
+                "response_label": "",
+                "response_show_answer": False,
+                "route": "unknown",
+                "route_reason": wake.reason,
+            }
+
+        command = wake.command
+
         with self._lock:
             handle = self.service.begin_request(execute_allowed=bool(execute))
             if handle is None:
@@ -223,10 +254,14 @@ class VegaApi:
 
         try:
             outcome = self.service.process_text(
-                text,
+                command,
                 handle,
                 execute_now=lambda: bool(execute),
             )
+            # Fill temporal buffer from typed wakes (except pure context asks)
+            # so "what were we talking about?" works without Always Listening.
+            if not is_context_query(command) and getattr(outcome, "intent", None) != CONTEXT_INTENT:
+                self.service.note_user_utterance(command, engine="typed")
             return self._serialize_outcome(outcome, request_id=handle.request_id)
         except Exception as exc:  # noqa: BLE001
             return {
@@ -303,6 +338,9 @@ class VegaApi:
             "preview_only_intents": sorted(self.service.preview_only_intents),
             "input": self.speech.mode,
             "intent_label": _INTENT_LABELS.get(outcome.intent or "", outcome.intent),
+            "route": getattr(outcome, "route", None),
+            "route_confidence": getattr(outcome, "route_confidence", None),
+            "route_reason": getattr(outcome, "route_reason", "") or None,
             "raw_decision": outcome.raw_decision,
             "response_source": panel.source,
             "response_phase": panel.phase,
@@ -312,6 +350,8 @@ class VegaApi:
             else None,
             "request_id": request_id,
         }
+        if details["route_confidence"] is not None:
+            details["route_confidence"] = round(float(details["route_confidence"]), 3)
         return {
             "state": outcome.state,
             "transcript": outcome.transcript,

@@ -19,11 +19,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from context.intent_route import (
+    GENERAL_INTENT,
+    ROUTE_LLM_CONTEXT,
+    ROUTE_LLM_GENERAL,
+    ROUTE_UNKNOWN,
+    TopLevelRoute,
+    classify_top_level_route,
+)
 from context.maestro_client import VemaConfig, maestro_client_from_mapping
 from context.router import (
     CONTEXT_INTENT,
     VEMA_INTENT,
     answer_context_query,
+    answer_general_query,
     answer_vema_query,
     is_vema_query,
     ollama_client_from_mapping,
@@ -72,6 +81,9 @@ class CommandOutcome:
     server_eval_ms: float | None = None
     raw_decision: dict[str, Any] | None = None
     executed: bool = False
+    route: str | None = None
+    route_confidence: float | None = None
+    route_reason: str = ""
 
 
 @dataclass
@@ -152,6 +164,18 @@ class CommandService:
         )
         return self._vema_sanitize_client
 
+    def _with_route(
+        self,
+        outcome: CommandOutcome,
+        top: TopLevelRoute | None,
+    ) -> CommandOutcome:
+        if top is None:
+            return outcome
+        outcome.route = top.route
+        outcome.route_confidence = top.confidence
+        outcome.route_reason = top.reason
+        return outcome
+
     def _context_outcome(
         self,
         text: str,
@@ -159,6 +183,7 @@ class CommandService:
         decide_ms: float = 0.0,
         server_eval_ms: float | None = None,
         raw_decision: dict[str, Any] | None = None,
+        top: TopLevelRoute | None = None,
     ) -> CommandOutcome | None:
         """If allowlisted context query, return preview-safe text outcome.
 
@@ -173,31 +198,82 @@ class CommandService:
         if not routed.matched:
             return None
         if not routed.ok:
-            return CommandOutcome(
-                "Rejected",
+            return self._with_route(
+                CommandOutcome(
+                    "Rejected",
+                    text,
+                    CONTEXT_INTENT,
+                    None,
+                    None,
+                    routed.reason,
+                    decide_ms=decide_ms,
+                    tool_ms=routed.elapsed_ms,
+                    server_eval_ms=server_eval_ms,
+                    raw_decision=raw_decision,
+                    executed=False,
+                ),
+                top,
+            )
+        return self._with_route(
+            CommandOutcome(
+                "Completed",
                 text,
                 CONTEXT_INTENT,
                 None,
                 None,
-                routed.reason,
+                routed.text,
                 decide_ms=decide_ms,
                 tool_ms=routed.elapsed_ms,
                 server_eval_ms=server_eval_ms,
                 raw_decision=raw_decision,
                 executed=False,
+            ),
+            top,
+        )
+
+    def _general_outcome(
+        self,
+        text: str,
+        *,
+        decide_ms: float = 0.0,
+        server_eval_ms: float | None = None,
+        raw_decision: dict[str, Any] | None = None,
+        top: TopLevelRoute | None = None,
+    ) -> CommandOutcome:
+        """Qwen general Q&A path. Never dispatches tools."""
+        routed = answer_general_query(text, client=self._ollama(), matched=True)
+        if not routed.ok:
+            return self._with_route(
+                CommandOutcome(
+                    "Rejected",
+                    text,
+                    GENERAL_INTENT,
+                    None,
+                    None,
+                    routed.reason,
+                    decide_ms=decide_ms,
+                    tool_ms=routed.elapsed_ms,
+                    server_eval_ms=server_eval_ms,
+                    raw_decision=raw_decision,
+                    executed=False,
+                ),
+                top,
             )
-        return CommandOutcome(
-            "Completed",
-            text,
-            CONTEXT_INTENT,
-            None,
-            None,
-            routed.text,
-            decide_ms=decide_ms,
-            tool_ms=routed.elapsed_ms,
-            server_eval_ms=server_eval_ms,
-            raw_decision=raw_decision,
-            executed=False,
+        return self._with_route(
+            CommandOutcome(
+                "Completed",
+                text,
+                GENERAL_INTENT,
+                None,
+                None,
+                routed.text,
+                decide_ms=decide_ms,
+                tool_ms=routed.elapsed_ms,
+                server_eval_ms=server_eval_ms,
+                raw_decision=raw_decision,
+                executed=False,
+            ),
+            top,
         )
 
     def _vema_outcome(
@@ -207,6 +283,7 @@ class CommandService:
         decide_ms: float = 0.0,
         server_eval_ms: float | None = None,
         raw_decision: dict[str, Any] | None = None,
+        top: TopLevelRoute | None = None,
     ) -> CommandOutcome | None:
         """If allowlisted Maestro-delegation wake, sanitize → stub create_task.
 
@@ -229,32 +306,55 @@ class CommandService:
         if not routed.matched:
             return None
         if not routed.ok:
-            return CommandOutcome(
-                "Rejected",
+            return self._with_route(
+                CommandOutcome(
+                    "Rejected",
+                    text,
+                    VEMA_INTENT,
+                    None,
+                    None,
+                    routed.reason,
+                    decide_ms=decide_ms,
+                    tool_ms=routed.elapsed_ms,
+                    server_eval_ms=server_eval_ms,
+                    raw_decision=raw_decision,
+                    executed=False,
+                ),
+                top,
+            )
+        return self._with_route(
+            CommandOutcome(
+                "Completed",
                 text,
                 VEMA_INTENT,
                 None,
                 None,
-                routed.reason,
+                routed.text,
                 decide_ms=decide_ms,
                 tool_ms=routed.elapsed_ms,
                 server_eval_ms=server_eval_ms,
                 raw_decision=raw_decision,
                 executed=False,
-            )
-        return CommandOutcome(
-            "Completed",
-            text,
-            VEMA_INTENT,
-            None,
-            None,
-            routed.text,
-            decide_ms=decide_ms,
-            tool_ms=routed.elapsed_ms,
-            server_eval_ms=server_eval_ms,
-            raw_decision=raw_decision,
-            executed=False,
+            ),
+            top,
         )
+    def note_user_utterance(self, text: str, *, engine: str = "typed") -> None:
+        """Record a finalized user line into the temporal buffer when enabled.
+
+        Used by typed Run (and similar) so llm_context works without Always Listening.
+        Never records model replies. Skips silently when buffer is missing/disabled.
+        """
+        buf = self.context_buffer
+        if buf is None:
+            return
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return
+        try:
+            buf.append(cleaned, engine=engine)
+        except Exception:
+            return
+
     def begin_request(self, execute_allowed: bool) -> RequestHandle | None:
         with self._lock:
             if self._active is not None and not self._active.cancelled:
@@ -301,105 +401,174 @@ class CommandService:
             )
 
         if decision.status == "error":
-            return CommandOutcome(
-                "Error",
+            top_err = classify_top_level_route(
                 text,
-                decision.intent,
-                decision.model_score,
-                decision.confidence,
-                decision.reason,
-                decide_ms=decision.decide_ms,
-                server_eval_ms=decision.server_eval_ms,
-                raw_decision=decision.raw,
+                laya_accepted=False,
+                laya_intent=decision.intent,
+                laya_score=decision.model_score,
+                laya_reason=decision.reason,
+            )
+            return self._with_route(
+                CommandOutcome(
+                    "Error",
+                    text,
+                    decision.intent,
+                    decision.model_score,
+                    decision.confidence,
+                    decision.reason,
+                    decide_ms=decision.decide_ms,
+                    server_eval_ms=decision.server_eval_ms,
+                    raw_decision=decision.raw,
+                ),
+                top_err,
             )
 
         if decision.status != "accepted" or decision.intent is None:
-            # Tool-first miss: context reminder, then VEMA Maestro allowlist.
-            ctx = self._context_outcome(
+            # Tool-first miss: top-level route → context / VEMA / general / unknown.
+            top = classify_top_level_route(
                 text,
-                decide_ms=decision.decide_ms,
-                server_eval_ms=decision.server_eval_ms,
-                raw_decision=decision.raw,
+                laya_accepted=False,
+                laya_intent=decision.intent,
+                laya_score=decision.model_score,
+                laya_reason=decision.reason,
             )
-            if ctx is not None:
-                return ctx
+            if top.route == ROUTE_LLM_CONTEXT:
+                ctx = self._context_outcome(
+                    text,
+                    decide_ms=decision.decide_ms,
+                    server_eval_ms=decision.server_eval_ms,
+                    raw_decision=decision.raw,
+                    top=top,
+                )
+                if ctx is not None:
+                    return ctx
             vema = self._vema_outcome(
                 text,
                 decide_ms=decision.decide_ms,
                 server_eval_ms=decision.server_eval_ms,
                 raw_decision=decision.raw,
+                top=top,
             )
             if vema is not None:
                 return vema
-            return CommandOutcome(
-                "Rejected",
-                text,
-                decision.intent,
-                decision.model_score,
-                decision.confidence,
-                decision.reason,
-                decide_ms=decision.decide_ms,
-                server_eval_ms=decision.server_eval_ms,
-                raw_decision=decision.raw,
+            if top.route == ROUTE_LLM_GENERAL:
+                return self._general_outcome(
+                    text,
+                    decide_ms=decision.decide_ms,
+                    server_eval_ms=decision.server_eval_ms,
+                    raw_decision=decision.raw,
+                    top=top,
+                )
+            # Also try context allowlist if classifier missed but phrase matches.
+            if top.route != ROUTE_LLM_CONTEXT:
+                ctx_fallback = self._context_outcome(
+                    text,
+                    decide_ms=decision.decide_ms,
+                    server_eval_ms=decision.server_eval_ms,
+                    raw_decision=decision.raw,
+                    top=TopLevelRoute(
+                        route=ROUTE_LLM_CONTEXT,
+                        confidence=top.confidence,
+                        reason="context allowlist fallback",
+                    ),
+                )
+                if ctx_fallback is not None:
+                    return ctx_fallback
+            return self._with_route(
+                CommandOutcome(
+                    "Rejected",
+                    text,
+                    decision.intent,
+                    decision.model_score,
+                    decision.confidence,
+                    decision.reason,
+                    decide_ms=decision.decide_ms,
+                    server_eval_ms=decision.server_eval_ms,
+                    raw_decision=decision.raw,
+                ),
+                TopLevelRoute(
+                    route=ROUTE_UNKNOWN,
+                    confidence=top.confidence,
+                    reason=top.reason,
+                ),
             )
 
         intent = decision.intent
+        top_tool = classify_top_level_route(
+            text,
+            laya_accepted=True,
+            laya_intent=intent,
+            laya_score=decision.model_score,
+            laya_reason=decision.reason,
+        )
         if intent in self.preview_only_intents:
-            return CommandOutcome(
-                "Preview",
-                text,
-                intent,
-                decision.model_score,
-                decision.confidence,
-                f"{intent} is preview-only (unreliable on this machine)",
-                decide_ms=decision.decide_ms,
-                server_eval_ms=decision.server_eval_ms,
-                raw_decision=decision.raw,
+            return self._with_route(
+                CommandOutcome(
+                    "Preview",
+                    text,
+                    intent,
+                    decision.model_score,
+                    decision.confidence,
+                    f"{intent} is preview-only (unreliable on this machine)",
+                    decide_ms=decision.decide_ms,
+                    server_eval_ms=decision.server_eval_ms,
+                    raw_decision=decision.raw,
+                ),
+                top_tool,
             )
 
         # Snapshot at submit + live check immediately before dispatch.
         if handle.cancelled or not handle.execute_allowed or not execute_now():
-            return CommandOutcome(
-                "Preview",
-                text,
-                intent,
-                decision.model_score,
-                decision.confidence,
-                f"Would run {intent} (execution disabled)",
-                decide_ms=decision.decide_ms,
-                server_eval_ms=decision.server_eval_ms,
-                raw_decision=decision.raw,
+            return self._with_route(
+                CommandOutcome(
+                    "Preview",
+                    text,
+                    intent,
+                    decision.model_score,
+                    decision.confidence,
+                    f"Would run {intent} (execution disabled)",
+                    decide_ms=decision.decide_ms,
+                    server_eval_ms=decision.server_eval_ms,
+                    raw_decision=decision.raw,
+                ),
+                top_tool,
             )
 
         if handle.cancelled:
-            return CommandOutcome(
-                "Cancelled",
-                text,
-                intent,
-                decision.model_score,
-                decision.confidence,
-                "Cancelled before dispatch",
-                decide_ms=decision.decide_ms,
-                server_eval_ms=decision.server_eval_ms,
-                raw_decision=decision.raw,
+            return self._with_route(
+                CommandOutcome(
+                    "Cancelled",
+                    text,
+                    intent,
+                    decision.model_score,
+                    decision.confidence,
+                    "Cancelled before dispatch",
+                    decide_ms=decision.decide_ms,
+                    server_eval_ms=decision.server_eval_ms,
+                    raw_decision=decision.raw,
+                ),
+                top_tool,
             )
 
         t0 = time.perf_counter()
         tool = dispatch(intent, volume_step=self.config.volume_step)
         tool_ms = (time.perf_counter() - t0) * 1000
         state = "Completed" if tool.ok else "Error"
-        return CommandOutcome(
-            state,
-            text,
-            intent,
-            decision.model_score,
-            decision.confidence,
-            f"{tool.status}: {tool.message}",
-            decide_ms=decision.decide_ms,
-            tool_ms=tool_ms,
-            server_eval_ms=decision.server_eval_ms,
-            raw_decision=decision.raw,
-            executed=True,
+        return self._with_route(
+            CommandOutcome(
+                state,
+                text,
+                intent,
+                decision.model_score,
+                decision.confidence,
+                f"{tool.status}: {tool.message}",
+                decide_ms=decision.decide_ms,
+                tool_ms=tool_ms,
+                server_eval_ms=decision.server_eval_ms,
+                raw_decision=decision.raw,
+                executed=True,
+            ),
+            top_tool,
         )
 
 
