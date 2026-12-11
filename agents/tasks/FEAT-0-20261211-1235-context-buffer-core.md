@@ -8,7 +8,7 @@
 - **Created:** 2026-12-11
 
 ## Meta
-- **Status:** `ready-for-dev` (hold — awaiting promote)
+- **Status:** `ready-for-dev` (promoted — awaiting AutoAgent)
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P0
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
@@ -53,8 +53,9 @@ Add RAM temporal context buffer with expire and clear.
 - [ ] Existing unittest suite still green
 
 ## Sentinel review (2026-12-11)
-- Hold until these ACs are in the FEAT text (this amendment). Then 0001 may be promoted alone.
+- Promoted alone with amended ACs (operator approve 2026-12-11).
 - Do not promote 0002 until 0004 (privacy UI) is ordered before it.
+- Out of scope for this FEAT: listen/, Ollaya, transcription capture.
 
 
 ## Testing instructions (020)
@@ -65,7 +66,7 @@ Add RAM temporal context buffer with expire and clear.
 ## Status
 | Phase | Status |
 |-------|--------|
-| Created | ready (hold) |
+| Created | ready (promoted to agents/tasks) |
 | Development | |
 | Testing | |
 | Closed | |

@@ -36,3 +36,5 @@
 - Blocker for AutoAgents drain: homemac keychain + gh token (ops).
 
 - 2026-12-11 architecture review: keep hold; reorder 0004 before 0002; amend 0001 ACs (caps, thread-safe) before any promote. See `docs/phase2_sentinel_review.md`.
+
+- 2026-12-11: Promoted FEAT-0001 only to agents/tasks/ (ready). 0002+ remain in hold/phase2. Dispatch blocked until homemac keychain unlock + gh auth login.

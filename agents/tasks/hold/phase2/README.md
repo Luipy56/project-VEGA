@@ -17,3 +17,5 @@ Architecture review: `docs/phase2_sentinel_review.md` (2026-12-11).
 **0001 promotion:** only after amended ACs in that FEAT; still leave 0002+ in hold.
 
 Plan: `docs/phase2_sentinel_plan.md`.
+
+**Promoted:** FEAT-0001 moved to `agents/tasks/` (2026-12-11). Remaining FEATs stay in hold.
