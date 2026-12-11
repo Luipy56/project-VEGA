@@ -44,9 +44,9 @@ cooldown_seconds = 1.25
 min_chars = 2
 max_utterance_seconds = 12.0
 
-# Phase 2A temporal context — RAM-only; not wired to listen/ yet (FEAT 0001).
+# Phase 2 temporal context — RAM-only; Settings privacy; listen wire; wake router.
 [context]
-# Opt-in. Non-wake speech is retained only when true (wired in a later FEAT).
+# Opt-in (default off). Settings toggle; disabling clears the RAM buffer.
 enabled = false
 retention_seconds = 1800
 segment_gap_seconds = 8
@@ -55,3 +55,8 @@ hard_gap_seconds = 120
 dedupe_seconds = 1.5
 max_fragments = 500
 max_chars = 80000
+# Local Ollama for Phase 2B context replies (not Ollaya Laya on :11435).
+# Loopback only; wake router calls after tool-first miss. Do not poll from listen hot path.
+ollama_base_url = "http://127.0.0.1:11434"
+ollama_model = "qwen2.5:3b"
+ollama_timeout_seconds = 60

@@ -6,7 +6,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from listen.apple_listener import AppleListenerProcess
 from listen.config_io import (
@@ -19,6 +19,9 @@ from listen.config_io import (
 from listen.logging_util import log_event
 from listen.wake import extract_command
 from listen.whisper_listener import WhisperAlwaysProcess
+
+if TYPE_CHECKING:
+    from context.buffer import TemporalBuffer
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,6 +69,7 @@ class AlwaysListenManager:
         config_path: Path | None = None,
         on_command: Callable[[str], None] | None = None,
         on_state: Callable[[dict[str, Any]], None] | None = None,
+        context_buffer: TemporalBuffer | None = None,
     ) -> None:
         self.locale = normalize_locale(locale)
         self.on_device = bool(on_device)
@@ -78,6 +82,7 @@ class AlwaysListenManager:
         self.config_path = config_path or (ROOT / "config.toml")
         self.on_command = on_command
         self.on_state = on_state
+        self._context_buffer = context_buffer
         self.enabled = False
         self.phase = "disabled"
         self.last_text = ""
@@ -457,6 +462,9 @@ class AlwaysListenManager:
                 self.phase = "speech"
                 self._emit_state()
                 return
+            # Opt-in context: record finalized transcripts beside the wake gate.
+            # Buffer.append no-ops when disabled; never logs fragment text at INFO.
+            self._record_context_final(text)
             decision = extract_command(text, min_chars=self.min_chars)
             log_event(
                 "always",
@@ -501,6 +509,28 @@ class AlwaysListenManager:
                         self._emit_state()
 
                 threading.Thread(target=_run, name="vega-always-cmd", daemon=True).start()
+
+    def _record_context_final(self, text: str) -> None:
+        """Append a finalized utterance to the shared TemporalBuffer when attached.
+
+        Partials never reach this helper. Engine switch filtering above already
+        drops cross-engine events, so the same utterance is not double-appended
+        across Apple ↔ Whisper. Dedupe / enabled checks live in TemporalBuffer.
+        """
+        buf = self._context_buffer
+        if buf is None:
+            return
+        try:
+            buf.append(text, engine=self.engine)
+        except Exception as exc:  # noqa: BLE001
+            log_event(
+                "always",
+                "context.append_failed",
+                level="WARNING",
+                error=str(exc),
+                engine=self.engine,
+                text_len=len(text),
+            )
 
     def _emit_state(self) -> None:
         if not self.on_state:

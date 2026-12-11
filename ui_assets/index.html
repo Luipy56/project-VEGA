@@ -166,6 +166,31 @@
     </label>
     <p class="settings-hint">The mic button uses macOS Dictation (usually better). Always Listening uses Apple Speech; pick Español and leave on-device off for best Spanish.</p>
 
+    <h3 class="settings-section">Temporal Context</h3>
+    <label class="toggle settings-toggle" title="Retain recent non-wake speech briefly in RAM">
+      <input type="checkbox" id="context-enabled" />
+      <span class="toggle-track" aria-hidden="true"></span>
+      <span class="toggle-text" id="context-enabled-label">Keep short-lived speech context</span>
+    </label>
+    <p class="settings-hint" id="context-privacy-hint"
+       data-en="Off by default. When on, recent speech may be kept in RAM for a few minutes (including other people in the room). Not saved to disk. Clear anytime."
+       data-es="Desactivado por defecto. Si lo activas, el habla reciente puede guardarse en RAM unos minutos (incluida la de otras personas en la habitación). No se guarda en disco. Bórralo cuando quieras.">
+      Off by default. When on, recent speech may be kept in RAM for a few minutes (including other people in the room). Not saved to disk. Clear anytime.
+    </p>
+    <label class="settings-field" for="context-retention">
+      <span class="settings-field-label" id="context-retention-label">Retention</span>
+      <select id="context-retention" class="settings-select">
+        <option value="5">5 min</option>
+        <option value="15">15 min</option>
+        <option value="30" selected>30 min</option>
+        <option value="60">60 min</option>
+      </select>
+    </label>
+    <div class="settings-actions">
+      <button type="button" class="btn ghost compact" id="context-clear-btn">Clear context now</button>
+      <span class="settings-hint inline" id="context-clear-status" hidden></span>
+    </div>
+
     <h3 class="settings-section">Manual Speech Input</h3>
     <div class="speech-options" role="radiogroup" aria-label="Speech input mode">
       <label class="speech-option">

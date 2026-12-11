@@ -8,7 +8,7 @@
 - **Created:** 2026-12-11
 
 ## Meta
-- **Status:** `ready-for-dev` (queued)
+- **Status:** `untested`
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P0
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
@@ -55,22 +55,36 @@ Research takeaway: Ollama = ergonomic local HTTP; MLX may be faster later — ht
 **Out of scope:** Maestro 2C; embeddings; disk persistence; cloud LLM; changing wake matching rules; implementing later FEATs in this same PR.
 
 ## Acceptance Criteria
-- [ ] Client unit tests with mocked HTTP
-- [ ] Health helper returns clear error if Ollama down (no crash)
-- [ ] Docs list install + model pull without secrets
-- [ ] No cloud endpoints
-- [ ] No calls from Always Listening hot path / no listen-loop health polling
+- [x] Client unit tests with mocked HTTP
+- [x] Health helper returns clear error if Ollama down (no crash)
+- [x] Docs list install + model pull without secrets
+- [x] No cloud endpoints
+- [x] No calls from Always Listening hot path / no listen-loop health polling
 
+
+## Implementation notes (010 — 2026-12-11)
+- Added `context/ollama_client.py`: `OllamaClient` (list_models, health, chat, generate), `OllamaConfig.from_mapping`, module `health_check` — never raises on transport failure; loopback-only base URL guard.
+- Config keys under `[context]`: `ollama_base_url`, `ollama_model`, `ollama_timeout_seconds` (default `qwen2.5:3b`).
+- Docs: `docs/phase2_ollama.md`; status/index touch in `docs/phase2_temporal_context.md`, `AGENTS.md`, `agents/memory/MEMORY.md`.
+- Exported from `context/__init__.py`. No `listen/` edits; AST import check in tests.
+- GitHub issue #0 missing — could not add `agent:wip` / issue comment.
 
 ## Testing instructions (020)
-1. `.venv/bin/python -m unittest tests.test_ollama_client -q`
-2. If Ollama installed: manual one-shot generate smoke (optional in report)
+1. `.venv/bin/python -m unittest tests.test_ollama_client tests.test_core tests.test_laya_guards tests.test_wake tests.test_ui_launch_order -q`
+2. Confirm `git diff` has **no** changes under `listen/`
+3. Skim `docs/phase2_ollama.md` — install + `ollama pull` with no secrets
+4. Optional if Ollama installed: `.venv/bin/python -c "from context.ollama_client import health_check; print(health_check())"`
+
+### 010 self-check (2026-12-11)
+- Step 1: OK (`Ran 14` ollama + broader suite 73 tests green)
+- No listen/ edits
+- Loopback guard rejects cloud hosts
 
 
 ## Status
 | Phase | Status |
 |-------|--------|
 | Created | ready (queued) |
-| Development | |
+| Development | done 2026-12-11 |
 | Testing | |
 | Closed | |

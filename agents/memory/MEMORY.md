@@ -26,6 +26,11 @@
 ## Phase 2 (partial)
 
 - `context/` TemporalBuffer (FEAT 0001): RAM-only, opt-in default off, expire/clear/caps/segment_gap/dedupe. Not wired to listen/ yet.
+- Settings privacy (FEAT 0004 / task 1401): opt-in toggle, retention minutes, clear-now, EN/ES room warning; disable clears buffer. Still no listen wire. **Tester 2026-12-11: PASS** → `CLOSED-0-20261211-1401-…` (44 unit + smoke).
+- Retrieval (FEAT 0003 / task 1402): `context/retrieve.py` — `retrieve_near`, `retrieve_last_segments`, `retrieve_recent_cluster`, `format_for_prompt`; no LLM/embeddings.
+- Ollama client (FEAT 0005 / task 1403): `context/ollama_client.py` — loopback-only tags/chat/generate + `health_check`; config `ollama_*` under `[context]`; docs `docs/phase2_ollama.md`. Not wired to listen/.
+- Listen buffer wire (FEAT 0002 / task 1404): `AlwaysListenManager` takes shared `TemporalBuffer`; records `final`/`endpoint` only when attached; opt-in via buffer `enabled`; wake/command path unchanged.
+- Wake router (FEAT 0006 / task 1405): `context/router.py` — after Laya reject, EN/ES allowlist → `retrieve_recent_cluster` + Ollama; buffer text is untrusted data in prompt; tools never from buffer; refused when disabled/empty.
 - Docs: `docs/phase2_temporal_context.md`. Promote further FEATs one at a time from hold.
 
 

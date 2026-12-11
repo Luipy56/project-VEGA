@@ -19,10 +19,18 @@ from main import CommandService
 from version import __version__, format_version
 from speech.manager import MODE_DICTATION, MODE_WHISPER, SpeechManager, speech_deps_status
 from listen.manager import AlwaysListenManager
+from context import (
+    ContextConfig,
+    TemporalBuffer,
+    minutes_to_seconds,
+    seconds_to_minutes,
+    update_context_toml,
+)
 
 ASSETS = Path(__file__).resolve().parent / "ui_assets"
 INDEX = ASSETS / "index.html"
 ROOT = Path(__file__).resolve().parent
+CONFIG_PATH = ROOT / "config.toml"
 
 _INTENT_LABELS = {
     "chrome_open": "Open Chrome",
@@ -33,6 +41,7 @@ _INTENT_LABELS = {
     "volume_up": "Volume up",
     "volume_down": "Volume down",
     "volume_mute": "Mute volume",
+    "context_reminder": "Context reminder",
 }
 
 
@@ -83,11 +92,21 @@ class VegaApi:
         speech: SpeechManager,
         always: AlwaysListenManager,
         window_holder: dict[str, Any],
+        context_buffer: TemporalBuffer | None = None,
+        config_path: Path | None = None,
     ) -> None:
         self.service = service
         self.speech = speech
         self.always = always
         self._window_holder = window_holder
+        self._config_path = config_path or CONFIG_PATH
+        ctx_raw = service.config.raw.get("context", {}) or {}
+        # TemporalBuffer defines __len__; empty buffers are falsy — do not use `or`.
+        self.context = (
+            context_buffer
+            if context_buffer is not None
+            else TemporalBuffer(ContextConfig.from_mapping(ctx_raw))
+        )
         self._execute_pref = False
         self._active_handle = None
         self._lock = threading.Lock()
@@ -100,6 +119,7 @@ class VegaApi:
         mok, mmsg = self.service.client.model_available()
         deps = speech_deps_status()
         snap = self.speech.snapshot()
+        ctx = self.get_context_settings()
         return {
             "ollaya_ok": ok,
             "model_ok": mok,
@@ -124,6 +144,9 @@ class VegaApi:
             "always_listen_locales": self.always.snapshot().locales,
             "always_listen_engines": self.always.snapshot().engines,
             "always_listen_binary_ok": self.always.snapshot().binary_ok,
+            "context_enabled": ctx["enabled"],
+            "context_retention_minutes": ctx["retention_minutes"],
+            "context_fragment_count": ctx["fragment_count"],
         }
 
     def get_speech_status(self) -> dict[str, Any]:
@@ -311,6 +334,61 @@ class VegaApi:
             snap = {**snap, "enabled": False, "phase": "disabled"}
         return snap
 
+    def get_context_settings(self) -> dict[str, Any]:
+        cfg = self.context.config
+        return {
+            "enabled": bool(cfg.enabled),
+            "retention_minutes": seconds_to_minutes(cfg.retention_seconds),
+            "retention_seconds": float(cfg.retention_seconds),
+            "fragment_count": len(self.context),
+        }
+
+    def set_context_enabled(self, enabled: bool) -> dict[str, Any]:
+        """Opt-in toggle. Turning off clears the RAM buffer immediately."""
+        want = bool(enabled)
+        cfg = self.context.config
+        new_cfg = ContextConfig(
+            enabled=want,
+            retention_seconds=cfg.retention_seconds,
+            segment_gap_seconds=cfg.segment_gap_seconds,
+            hard_gap_seconds=cfg.hard_gap_seconds,
+            dedupe_seconds=cfg.dedupe_seconds,
+            max_fragments=cfg.max_fragments,
+            max_chars=cfg.max_chars,
+        )
+        self.context.configure(new_cfg)
+        if not want:
+            self.context.clear()
+        try:
+            update_context_toml(self._config_path, enabled=want)
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_context_settings(), "error": str(exc)}
+        return self.get_context_settings()
+
+    def set_context_retention_minutes(self, minutes: float | int) -> dict[str, Any]:
+        seconds = minutes_to_seconds(minutes)
+        cfg = self.context.config
+        new_cfg = ContextConfig(
+            enabled=cfg.enabled,
+            retention_seconds=seconds,
+            segment_gap_seconds=cfg.segment_gap_seconds,
+            hard_gap_seconds=cfg.hard_gap_seconds,
+            dedupe_seconds=cfg.dedupe_seconds,
+            max_fragments=cfg.max_fragments,
+            max_chars=cfg.max_chars,
+        )
+        self.context.configure(new_cfg)
+        self.context.expire()
+        try:
+            update_context_toml(self._config_path, retention_seconds=seconds)
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_context_settings(), "error": str(exc)}
+        return self.get_context_settings()
+
+    def clear_context(self) -> dict[str, Any]:
+        self.context.clear()
+        return self.get_context_settings()
+
     def show_window(self) -> bool:
         window = self._window_holder.get("window")
         if not window:
@@ -344,12 +422,15 @@ def run_app(service: CommandService) -> int:
         language=str(speech_cfg.get("language", "auto")),
         max_seconds=float(speech_cfg.get("max_seconds", 15.0)),
         timeout_seconds=float(speech_cfg.get("timeout_seconds", 180.0)),
-        config_path=ROOT / "config.toml",
+        config_path=CONFIG_PATH,
     )
     atexit.register(speech.shutdown)
 
     always_cfg = service.config.raw.get("always_listen", {})
-    holder: dict[str, Any] = {}
+    context_cfg = ContextConfig.from_mapping(service.config.raw.get("context", {}) or {})
+    context_buffer = TemporalBuffer(context_cfg)
+    service.attach_context(context_buffer)
+    holder: dict[str, Any] = {"context_buffer": context_buffer}
     api_holder: dict[str, Any] = {}
 
     def _on_always_command(command: str) -> None:
@@ -387,9 +468,10 @@ def run_app(service: CommandService) -> int:
         silence_seconds=float(always_cfg.get("silence_seconds", 1.0)),
         cooldown_seconds=float(always_cfg.get("cooldown_seconds", 1.25)),
         min_chars=int(always_cfg.get("min_chars", 2)),
-        config_path=ROOT / "config.toml",
+        config_path=CONFIG_PATH,
         on_command=_on_always_command,
         on_state=_on_always_state,
+        context_buffer=context_buffer,
     )
     atexit.register(always.shutdown)
 
@@ -397,7 +479,14 @@ def run_app(service: CommandService) -> int:
     height = int(service.config.ui.get("window_height", 320))
     on_top = bool(service.config.ui.get("always_on_top", False))
 
-    api = VegaApi(service, speech, always, holder)
+    api = VegaApi(
+        service,
+        speech,
+        always,
+        holder,
+        context_buffer=context_buffer,
+        config_path=CONFIG_PATH,
+    )
     api_holder["api"] = api
 
     entry = str(INDEX.resolve())

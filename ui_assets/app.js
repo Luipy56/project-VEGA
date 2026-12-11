@@ -59,6 +59,13 @@
     micBtn: document.getElementById("mic-btn"),
     levelFill: document.getElementById("level-fill"),
     hintText: document.getElementById("hint-text"),
+    contextEnabled: document.getElementById("context-enabled"),
+    contextEnabledLabel: document.getElementById("context-enabled-label"),
+    contextPrivacyHint: document.getElementById("context-privacy-hint"),
+    contextRetention: document.getElementById("context-retention"),
+    contextRetentionLabel: document.getElementById("context-retention-label"),
+    contextClearBtn: document.getElementById("context-clear-btn"),
+    contextClearStatus: document.getElementById("context-clear-status"),
     dOllaya: document.getElementById("d-ollaya"),
     dModel: document.getElementById("d-model"),
     dSpeech: document.getElementById("d-speech"),
@@ -68,6 +75,23 @@
     dTool: document.getElementById("d-tool"),
     dThreshold: document.getElementById("d-threshold"),
     dRaw: document.getElementById("d-raw"),
+  };
+
+  const CONTEXT_COPY = {
+    en: {
+      enabledLabel: "Keep short-lived speech context",
+      retentionLabel: "Retention",
+      clearBtn: "Clear context now",
+      cleared: "Context cleared",
+      offClears: "Context off — buffer cleared",
+    },
+    es: {
+      enabledLabel: "Conservar contexto breve del habla",
+      retentionLabel: "Retención",
+      clearBtn: "Borrar contexto ahora",
+      cleared: "Contexto borrado",
+      offClears: "Contexto desactivado — búfer vaciado",
+    },
   };
 
   let busy = false;
@@ -503,6 +527,7 @@
         els.alwaysHint.textContent = "Off by default. Works in background via menu bar.";
       }
     }
+    if (info.locale) applyContextLocaleCopy(info.locale);
     if (enabled && heard && els.command && document.activeElement !== els.command) {
       els.command.value = heard;
     }
@@ -510,6 +535,43 @@
       els.resultDetail.textContent = heard;
       if (els.resultBadge) els.resultBadge.textContent = phase;
       if (els.resultAction) els.resultAction.textContent = phase === "wake" ? "Wake detected" : "Listening";
+    }
+  }
+
+  function contextLangFromLocale(locale) {
+    const key = String(locale || "").toLowerCase();
+    return key.startsWith("es") ? "es" : "en";
+  }
+
+  function applyContextLocaleCopy(locale) {
+    const lang = contextLangFromLocale(locale);
+    const copy = CONTEXT_COPY[lang] || CONTEXT_COPY.en;
+    if (els.contextEnabledLabel) els.contextEnabledLabel.textContent = copy.enabledLabel;
+    if (els.contextRetentionLabel) els.contextRetentionLabel.textContent = copy.retentionLabel;
+    if (els.contextClearBtn) els.contextClearBtn.textContent = copy.clearBtn;
+    if (els.contextPrivacyHint) {
+      const text = els.contextPrivacyHint.getAttribute(`data-${lang}`);
+      if (text) els.contextPrivacyHint.textContent = text;
+    }
+  }
+
+  function applyContextSettings(info) {
+    if (!info) return;
+    if (els.contextEnabled) els.contextEnabled.checked = !!info.enabled;
+    if (els.contextRetention && info.retention_minutes != null) {
+      const minutes = String(info.retention_minutes);
+      const opt = Array.from(els.contextRetention.options).find((o) => o.value === minutes);
+      if (opt) {
+        els.contextRetention.value = minutes;
+      } else {
+        // Closest allowed preset if config has a non-listed value.
+        const allowed = [5, 15, 30, 60];
+        const n = Number(info.retention_minutes);
+        const closest = allowed.reduce((best, cur) =>
+          Math.abs(cur - n) < Math.abs(best - n) ? cur : best
+        );
+        els.contextRetention.value = String(closest);
+      }
     }
   }
 
@@ -555,6 +617,11 @@
         on_device: info.always_listen_on_device,
         engine: info.always_listen_engine,
         always_listen_binary_ok: info.always_listen_binary_ok,
+      });
+      applyContextSettings({
+        enabled: info.context_enabled,
+        retention_minutes: info.context_retention_minutes,
+        fragment_count: info.context_fragment_count,
       });
       els.dWorker.textContent = info.worker_pid ? `pid ${info.worker_pid}` : "none";
       if (info.ollaya_ok === false) {
@@ -614,6 +681,12 @@
       const snap = await window.pywebview.api.get_speech_status();
       applySpeechMode(snap.mode || MODE_DICTATION, snap.whisper_deps);
       applySpeechPhase(snap);
+    } catch (_) {
+      /* ignore */
+    }
+    try {
+      const ctx = await window.pywebview.api.get_context_settings();
+      applyContextSettings(ctx);
     } catch (_) {
       /* ignore */
     }
@@ -749,6 +822,63 @@
         els.resultDetail.textContent = String(err);
       }
     }
+  }
+
+  function flashContextStatus(message) {
+    if (!els.contextClearStatus) return;
+    els.contextClearStatus.hidden = !message;
+    els.contextClearStatus.textContent = message || "";
+  }
+
+  if (els.contextEnabled) {
+    els.contextEnabled.addEventListener("change", async () => {
+      if (!apiReady()) return;
+      const want = !!els.contextEnabled.checked;
+      try {
+        const info = await window.pywebview.api.set_context_enabled(want);
+        applyContextSettings(info);
+        const lang = contextLangFromLocale(
+          els.alwaysLocale ? els.alwaysLocale.value : "en_US"
+        );
+        const copy = CONTEXT_COPY[lang] || CONTEXT_COPY.en;
+        if (!want) flashContextStatus(copy.offClears);
+        else flashContextStatus("");
+      } catch (err) {
+        els.contextEnabled.checked = false;
+        flashContextStatus(String(err));
+      }
+    });
+  }
+
+  if (els.contextRetention) {
+    els.contextRetention.addEventListener("change", async () => {
+      if (!apiReady()) return;
+      try {
+        const info = await window.pywebview.api.set_context_retention_minutes(
+          Number(els.contextRetention.value)
+        );
+        applyContextSettings(info);
+      } catch (err) {
+        flashContextStatus(String(err));
+      }
+    });
+  }
+
+  if (els.contextClearBtn) {
+    els.contextClearBtn.addEventListener("click", async () => {
+      if (!apiReady()) return;
+      try {
+        const info = await window.pywebview.api.clear_context();
+        applyContextSettings(info);
+        const lang = contextLangFromLocale(
+          els.alwaysLocale ? els.alwaysLocale.value : "en_US"
+        );
+        const copy = CONTEXT_COPY[lang] || CONTEXT_COPY.en;
+        flashContextStatus(copy.cleared);
+      } catch (err) {
+        flashContextStatus(String(err));
+      }
+    });
   }
 
 

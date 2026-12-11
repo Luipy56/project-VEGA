@@ -6,9 +6,10 @@
 - **URL:**
 - **Labels:** `phase2,context,2a,sentinel`
 - **Created:** 2026-12-11
+- **Note:** No GitHub issue #0 exists; label/`gh issue comment` skipped (Sentinel placeholder).
 
 ## Meta
-- **Status:** `ready-for-dev` (queued)
+- **Status:** `untested` (implementation complete)
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P0
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
@@ -49,21 +50,34 @@ Retrieve context by time window and recent segments.
 **Out of scope:** Maestro 2C; embeddings; disk persistence; cloud LLM; changing wake matching rules; implementing later FEATs in this same PR.
 
 ## Acceptance Criteria
-- [ ] Given a synthetic timeline, retrieve_near returns only the neighborhood (e.g. 10:30–10:31 example)
-- [ ] `retrieve_recent_cluster` excludes older talk across `hard_gap_seconds`
-- [ ] `format_for_prompt` never emits more than `max_chars`
-- [ ] Empty buffer returns empty list without error
-- [ ] No embeddings dependency; no LLM calls
+- [x] Given a synthetic timeline, retrieve_near returns only the neighborhood (e.g. 10:30–10:31 example)
+- [x] `retrieve_recent_cluster` excludes older talk across `hard_gap_seconds`
+- [x] `format_for_prompt` never emits more than `max_chars`
+- [x] Empty buffer returns empty list without error
+- [x] No embeddings dependency; no LLM calls
 
+
+## Implementation notes (010 — 2026-12-11)
+- Added `context/retrieve.py`: pure helpers `retrieve_near(start_ts, end_ts)`, `retrieve_last_segments(k)`, `retrieve_recent_cluster(hard_gap_seconds, max_segments, max_chars)`, `format_for_prompt(max_chars)`.
+- Exported from `context/__init__.py`. No listen/, no LLM/HTTP/embedding deps (AST import check in tests).
+- `docs/phase2_temporal_context.md` status updated: FEAT 0003 in-tree.
+- GitHub issue #0 missing — could not add `agent:wip` / issue comment.
 
 ## Testing instructions (020)
-1. `.venv/bin/python -m unittest tests.test_context_retrieve -q`
+1. `.venv/bin/python -m unittest tests.test_context_retrieve tests.test_context_buffer tests.test_core tests.test_laya_guards tests.test_wake tests.test_ui_launch_order -q`
+2. Confirm `git diff` has **no** changes under `listen/`
+3. Confirm `context/retrieve.py` imports are stdlib + `context.buffer` only (no ollama/openai/numpy/torch/http)
+
+### 010 self-check (2026-12-11)
+- Step 1: OK (`Ran 52 tests` including 15 retrieve)
+- No listen/ edits
+- Import AST check green
 
 
 ## Status
 | Phase | Status |
 |-------|--------|
 | Created | ready (queued) |
-| Development | |
+| Development | done 2026-12-11 |
 | Testing | |
 | Closed | |

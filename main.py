@@ -19,6 +19,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from context.router import (
+    CONTEXT_INTENT,
+    answer_context_query,
+    ollama_client_from_mapping,
+)
 from decision import OllayaClient, load_intents
 from tools import dispatch
 
@@ -97,6 +102,74 @@ class CommandService:
         # New-window intents false-accept open/focus paraphrases and cross-app
         # "new window" requests at score≥threshold. Preview-only until Phase 3.
         self.preview_only_intents: set[str] = {"terminal_new_window", "chrome_new_window"}
+        # Phase 2B: shared TemporalBuffer + lazy Ollama (attached by UI).
+        self.context_buffer: Any = None
+        self._ollama_client: Any = None
+
+    def attach_context(
+        self,
+        buffer: Any,
+        *,
+        ollama_client: Any = None,
+    ) -> None:
+        """Wire temporal context for tool-first → allowlist routing."""
+        self.context_buffer = buffer
+        self._ollama_client = ollama_client
+
+    def _ollama(self) -> Any:
+        if self._ollama_client is not None:
+            return self._ollama_client
+        raw = self.config.raw.get("context", {}) or {}
+        self._ollama_client = ollama_client_from_mapping(raw)
+        return self._ollama_client
+
+    def _context_outcome(
+        self,
+        text: str,
+        *,
+        decide_ms: float = 0.0,
+        server_eval_ms: float | None = None,
+        raw_decision: dict[str, Any] | None = None,
+    ) -> CommandOutcome | None:
+        """If allowlisted context query, return preview-safe text outcome.
+
+        Returns None when the text is not a context allowlist hit (caller keeps
+        the normal Laya Rejected path). Never dispatches tools.
+        """
+        routed = answer_context_query(
+            self.context_buffer,
+            text,
+            client=self._ollama(),
+        )
+        if not routed.matched:
+            return None
+        if not routed.ok:
+            return CommandOutcome(
+                "Rejected",
+                text,
+                CONTEXT_INTENT,
+                None,
+                None,
+                routed.reason,
+                decide_ms=decide_ms,
+                tool_ms=routed.elapsed_ms,
+                server_eval_ms=server_eval_ms,
+                raw_decision=raw_decision,
+                executed=False,
+            )
+        return CommandOutcome(
+            "Completed",
+            text,
+            CONTEXT_INTENT,
+            None,
+            None,
+            routed.text,
+            decide_ms=decide_ms,
+            tool_ms=routed.elapsed_ms,
+            server_eval_ms=server_eval_ms,
+            raw_decision=raw_decision,
+            executed=False,
+        )
 
     def begin_request(self, execute_allowed: bool) -> RequestHandle | None:
         with self._lock:
@@ -157,6 +230,15 @@ class CommandService:
             )
 
         if decision.status != "accepted" or decision.intent is None:
+            # Tool-first miss: narrow context allowlist may answer via Ollama.
+            ctx = self._context_outcome(
+                text,
+                decide_ms=decision.decide_ms,
+                server_eval_ms=decision.server_eval_ms,
+                raw_decision=decision.raw,
+            )
+            if ctx is not None:
+                return ctx
             return CommandOutcome(
                 "Rejected",
                 text,

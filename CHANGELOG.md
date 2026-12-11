@@ -6,6 +6,11 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Phase 2 Settings: Temporal Context privacy controls (opt-in off by default, retention, clear now, EN/ES room warning).
+- Phase 2 retrieval helpers (`retrieve_near`, recent cluster, prompt formatting) without embeddings or LLM.
+- Local Ollama client + health check for context replies (`docs/phase2_ollama.md`).
+- Opt-in Always Listening finals → RAM TemporalBuffer wire (partials never recorded).
+- Wake router: tool-first Laya path, then allowlisted “what was I saying” / “qué estaba diciendo” via retrieve + Ollama (buffer text treated as untrusted data).
 - Promote remaining Phase 2 FEATs 0002–0007 into AutoAgents queue (ordered 1401–1406).
 - Phase 2 FEAT-0001: RAM-only `context.TemporalBuffer` (opt-in off; no listen wire).
 - Promote Phase 2 FEAT-0001 to AutoAgents queue (0002+ remain in hold).
