@@ -12,8 +12,8 @@ step_percent = 10
 
 [ui]
 window_width = 460
-window_height = 340
-window_height_details = 480
+window_height = 320
+window_height_details = 420
 # Optional floating utility behavior (off by default).
 always_on_top = false
 

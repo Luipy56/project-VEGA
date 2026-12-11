@@ -6,6 +6,9 @@
   const MODE_WHISPER = "mlx_whisper";
 
   const INTENT_LABELS = {
+    unsupported_app: "Unsupported command",
+    unsupported_intent: "Unsupported command",
+    low_confidence: "Low confidence",
     chrome_open: "Open Chrome",
     chrome_new_window: "New Chrome window",
     terminal_open: "Open Terminal",
@@ -99,6 +102,7 @@
     els.execute.disabled = blocked;
     const canCancel = busy || speechBusy || speechPhase === "recording";
     els.cancelBtn.disabled = !canCancel;
+    els.cancelBtn.hidden = !canCancel;
     els.micBtn.disabled =
       busy ||
       speechPhase === "loading_whisper" ||
@@ -203,7 +207,8 @@
   function applyOutcome(outcome) {
     const state = outcome.state || "Error";
     const badge = state === "Completed" ? "Success" : state;
-    els.resultBadge.textContent = badge;
+    const badgeMap = { Idle: "Idle", Success: "Success", Completed: "Success", Preview: "Preview", Rejected: "Rejected", Error: "Error", Cancelled: "Cancelled" };
+    els.resultBadge.textContent = badgeMap[badge] || badge;
     els.resultBadge.dataset.tone = toneForState(state);
     if (state === "Error" || state === "Cancelled") {
       setStatus(state, state);
@@ -448,29 +453,22 @@
     const enabled = !!info.enabled || !!info.always_listen_enabled;
     const phase = info.phase || info.always_listen_phase || (enabled ? "listening" : "disabled");
     const heard = info.last_text || info.always_listen_last_text || "";
+    const engine = info.engine || info.always_listen_engine || "apple";
+    const engineLabel = engine === "whisper" ? "MLX Whisper + VAD" : "Apple Speech";
     if (els.alwaysListen) els.alwaysListen.checked = enabled;
     if (els.alwaysListenMain) els.alwaysListenMain.checked = enabled;
-    if (els.statusAlways) {
-      els.statusAlways.hidden = !enabled;
-      els.statusAlways.textContent = enabled ? (phase === "listening" ? "Listening" : phase) : "Listening";
-    }
-    if (els.dAlways) {
-      els.dAlways.textContent = enabled ? `${phase}` : "off";
-    }
-    if (els.alwaysLocale && info.locale) {
-      els.alwaysLocale.value = info.locale;
-    }
+    if (els.dAlways) els.dAlways.textContent = enabled ? `${phase}` : "off";
+    if (els.alwaysLocale && info.locale) els.alwaysLocale.value = info.locale;
     if (els.alwaysOnDevice && typeof info.on_device === "boolean") {
       els.alwaysOnDevice.checked = !!info.on_device;
     } else if (els.alwaysOnDevice && typeof info.always_listen_on_device === "boolean") {
       els.alwaysOnDevice.checked = !!info.always_listen_on_device;
     }
-    const engine = info.engine || info.always_listen_engine || "apple";
     if (els.alwaysEngineApple) els.alwaysEngineApple.checked = engine === "apple";
     if (els.alwaysEngineWhisper) els.alwaysEngineWhisper.checked = engine === "whisper";
     if (els.enginePill) {
       els.enginePill.dataset.engine = engine;
-      els.enginePill.textContent = engine === "whisper" ? "MLX Whisper + VAD" : "Apple Speech";
+      els.enginePill.textContent = engineLabel;
     }
     if (els.statusAlways) {
       const labels = {
@@ -485,7 +483,11 @@
         error: "Error",
         cooldown: "Cooldown",
       };
-      els.statusAlways.textContent = labels[phase] || (enabled ? "Listening" : "Listening");
+      const phaseLabel = labels[phase] || "Listening";
+      const textEl = document.getElementById("status-always-text");
+      const label = `${phaseLabel} · ${engineLabel}`;
+      if (textEl) textEl.textContent = label;
+      else els.statusAlways.textContent = label;
       els.statusAlways.hidden = !enabled;
     }
     if (els.alwaysHint) {
@@ -501,7 +503,6 @@
         els.alwaysHint.textContent = "Off by default. Works in background via menu bar.";
       }
     }
-    // Live preview of transcription while listening (does not auto-run).
     if (enabled && heard && els.command && document.activeElement !== els.command) {
       els.command.value = heard;
     }
@@ -536,6 +537,8 @@
       const info = await window.pywebview.api.bootstrap();
       if (info.version_label) {
         if (els.appVersion) els.appVersion.textContent = info.version_label;
+        const sv = document.getElementById("settings-version");
+        if (sv && info.version_label) sv.textContent = info.version_label;
         if (els.dVersion) els.dVersion.textContent = info.version_label;
         document.title = `VEGA ${info.version_label}`;
       }
@@ -747,6 +750,31 @@
       }
     }
   }
+
+
+  function syncExecSeg() {
+    const on = !!(els.execute && els.execute.checked);
+    const prev = document.getElementById("mode-preview");
+    const exe = document.getElementById("mode-execute");
+    if (prev) prev.setAttribute("aria-pressed", on ? "false" : "true");
+    if (exe) exe.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+
+  const modePreview = document.getElementById("mode-preview");
+  const modeExecute = document.getElementById("mode-execute");
+  if (modePreview) {
+    modePreview.addEventListener("click", () => {
+      if (els.execute) els.execute.checked = false;
+      syncExecSeg();
+    });
+  }
+  if (modeExecute) {
+    modeExecute.addEventListener("click", () => {
+      if (els.execute) els.execute.checked = true;
+      syncExecSeg();
+    });
+  }
+  syncExecSeg();
 
   if (els.alwaysListen) {
     els.alwaysListen.addEventListener("change", () => {

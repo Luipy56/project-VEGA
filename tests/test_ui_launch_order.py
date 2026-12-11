@@ -37,6 +37,9 @@ class UiLaunchOrderTests(unittest.TestCase):
         self.assertIn("always-listen-main", html)
         self.assertIn("always-engine-whisper", html)
         self.assertIn("engine-pill", html)
+        self.assertIn("Enter a command", html)
+        self.assertIn("mode-preview", html)
+        self.assertNotIn("Ask VEGA anything", html)
         self.assertNotIn("ca_ES", html)
         self.assertNotIn("es_MX", html)
 

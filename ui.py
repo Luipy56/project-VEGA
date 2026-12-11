@@ -91,8 +91,8 @@ class VegaApi:
         self._execute_pref = False
         self._active_handle = None
         self._lock = threading.Lock()
-        self._compact_height = int(service.config.ui.get("window_height", 340))
-        self._details_height = int(service.config.ui.get("window_height_details", 480))
+        self._compact_height = int(service.config.ui.get("window_height", 320))
+        self._details_height = int(service.config.ui.get("window_height_details", 420))
         self._width = int(service.config.ui.get("window_width", 460))
 
     def bootstrap(self) -> dict[str, Any]:
@@ -394,7 +394,7 @@ def run_app(service: CommandService) -> int:
     atexit.register(always.shutdown)
 
     width = int(service.config.ui.get("window_width", 460))
-    height = int(service.config.ui.get("window_height", 340))
+    height = int(service.config.ui.get("window_height", 320))
     on_top = bool(service.config.ui.get("always_on_top", False))
 
     api = VegaApi(service, speech, always, holder)
