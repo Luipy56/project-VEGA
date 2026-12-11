@@ -8,7 +8,7 @@
 - **Created:** 2026-12-11
 
 ## Meta
-- **Status:** `ready-for-dev` (hold — awaiting promote)
+- **Status:** `ready-for-dev` (queued)
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P0
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
@@ -16,6 +16,13 @@
 - **Source:** Human Sentinel brief (2026-12-11) — Phase 2 Temporal Context
 - **Version at dump:** `0.0.19`
 - **Sentinel watch:** `sentinel-vega-phase2-20261211`
+
+## Queue (operator 2026-12-11)
+
+- Promoted with the rest of Phase 2 hold → active `agents/tasks/` queue.
+- Process **one FEAT at a time** in filename order (`1401` … `1406`).
+- Do **not** start this FEAT if an earlier `FEAT-0-20261211-14xx-*.md` still exists (not yet WIP/UNTESTED/CLOSED).
+- Respect `Depends on` in Meta.
 
 ## Research
 - See `docs/phase2_sentinel_plan.md` and `docs/phase2_temporal_context.md`.
@@ -61,7 +68,7 @@ Settings: opt-in context, retention, clear now (EN/ES copy).
 ## Status
 | Phase | Status |
 |-------|--------|
-| Created | ready (hold) |
+| Created | ready (queued) |
 | Development | |
 | Testing | |
 | Closed | |
