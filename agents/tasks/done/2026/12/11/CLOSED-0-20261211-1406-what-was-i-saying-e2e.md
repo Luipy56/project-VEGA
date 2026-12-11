@@ -1,3 +1,13 @@
+---
+## Closing summary (TOP)
+
+- **What happened:** Phase 2 FEAT 0007 (“what was I saying?”) e2e reminder path closed after tester PASS.
+- **What was done:** Synthetic buffer→cluster→mocked-Ollama reminder path plus `docs/phase2_validation.md`; UI already showed `context_reminder` result text (no UI change).
+- **What was tested:** `tests.test_context_e2e` (5) + Phase 1 units (25) + UI smoke — all PASS; hard_gap / no full-buffer dump gates held.
+- **Why closed:** All acceptance criteria passed; optional live mic+Ollama left for human QA.
+- **Closed at (UTC):** 2026-12-11 13:28
+---
+
 # FEAT-0-20261211-0007-what-was-i-saying-e2e
 
 ## GitHub Issue
@@ -9,7 +19,7 @@
 - **Note:** No GitHub issue #0 exists; label/`gh issue comment` skipped (Sentinel placeholder).
 
 ## Meta
-- **Status:** `untested` (implementation complete)
+- **Status:** `testing` → `closed` (verified PASS)
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P1
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
@@ -84,5 +94,25 @@ E2E: buffered speech + wake reminder via local LLM.
 |-------|--------|
 | Created | ready (queued) |
 | Development | done 2026-12-11 |
-| Testing | |
-| Closed | |
+| Testing | PASS 2026-12-11T13:28Z |
+| Closed | pending 030 |
+
+## Test report
+
+1. **Date/time (UTC):** start `2026-12-11T13:28:11Z`, end `2026-12-11T13:28:21Z`. Log window skimmed `logs/vega.log` ~14:14–14:28 local (+01).
+2. **Environment:** local macOS Pre-PoC; branch `main` @ `66afc17`; `.venv` Python; no Docker; no production deploy. Optional live Ollama path **not** run (marked optional).
+3. **What was tested:** FEAT 0007 / 1406 e2e reminder path (`tests.test_context_e2e`), Phase 1 regression suite, UI smoke; FAIL gates for hard_gap windowing / no full-buffer dump; `docs/phase2_validation.md` present.
+4. **Results:**
+   - Synthetic 10:20–10:31 mocked LLM path — **PASS** (`Ran 5 tests` OK)
+   - Prompt excludes 10:20 / pre–`hard_gap` noise when 10:30–10:31 cluster present — **PASS** (assertions in `ProductTimelineClusterTests` / `ReminderPathMockedLlmTests`)
+   - Full retained buffer not dumped without retrieval windowing — **PASS** (`RetentionDumpGuardTests` + explicit `prompt_block != full_dump`)
+   - Phase 1 units (`test_core` / `test_laya_guards` / `test_wake` / `test_ui_launch_order`) — **PASS** (`Ran 25 tests` OK)
+   - `./scripts/smoke_ui_launch.sh` — **PASS** (`SMOKE OK: UI launched without Cocoa abort (exit=0)`)
+   - Manual checklist documented — **PASS** (`docs/phase2_validation.md`)
+5. **Overall:** **PASS**
+6. **Product owner feedback:** E2E closes the Phase 2A/2B “what was I saying?” loop with clear hard_gap windowing gates; Phase 1 smoke/units stay green. Optional live mic+Ollama checklist remains for human QA; no GitHub #0 to label.
+7. **URLs tested:** N/A — no browser
+8. **Relevant log excerpts:**
+   - unittest: `Ran 5 tests in 0.001s` / `OK`; `Ran 25 tests in 0.003s` / `OK`
+   - smoke: `SMOKE OK: UI launched without Cocoa abort (exit=0)`
+   - `logs/vega.log`: `{"event": "app.started", "version": "0.0.26"}` at `2026-12-11T14:28:15.401+01:00` (this smoke run); prior unit-test `context.append_failed` / `boom` lines are intentional test probes, not product failures.
