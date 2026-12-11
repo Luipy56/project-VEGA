@@ -24,6 +24,16 @@ VEMA = **VE**GA–**MA**estro handoff. Phase **2C**. Local tools stay on Laya; u
 
 ---
 
+## Machine-readable schema
+
+Canonical JSON Schema (Draft 2020-12): **`context/vema_schema.json`**.
+
+- `$defs.envelope` — outer message
+- `$defs.task_create_payload` — `kind: task.create` body (`title` + `prompt` required)
+- Root `$ref` validates a full envelope; `task.create` payloads are constrained via `allOf`/`if`
+
+Unit coverage: `tests/test_vema_schema.py`.
+
 ## Message envelope (proposed v0.1)
 
 ```json
@@ -82,15 +92,18 @@ VEMA = **VE**GA–**MA**estro handoff. Phase **2C**. Local tools stay on Laya; u
 | B. Discord thread_prompt / schedule | Reuses Maestro runtime | Latency, Discord coupling |
 | C. File drop (OpenCloud / queue dir) | Simple | Polling, weaker ACK |
 
-**Stub default for coding now:** in-process `MaestroClient` protocol with `StubMaestroClient` (logs + returns fake id). Real transport behind the same interface.
+**Stub default for coding now:** in-process `MaestroClient` protocol with `StubMaestroClient` in `context/maestro_client.py` (schema-validates, RAM store, logs metadata only, returns `stub-…` ids). Config: `config.toml` `[vema]` with `enabled=false`, `transport=stub`. Real transport behind the same interface.
+
+**Settings (UI):** Settings panel section **Maestro (VEMA)** — enable (default off), dry-run, Ollama sanitize model text field, read-only transport label (`stub`). Persists via `context/config_io.update_vema_toml` into `[vema]`; live `CommandService` reads `config.raw["vema"]` and invalidates lazy clients on change. EN/ES copy in `ui_assets`.
 
 ---
 
 ## LLM role (2B reuse)
 
-- **Decide “is this a Maestro task?”** — allowlist / router (can start heuristic; LLM optional).
-- **Sanitize + structure** — Ollama (or later MLX) fills `title`/`prompt` JSON.
-- **Model id** — `config.toml` `[vema] ollama_model = "..."`; evaluate models separately; do not bake a winner into FEAT code.
+- **Decide “is this a Maestro task?”** — narrow EN/ES allowlist in `context/router.py` (`is_vema_query` / `answer_vema_query`): phrases like “ask Maestro…”, “dile a Maestro…”, “delega a Maestro…”. Tool-first: only after Laya miss. If `[vema] enabled`, sanitize → `MaestroClient.create_task` → short UI text with task id; disabled → clear refusal. Respects `dry_run` on the payload. Never runs local tools from buffer text.
+- **Sanitize + structure** — `context/vema_sanitize.py` calls local `OllamaClient` with a strict system prompt; output is JSON `{title, prompt}` only. Wake / buffer text is treated as untrusted data; failures do **not** fall back to copying raw STT into `prompt`.
+- **Model id** — `config.toml` `[vema] ollama_model = "..."` (empty → `[context] ollama_model`); evaluate models separately; do not bake a winner into FEAT code.
+- Unit coverage: `tests/test_vema_sanitize.py` (mocked HTTP); `tests/test_vema_router.py` (classification + stub handoff).
 
 ---
 

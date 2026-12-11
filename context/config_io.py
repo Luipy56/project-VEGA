@@ -1,4 +1,4 @@
-"""Tiny config.toml helpers for Phase 2 [context] prefs."""
+"""Tiny config.toml helpers for Phase 2 [context] / [vema] prefs."""
 
 from __future__ import annotations
 
@@ -31,6 +31,56 @@ def seconds_to_minutes(seconds: float | int) -> int:
     return clamp_retention_minutes(secs / 60.0)
 
 
+def _toml_bool(value: bool) -> str:
+    return "true" if value else "false"
+
+
+def _toml_number(value: float | int) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _toml_string(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _section_body_span(text: str, section: str) -> tuple[int, int] | None:
+    """Return [start, end) of the body after ``[section]`` through the next header."""
+    header = re.search(rf"(?m)^\[{re.escape(section)}\]\s*$", text)
+    if not header:
+        return None
+    body_start = header.end()
+    nxt = re.search(r"(?m)^\[[^\]]+\]\s*$", text[body_start:])
+    body_end = body_start + nxt.start() if nxt else len(text)
+    return body_start, body_end
+
+
+def _set_in_section(text: str, section: str, key: str, literal: str) -> str:
+    """Set ``key = literal`` inside ``[section]`` only; create section if missing."""
+    header = f"[{section}]"
+    span = _section_body_span(text, section)
+    if span is None:
+        if not text.endswith("\n"):
+            text += "\n"
+        text += f"\n{header}\n{key} = {literal}\n"
+        return text
+
+    body_start, body_end = span
+    body = text[body_start:body_end]
+    pattern = rf"(?m)^{re.escape(key)}\s*=\s*.*$"
+    line = f"{key} = {literal}"
+    if re.search(pattern, body):
+        body = re.sub(pattern, line, body, count=1)
+    else:
+        insert = line + "\n"
+        if body and not body.startswith("\n"):
+            insert = "\n" + insert
+        body = insert + body
+    return text[:body_start] + body + text[body_end:]
+
+
 def update_context_toml(
     path: Path,
     *,
@@ -39,34 +89,31 @@ def update_context_toml(
 ) -> None:
     """Patch [context] keys in place; create the section if missing."""
     text = path.read_text(encoding="utf-8")
-    if "[context]" not in text:
-        text += "\n[context]\n"
-
-    def _set_bool(key: str, value: bool) -> None:
-        nonlocal text
-        lit = "true" if value else "false"
-        pattern = r"(?m)^" + re.escape(key) + r"\s*=\s*.*$"
-        line = f"{key} = {lit}"
-        if re.search(pattern, text):
-            text = re.sub(pattern, line, text, count=1)
-        else:
-            text = text.replace("[context]", f"[context]\n{line}", 1)
-
-    def _set_number(key: str, value: float | int) -> None:
-        nonlocal text
-        if isinstance(value, float) and value.is_integer():
-            lit = str(int(value))
-        else:
-            lit = str(value)
-        pattern = r"(?m)^" + re.escape(key) + r"\s*=\s*.*$"
-        line = f"{key} = {lit}"
-        if re.search(pattern, text):
-            text = re.sub(pattern, line, text, count=1)
-        else:
-            text = text.replace("[context]", f"[context]\n{line}", 1)
-
     if enabled is not None:
-        _set_bool("enabled", bool(enabled))
+        text = _set_in_section(text, "context", "enabled", _toml_bool(bool(enabled)))
     if retention_seconds is not None:
-        _set_number("retention_seconds", float(retention_seconds))
+        text = _set_in_section(
+            text, "context", "retention_seconds", _toml_number(float(retention_seconds))
+        )
+    path.write_text(text, encoding="utf-8")
+
+
+def update_vema_toml(
+    path: Path,
+    *,
+    enabled: bool | None = None,
+    dry_run: bool | None = None,
+    ollama_model: str | None = None,
+) -> None:
+    """Patch [vema] keys in place; create the section if missing.
+
+    Transport stays read-only in Settings (stub display); not written here.
+    """
+    text = path.read_text(encoding="utf-8")
+    if enabled is not None:
+        text = _set_in_section(text, "vema", "enabled", _toml_bool(bool(enabled)))
+    if dry_run is not None:
+        text = _set_in_section(text, "vema", "dry_run", _toml_bool(bool(dry_run)))
+    if ollama_model is not None:
+        text = _set_in_section(text, "vema", "ollama_model", _toml_string(str(ollama_model)))
     path.write_text(text, encoding="utf-8")

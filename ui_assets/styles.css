@@ -1008,7 +1008,8 @@ body[data-speech-mode="mlx_whisper"] .hint-key {
   font-size: 12px;
   opacity: 0.75;
 }
-.settings-select {
+.settings-select,
+.settings-text {
   appearance: none;
   border-radius: 10px;
   border: 1px solid rgba(255,255,255,0.14);
@@ -1016,6 +1017,18 @@ body[data-speech-mode="mlx_whisper"] .hint-key {
   color: inherit;
   padding: 8px 12px;
   font: inherit;
+}
+.settings-text {
+  width: 100%;
+  box-sizing: border-box;
+}
+.settings-readonly {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 12px;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 .settings-actions {

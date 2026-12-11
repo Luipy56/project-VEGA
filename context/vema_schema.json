@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vega.local/schemas/vema-0.1.json",
+  "title": "VEMA 0.1 — VEGA ↔ Maestro envelope and payloads",
+  "description": "Draft schema for Phase 2C. See docs/vema_protocol.md. Model and live transport remain TBD.",
+  "$defs": {
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device", "user"],
+      "properties": {
+        "device": { "type": "string", "minLength": 1 },
+        "user": { "type": "string", "minLength": 1 }
+      }
+    },
+    "task_create_hints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "catalog_project": { "type": ["string", "null"] },
+        "hosts": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "task_create_payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "prompt"],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Short human title; never raw STT dump alone."
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "Sanitized operator intent for Maestro."
+        },
+        "context_excerpt": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Optional capped temporal fragments already retrieved."
+        },
+        "locale": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "normal", "high"]
+        },
+        "dry_run": { "type": "boolean" },
+        "hints": { "$ref": "#/$defs/task_create_hints" }
+      }
+    },
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vema", "id", "ts", "source", "kind", "payload"],
+      "properties": {
+        "vema": {
+          "type": "string",
+          "const": "0.1"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Message id (UUID preferred)."
+        },
+        "ts": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ISO-8601 timestamp."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["vega", "maestro"]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "task.create",
+            "task.status",
+            "task.cancel",
+            "task.result",
+            "ping"
+          ]
+        },
+        "auth": { "$ref": "#/$defs/auth" },
+        "payload": {
+          "type": "object",
+          "description": "Kind-specific body; for task.create see task_create_payload."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "kind": { "const": "task.create" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "payload": { "$ref": "#/$defs/task_create_payload" }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$ref": "#/$defs/envelope"
+}

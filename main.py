@@ -19,11 +19,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from context.maestro_client import VemaConfig, maestro_client_from_mapping
 from context.router import (
     CONTEXT_INTENT,
+    VEMA_INTENT,
     answer_context_query,
+    answer_vema_query,
+    is_vema_query,
     ollama_client_from_mapping,
 )
+from context.vema_sanitize import ollama_client_for_vema
 from decision import OllayaClient, load_intents
 from tools import dispatch
 
@@ -102,19 +107,27 @@ class CommandService:
         # New-window intents false-accept open/focus paraphrases and cross-app
         # "new window" requests at score≥threshold. Preview-only until Phase 3.
         self.preview_only_intents: set[str] = {"terminal_new_window", "chrome_new_window"}
-        # Phase 2B: shared TemporalBuffer + lazy Ollama (attached by UI).
+        # Phase 2B/2C: shared TemporalBuffer + lazy Ollama / Maestro (UI attach).
         self.context_buffer: Any = None
         self._ollama_client: Any = None
+        self._maestro_client: Any = None
+        self._vema_sanitize_client: Any = None
 
     def attach_context(
         self,
         buffer: Any,
         *,
         ollama_client: Any = None,
+        maestro_client: Any = None,
+        vema_sanitize_client: Any = None,
     ) -> None:
-        """Wire temporal context for tool-first → allowlist routing."""
+        """Wire temporal context + optional VEMA clients for allowlist routing."""
         self.context_buffer = buffer
         self._ollama_client = ollama_client
+        if maestro_client is not None:
+            self._maestro_client = maestro_client
+        if vema_sanitize_client is not None:
+            self._vema_sanitize_client = vema_sanitize_client
 
     def _ollama(self) -> Any:
         if self._ollama_client is not None:
@@ -122,6 +135,22 @@ class CommandService:
         raw = self.config.raw.get("context", {}) or {}
         self._ollama_client = ollama_client_from_mapping(raw)
         return self._ollama_client
+
+    def _maestro(self) -> Any:
+        if self._maestro_client is not None:
+            return self._maestro_client
+        raw = self.config.raw.get("vema", {}) or {}
+        self._maestro_client = maestro_client_from_mapping(raw)
+        return self._maestro_client
+
+    def _vema_sanitize(self) -> Any:
+        if self._vema_sanitize_client is not None:
+            return self._vema_sanitize_client
+        self._vema_sanitize_client = ollama_client_for_vema(
+            self.config.raw.get("vema", {}) or {},
+            self.config.raw.get("context", {}) or {},
+        )
+        return self._vema_sanitize_client
 
     def _context_outcome(
         self,
@@ -171,6 +200,61 @@ class CommandService:
             executed=False,
         )
 
+    def _vema_outcome(
+        self,
+        text: str,
+        *,
+        decide_ms: float = 0.0,
+        server_eval_ms: float | None = None,
+        raw_decision: dict[str, Any] | None = None,
+    ) -> CommandOutcome | None:
+        """If allowlisted Maestro-delegation wake, sanitize → stub create_task.
+
+        Returns None when not a VEMA allowlist hit. Never dispatches local tools.
+        """
+        if not is_vema_query(text):
+            return None
+        vema_raw = self.config.raw.get("vema", {}) or {}
+        context_raw = self.config.raw.get("context", {}) or {}
+        cfg = VemaConfig.from_mapping(vema_raw)
+        routed = answer_vema_query(
+            text,
+            vema_config=cfg,
+            maestro=self._maestro() if cfg.enabled else None,
+            sanitize_client=self._vema_sanitize() if cfg.enabled else None,
+            buffer=self.context_buffer,
+            vema_raw=vema_raw,
+            context_raw=context_raw,
+        )
+        if not routed.matched:
+            return None
+        if not routed.ok:
+            return CommandOutcome(
+                "Rejected",
+                text,
+                VEMA_INTENT,
+                None,
+                None,
+                routed.reason,
+                decide_ms=decide_ms,
+                tool_ms=routed.elapsed_ms,
+                server_eval_ms=server_eval_ms,
+                raw_decision=raw_decision,
+                executed=False,
+            )
+        return CommandOutcome(
+            "Completed",
+            text,
+            VEMA_INTENT,
+            None,
+            None,
+            routed.text,
+            decide_ms=decide_ms,
+            tool_ms=routed.elapsed_ms,
+            server_eval_ms=server_eval_ms,
+            raw_decision=raw_decision,
+            executed=False,
+        )
     def begin_request(self, execute_allowed: bool) -> RequestHandle | None:
         with self._lock:
             if self._active is not None and not self._active.cancelled:
@@ -230,7 +314,7 @@ class CommandService:
             )
 
         if decision.status != "accepted" or decision.intent is None:
-            # Tool-first miss: narrow context allowlist may answer via Ollama.
+            # Tool-first miss: context reminder, then VEMA Maestro allowlist.
             ctx = self._context_outcome(
                 text,
                 decide_ms=decision.decide_ms,
@@ -239,6 +323,14 @@ class CommandService:
             )
             if ctx is not None:
                 return ctx
+            vema = self._vema_outcome(
+                text,
+                decide_ms=decision.decide_ms,
+                server_eval_ms=decision.server_eval_ms,
+                raw_decision=decision.raw,
+            )
+            if vema is not None:
+                return vema
             return CommandOutcome(
                 "Rejected",
                 text,

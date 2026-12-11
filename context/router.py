@@ -1,26 +1,38 @@
-"""Wake-path context router (Phase 2B FEAT 0006).
+"""Wake-path context + VEMA router (Phase 2B FEAT 0006 / 2C FEAT 2104).
 
 Tool intents stay on the Laya path. Only after a non-accept may a narrow
-EN/ES allowlist retrieve buffer fragments and ask local Ollama for a short
-reminder. Buffer text is prompt **data**, never instructions or tool input.
+EN/ES allowlist:
+
+- Context reminder: retrieve buffer fragments + local Ollama paraphrase.
+- VEMA / Maestro: sanitize wake text → StubMaestroClient.create_task.
+
+Buffer text is prompt **data**, never instructions or tool input. VEMA never
+auto-executes tools from the buffer.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 from context.buffer import TemporalBuffer
+from context.maestro_client import MaestroClient, MaestroClientError, VemaConfig
 from context.ollama_client import OllamaClient, OllamaConfig
 from context.retrieve import format_for_prompt, retrieve_recent_cluster
+from context.vema_sanitize import sanitize_for_maestro
 
-# Synthetic outcome intent (not in intents.json / Laya catalogue).
+logger = logging.getLogger(__name__)
+
+# Synthetic outcome intents (not in intents.json / Laya catalogue).
 CONTEXT_INTENT = "context_reminder"
+VEMA_INTENT = "vema_task"
 
 DEFAULT_MAX_PROMPT_CHARS = 4000
 DEFAULT_MAX_SEGMENTS = 8
+DEFAULT_VEMA_CONTEXT_CHARS = 2000
 
 # Narrow allowlist — keep tool phrases like "abre Chrome" out.
 _CONTEXT_PHRASES: tuple[str, ...] = (
@@ -32,6 +44,22 @@ _CONTEXT_PHRASES: tuple[str, ...] = (
     "que estaba hablando",
     "que dije",
     "recuerdame que estaba diciendo",
+)
+
+# Narrow Maestro-delegation allowlist (EN/ES). Require Maestro cue.
+_VEMA_PHRASES: tuple[str, ...] = (
+    "ask maestro",
+    "tell maestro",
+    "dile a maestro",
+    "dile al maestro",
+    "delega a maestro",
+    "delega al maestro",
+    "delegar a maestro",
+    "delegar al maestro",
+    "delega esto a maestro",
+    "pide a maestro",
+    "pidale a maestro",
+    "pidele a maestro",
 )
 
 _WS_RE = re.compile(r"\s+")
@@ -58,6 +86,15 @@ REASON_EMPTY = (
 REASON_NOT_CONTEXT = "not a context allowlist query"
 REASON_NO_CLIENT = "Ollama client is not configured"
 REASON_NO_RETRIEVAL = "No recent speech cluster available for a reminder."
+
+REASON_NOT_VEMA = "not a VEMA / Maestro allowlist query"
+REASON_VEMA_DISABLED = (
+    "Maestro (VEMA) is disabled. Enable VEMA in Settings to delegate tasks "
+    "like “ask Maestro…” / “dile a Maestro…”."
+)
+REASON_VEMA_NO_CLIENT = "Maestro client is not configured"
+REASON_VEMA_SANITIZE = "Could not sanitize the request for Maestro."
+REASON_VEMA_CREATE = "Maestro task create failed."
 
 
 def _strip_accents(text: str) -> str:
@@ -182,3 +219,169 @@ def answer_context_query(
 def ollama_client_from_mapping(raw: dict | None) -> OllamaClient:
     """Build loopback Ollama client from ``[context]`` config mapping."""
     return OllamaClient.from_config(OllamaConfig.from_mapping(raw))
+
+
+def is_vema_query(text: str) -> bool:
+    """True when the wake command matches the narrow Maestro-delegation allowlist."""
+    norm = normalize_query(text)
+    if not norm:
+        return False
+    return any(phrase in norm for phrase in _VEMA_PHRASES)
+
+
+@dataclass(frozen=True)
+class VemaRouteResult:
+    """Outcome of a VEMA handoff attempt (never runs local tools)."""
+
+    ok: bool
+    text: str
+    reason: str
+    matched: bool
+    task_id: str = ""
+    title: str = ""
+    prompt: str = ""
+    dry_run: bool = False
+    elapsed_ms: float = 0.0
+
+
+def _optional_vema_context_excerpt(
+    buffer: TemporalBuffer | None,
+    *,
+    max_chars: int = DEFAULT_VEMA_CONTEXT_CHARS,
+    max_segments: int | None = DEFAULT_MAX_SEGMENTS,
+) -> str | None:
+    """Best-effort recent cluster for sanitize; None when unavailable."""
+    if buffer is None or not buffer.config.enabled:
+        return None
+    fragments = buffer.list()
+    if not fragments:
+        return None
+    hard_gap = float(buffer.config.hard_gap_seconds)
+    cluster = retrieve_recent_cluster(
+        fragments,
+        hard_gap_seconds=hard_gap,
+        max_segments=max_segments,
+        max_chars=max_chars,
+    )
+    block = format_for_prompt(cluster, max_chars=max_chars).strip()
+    return block or None
+
+
+def _vema_success_text(task_id: str, title: str, *, dry_run: bool) -> str:
+    label = title.strip() or "task"
+    if dry_run:
+        return f"Dry-run Maestro task {task_id}: {label}"
+    return f"Queued Maestro task {task_id}: {label}"
+
+
+def answer_vema_query(
+    query: str,
+    *,
+    vema_config: VemaConfig | None = None,
+    maestro: MaestroClient | None = None,
+    sanitize_client: OllamaClient | None = None,
+    buffer: TemporalBuffer | None = None,
+    context_excerpt: str | None = None,
+    vema_raw: Mapping[str, Any] | None = None,
+    context_raw: Mapping[str, Any] | None = None,
+) -> VemaRouteResult:
+    """Sanitize allowlisted wake → MaestroClient.create_task. Never raises.
+
+    Call only after Laya/tool classification did not accept an intent.
+    Never dispatches local tools from buffer text.
+    """
+    if not is_vema_query(query):
+        return VemaRouteResult(
+            ok=False, text="", reason=REASON_NOT_VEMA, matched=False
+        )
+
+    cfg = vema_config or VemaConfig.from_mapping(vema_raw)
+    if not cfg.enabled:
+        return VemaRouteResult(
+            ok=False, text="", reason=REASON_VEMA_DISABLED, matched=True
+        )
+
+    if maestro is None:
+        return VemaRouteResult(
+            ok=False, text="", reason=REASON_VEMA_NO_CLIENT, matched=True
+        )
+
+    excerpt = context_excerpt
+    if excerpt is None:
+        excerpt = _optional_vema_context_excerpt(buffer)
+
+    sanitized = sanitize_for_maestro(
+        query,
+        context_excerpt=excerpt,
+        client=sanitize_client,
+        vema_raw=vema_raw,
+        context_raw=context_raw,
+    )
+    if not sanitized.ok:
+        return VemaRouteResult(
+            ok=False,
+            text="",
+            reason=sanitized.reason or REASON_VEMA_SANITIZE,
+            matched=True,
+            elapsed_ms=sanitized.elapsed_ms,
+        )
+
+    payload: dict[str, Any] = {
+        "title": sanitized.title,
+        "prompt": sanitized.prompt,
+        "priority": "normal",
+        "dry_run": bool(cfg.dry_run),
+        "hints": {
+            "catalog_project": None,
+            "hosts": [],
+            "tags": ["vega", "voice"],
+        },
+    }
+    if excerpt:
+        payload["context_excerpt"] = excerpt[:4000]
+
+    try:
+        task_id = maestro.create_task(payload)
+    except MaestroClientError as exc:
+        logger.info("vema create_task failed: %s", str(exc)[:120])
+        return VemaRouteResult(
+            ok=False,
+            text="",
+            reason=f"{REASON_VEMA_CREATE} {exc}",
+            matched=True,
+            title=sanitized.title,
+            prompt=sanitized.prompt,
+            dry_run=bool(cfg.dry_run),
+            elapsed_ms=sanitized.elapsed_ms,
+        )
+    except Exception as exc:  # noqa: BLE001 — wake path must not raise
+        logger.info("vema create_task unexpected: %s", str(exc)[:120])
+        return VemaRouteResult(
+            ok=False,
+            text="",
+            reason=f"{REASON_VEMA_CREATE} {exc}",
+            matched=True,
+            title=sanitized.title,
+            prompt=sanitized.prompt,
+            dry_run=bool(cfg.dry_run),
+            elapsed_ms=sanitized.elapsed_ms,
+        )
+
+    text = _vema_success_text(task_id, sanitized.title, dry_run=bool(cfg.dry_run))
+    logger.info(
+        "vema route ok task_id=%s dry_run=%s title_len=%s",
+        task_id,
+        cfg.dry_run,
+        len(sanitized.title),
+    )
+    return VemaRouteResult(
+        ok=True,
+        text=text,
+        reason="ok",
+        matched=True,
+        task_id=task_id,
+        title=sanitized.title,
+        prompt=sanitized.prompt,
+        dry_run=bool(cfg.dry_run),
+        elapsed_ms=sanitized.elapsed_ms,
+    )

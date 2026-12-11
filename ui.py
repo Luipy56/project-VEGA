@@ -22,9 +22,11 @@ from listen.manager import AlwaysListenManager
 from context import (
     ContextConfig,
     TemporalBuffer,
+    VemaConfig,
     minutes_to_seconds,
     seconds_to_minutes,
     update_context_toml,
+    update_vema_toml,
 )
 
 ASSETS = Path(__file__).resolve().parent / "ui_assets"
@@ -163,6 +165,7 @@ class VegaApi:
             "context_enabled": ctx["enabled"],
             "context_retention_minutes": ctx["retention_minutes"],
             "context_fragment_count": ctx["fragment_count"],
+            **{f"vema_{k}": v for k, v in self.get_vema_settings().items()},
         }
 
     def get_speech_status(self) -> dict[str, Any]:
@@ -404,6 +407,66 @@ class VegaApi:
     def clear_context(self) -> dict[str, Any]:
         self.context.clear()
         return self.get_context_settings()
+
+    def get_vema_settings(self) -> dict[str, Any]:
+        raw = self.service.config.raw.get("vema", {}) or {}
+        cfg = VemaConfig.from_mapping(raw)
+        return {
+            "enabled": bool(cfg.enabled),
+            "dry_run": bool(cfg.dry_run),
+            "ollama_model": str(cfg.ollama_model),
+            "transport": str(cfg.transport),
+        }
+
+    def _invalidate_vema_clients(self) -> None:
+        """Drop lazy Maestro / sanitize clients so next wake rebuilds from raw."""
+        self.service._maestro_client = None
+        self.service._vema_sanitize_client = None
+
+    def _apply_vema_raw(
+        self,
+        *,
+        enabled: bool | None = None,
+        dry_run: bool | None = None,
+        ollama_model: str | None = None,
+    ) -> dict[str, Any]:
+        raw = self.service.config.raw.setdefault("vema", {})
+        if enabled is not None:
+            raw["enabled"] = bool(enabled)
+        if dry_run is not None:
+            raw["dry_run"] = bool(dry_run)
+        if ollama_model is not None:
+            raw["ollama_model"] = str(ollama_model).strip()
+        self._invalidate_vema_clients()
+        return self.get_vema_settings()
+
+    def set_vema_enabled(self, enabled: bool) -> dict[str, Any]:
+        """Opt-in Maestro (VEMA) handoff. Default off."""
+        want = bool(enabled)
+        snap = self._apply_vema_raw(enabled=want)
+        try:
+            update_vema_toml(self._config_path, enabled=want)
+        except Exception as exc:  # noqa: BLE001
+            return {**snap, "error": str(exc)}
+        return snap
+
+    def set_vema_dry_run(self, dry_run: bool) -> dict[str, Any]:
+        want = bool(dry_run)
+        snap = self._apply_vema_raw(dry_run=want)
+        try:
+            update_vema_toml(self._config_path, dry_run=want)
+        except Exception as exc:  # noqa: BLE001
+            return {**snap, "error": str(exc)}
+        return snap
+
+    def set_vema_ollama_model(self, model: str) -> dict[str, Any]:
+        value = str(model or "").strip()
+        snap = self._apply_vema_raw(ollama_model=value)
+        try:
+            update_vema_toml(self._config_path, ollama_model=value)
+        except Exception as exc:  # noqa: BLE001
+            return {**snap, "error": str(exc)}
+        return snap
 
     def show_window(self) -> bool:
         window = self._window_holder.get("window")

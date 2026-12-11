@@ -192,6 +192,37 @@
       <span class="settings-hint inline" id="context-clear-status" hidden></span>
     </div>
 
+    <h3 class="settings-section" id="vema-section-title">Maestro (VEMA)</h3>
+    <label class="toggle settings-toggle" title="Opt-in structured handoff to Maestro">
+      <input type="checkbox" id="vema-enabled" />
+      <span class="toggle-track" aria-hidden="true"></span>
+      <span class="toggle-text" id="vema-enabled-label">Allow Maestro task handoff</span>
+    </label>
+    <p class="settings-hint" id="vema-privacy-hint"
+       data-en="Off by default. When on, wake phrases like “ask Maestro…” / “dile a Maestro…” can queue a structured stub task. Does not run local tools from context."
+       data-es="Desactivado por defecto. Si lo activas, frases como “dile a Maestro…” / “ask Maestro…” pueden encolar una tarea estructurada (stub). No ejecuta herramientas locales desde el contexto.">
+      Off by default. When on, wake phrases like “ask Maestro…” / “dile a Maestro…” can queue a structured stub task. Does not run local tools from context.
+    </p>
+    <label class="toggle settings-toggle" title="Validate / log without treating as live work">
+      <input type="checkbox" id="vema-dry-run" />
+      <span class="toggle-track" aria-hidden="true"></span>
+      <span class="toggle-text" id="vema-dry-run-label">Dry-run (validate only)</span>
+    </label>
+    <label class="settings-field" for="vema-ollama-model">
+      <span class="settings-field-label" id="vema-model-label">Sanitize model (Ollama)</span>
+      <input type="text" id="vema-ollama-model" class="settings-text" spellcheck="false"
+             placeholder="(empty = context model)" autocomplete="off" />
+    </label>
+    <p class="settings-hint" id="vema-model-hint"
+       data-en="Leave empty to use the Temporal Context Ollama model. Evaluate models separately."
+       data-es="Déjalo vacío para usar el modelo Ollama del Contexto temporal. Evalúa modelos por separado.">
+      Leave empty to use the Temporal Context Ollama model. Evaluate models separately.
+    </p>
+    <div class="settings-field" id="vema-transport-field">
+      <span class="settings-field-label" id="vema-transport-label">Transport</span>
+      <span class="settings-readonly" id="vema-transport-value">stub</span>
+    </div>
+
     <h3 class="settings-section">Manual Speech Input</h3>
     <div class="speech-options" role="radiogroup" aria-label="Speech input mode">
       <label class="speech-option">

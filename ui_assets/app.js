@@ -66,6 +66,16 @@
     contextRetentionLabel: document.getElementById("context-retention-label"),
     contextClearBtn: document.getElementById("context-clear-btn"),
     contextClearStatus: document.getElementById("context-clear-status"),
+    vemaEnabled: document.getElementById("vema-enabled"),
+    vemaEnabledLabel: document.getElementById("vema-enabled-label"),
+    vemaPrivacyHint: document.getElementById("vema-privacy-hint"),
+    vemaDryRun: document.getElementById("vema-dry-run"),
+    vemaDryRunLabel: document.getElementById("vema-dry-run-label"),
+    vemaOllamaModel: document.getElementById("vema-ollama-model"),
+    vemaModelLabel: document.getElementById("vema-model-label"),
+    vemaModelHint: document.getElementById("vema-model-hint"),
+    vemaTransportLabel: document.getElementById("vema-transport-label"),
+    vemaTransportValue: document.getElementById("vema-transport-value"),
     dOllaya: document.getElementById("d-ollaya"),
     dModel: document.getElementById("d-model"),
     dSpeech: document.getElementById("d-speech"),
@@ -91,6 +101,23 @@
       clearBtn: "Borrar contexto ahora",
       cleared: "Contexto borrado",
       offClears: "Contexto desactivado — búfer vaciado",
+    },
+  };
+
+  const VEMA_COPY = {
+    en: {
+      enabledLabel: "Allow Maestro task handoff",
+      dryRunLabel: "Dry-run (validate only)",
+      modelLabel: "Sanitize model (Ollama)",
+      transportLabel: "Transport",
+      modelPlaceholder: "(empty = context model)",
+    },
+    es: {
+      enabledLabel: "Permitir enviar tareas a Maestro",
+      dryRunLabel: "Simulación (solo validar)",
+      modelLabel: "Modelo de sanitizado (Ollama)",
+      transportLabel: "Transporte",
+      modelPlaceholder: "(vacío = modelo de contexto)",
     },
   };
 
@@ -553,6 +580,24 @@
       const text = els.contextPrivacyHint.getAttribute(`data-${lang}`);
       if (text) els.contextPrivacyHint.textContent = text;
     }
+    applyVemaLocaleCopy(lang);
+  }
+
+  function applyVemaLocaleCopy(lang) {
+    const copy = VEMA_COPY[lang] || VEMA_COPY.en;
+    if (els.vemaEnabledLabel) els.vemaEnabledLabel.textContent = copy.enabledLabel;
+    if (els.vemaDryRunLabel) els.vemaDryRunLabel.textContent = copy.dryRunLabel;
+    if (els.vemaModelLabel) els.vemaModelLabel.textContent = copy.modelLabel;
+    if (els.vemaTransportLabel) els.vemaTransportLabel.textContent = copy.transportLabel;
+    if (els.vemaOllamaModel) els.vemaOllamaModel.placeholder = copy.modelPlaceholder;
+    if (els.vemaPrivacyHint) {
+      const text = els.vemaPrivacyHint.getAttribute(`data-${lang}`);
+      if (text) els.vemaPrivacyHint.textContent = text;
+    }
+    if (els.vemaModelHint) {
+      const text = els.vemaModelHint.getAttribute(`data-${lang}`);
+      if (text) els.vemaModelHint.textContent = text;
+    }
   }
 
   function applyContextSettings(info) {
@@ -572,6 +617,18 @@
         );
         els.contextRetention.value = String(closest);
       }
+    }
+  }
+
+  function applyVemaSettings(info) {
+    if (!info) return;
+    if (els.vemaEnabled) els.vemaEnabled.checked = !!info.enabled;
+    if (els.vemaDryRun) els.vemaDryRun.checked = !!info.dry_run;
+    if (els.vemaOllamaModel && info.ollama_model != null) {
+      els.vemaOllamaModel.value = String(info.ollama_model);
+    }
+    if (els.vemaTransportValue && info.transport) {
+      els.vemaTransportValue.textContent = String(info.transport);
     }
   }
 
@@ -622,6 +679,12 @@
         enabled: info.context_enabled,
         retention_minutes: info.context_retention_minutes,
         fragment_count: info.context_fragment_count,
+      });
+      applyVemaSettings({
+        enabled: info.vema_enabled,
+        dry_run: info.vema_dry_run,
+        ollama_model: info.vema_ollama_model,
+        transport: info.vema_transport,
       });
       els.dWorker.textContent = info.worker_pid ? `pid ${info.worker_pid}` : "none";
       if (info.ollaya_ok === false) {
@@ -879,6 +942,47 @@
         flashContextStatus(String(err));
       }
     });
+  }
+
+  if (els.vemaEnabled) {
+    els.vemaEnabled.addEventListener("change", async () => {
+      if (!apiReady()) return;
+      const want = !!els.vemaEnabled.checked;
+      try {
+        const info = await window.pywebview.api.set_vema_enabled(want);
+        applyVemaSettings(info);
+      } catch (err) {
+        els.vemaEnabled.checked = false;
+      }
+    });
+  }
+
+  if (els.vemaDryRun) {
+    els.vemaDryRun.addEventListener("change", async () => {
+      if (!apiReady()) return;
+      try {
+        const info = await window.pywebview.api.set_vema_dry_run(!!els.vemaDryRun.checked);
+        applyVemaSettings(info);
+      } catch (err) {
+        els.vemaDryRun.checked = false;
+      }
+    });
+  }
+
+  if (els.vemaOllamaModel) {
+    const persistVemaModel = async () => {
+      if (!apiReady()) return;
+      try {
+        const info = await window.pywebview.api.set_vema_ollama_model(
+          els.vemaOllamaModel.value || ""
+        );
+        applyVemaSettings(info);
+      } catch (_err) {
+        /* keep typed value; next blur retries */
+      }
+    };
+    els.vemaOllamaModel.addEventListener("change", persistVemaModel);
+    els.vemaOllamaModel.addEventListener("blur", persistVemaModel);
   }
 
 

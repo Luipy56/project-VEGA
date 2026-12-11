@@ -2,3 +2,5 @@
 # Optional speech: ./install-whisper.sh → requirements-whisper.txt
 pywebview>=5.4
 pyobjc-framework-Speech>=10.0
+# Phase 2C VEMA schema validation (StubMaestroClient + tests)
+jsonschema>=4.20
