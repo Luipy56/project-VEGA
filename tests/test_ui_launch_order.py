@@ -35,6 +35,8 @@ class UiLaunchOrderTests(unittest.TestCase):
         html = (ROOT / "ui_assets" / "index.html").read_text(encoding="utf-8")
         self.assertIn("always-locale", html)
         self.assertIn("always-listen-main", html)
+        self.assertIn("always-engine-whisper", html)
+        self.assertIn("engine-pill", html)
         self.assertNotIn("ca_ES", html)
         self.assertNotIn("es_MX", html)
 

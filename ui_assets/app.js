@@ -42,6 +42,9 @@
     alwaysHint: document.getElementById("always-listen-hint"),
     alwaysLocale: document.getElementById("always-locale"),
     alwaysOnDevice: document.getElementById("always-on-device"),
+    enginePill: document.getElementById("engine-pill"),
+    alwaysEngineApple: document.getElementById("always-engine-apple"),
+    alwaysEngineWhisper: document.getElementById("always-engine-whisper"),
     statusAlways: document.getElementById("status-always"),
     dAlways: document.getElementById("d-always"),
     detailsToggle: document.getElementById("details-toggle"),
@@ -462,6 +465,29 @@
     } else if (els.alwaysOnDevice && typeof info.always_listen_on_device === "boolean") {
       els.alwaysOnDevice.checked = !!info.always_listen_on_device;
     }
+    const engine = info.engine || info.always_listen_engine || "apple";
+    if (els.alwaysEngineApple) els.alwaysEngineApple.checked = engine === "apple";
+    if (els.alwaysEngineWhisper) els.alwaysEngineWhisper.checked = engine === "whisper";
+    if (els.enginePill) {
+      els.enginePill.dataset.engine = engine;
+      els.enginePill.textContent = engine === "whisper" ? "MLX Whisper + VAD" : "Apple Speech";
+    }
+    if (els.statusAlways) {
+      const labels = {
+        listening: "Listening",
+        speech: "Hearing",
+        transcribing: "Transcribing",
+        loading_model: "Loading Whisper",
+        starting: "Starting",
+        recovering: "Recovering",
+        processing: "Processing",
+        wake: "Wake",
+        error: "Error",
+        cooldown: "Cooldown",
+      };
+      els.statusAlways.textContent = labels[phase] || (enabled ? "Listening" : "Listening");
+      els.statusAlways.hidden = !enabled;
+    }
     if (els.alwaysHint) {
       if (info.error) {
         els.alwaysHint.textContent = info.error;
@@ -524,6 +550,7 @@
         phase: info.always_listen_phase,
         locale: info.always_listen_locale,
         on_device: info.always_listen_on_device,
+        engine: info.always_listen_engine,
         always_listen_binary_ok: info.always_listen_binary_ok,
       });
       els.dWorker.textContent = info.worker_pid ? `pid ${info.worker_pid}` : "none";
@@ -645,6 +672,28 @@
     }, 400);
   }
 
+
+
+  async function setAlwaysEngine(engine) {
+    if (!apiReady()) return;
+    try {
+      const info = await window.pywebview.api.set_always_listen_engine(engine);
+      applyAlwaysListen(info);
+    } catch (err) {
+      if (els.alwaysHint) els.alwaysHint.textContent = String(err);
+    }
+  }
+
+  if (els.alwaysEngineApple) {
+    els.alwaysEngineApple.addEventListener("change", () => {
+      if (els.alwaysEngineApple.checked) setAlwaysEngine("apple");
+    });
+  }
+  if (els.alwaysEngineWhisper) {
+    els.alwaysEngineWhisper.addEventListener("change", () => {
+      if (els.alwaysEngineWhisper.checked) setAlwaysEngine("whisper");
+    });
+  }
 
   if (els.alwaysLocale) {
     els.alwaysLocale.addEventListener("change", async () => {

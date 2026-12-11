@@ -10,6 +10,11 @@ ALLOWED_LOCALES = {
     "en_US": "English",
 }
 
+ALLOWED_ENGINES = {
+    "apple": "Apple Speech",
+    "whisper": "MLX Whisper + VAD",
+}
+
 
 def normalize_locale(locale: str) -> str:
     key = (locale or "").strip().replace("-", "_")
@@ -21,7 +26,6 @@ def normalize_locale(locale: str) -> str:
         "es_es": "es_ES",
         "en": "en_US",
         "en_us": "en_US",
-        # legacy values collapse to Spanish
         "ca": "es_ES",
         "ca_es": "es_ES",
         "mx": "es_ES",
@@ -30,11 +34,27 @@ def normalize_locale(locale: str) -> str:
     return mapping.get(low, "es_ES")
 
 
+def normalize_engine(engine: str) -> str:
+    key = (engine or "").strip().lower().replace("-", "_")
+    aliases = {
+        "apple": "apple",
+        "speech": "apple",
+        "sfspeech": "apple",
+        "sfspeechrecognizer": "apple",
+        "whisper": "whisper",
+        "whisper_vad": "whisper",
+        "mlx": "whisper",
+        "mlx_whisper": "whisper",
+    }
+    return aliases.get(key, "apple")
+
+
 def update_always_listen_toml(
     path: Path,
     *,
     locale: str | None = None,
     on_device: bool | None = None,
+    engine: str | None = None,
 ) -> None:
     text = path.read_text(encoding="utf-8")
     if "[always_listen]" not in text:
@@ -63,4 +83,6 @@ def update_always_listen_toml(
         _set_str("locale", normalize_locale(locale))
     if on_device is not None:
         _set_bool("on_device", bool(on_device))
+    if engine is not None:
+        _set_str("engine", normalize_engine(engine))
     path.write_text(text, encoding="utf-8")

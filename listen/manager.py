@@ -1,4 +1,4 @@
-"""Always Listening orchestration: native helper subprocess + wake gate."""
+"""Always Listening orchestration: selectable Apple Speech or MLX Whisper+VAD."""
 
 from __future__ import annotations
 
@@ -9,13 +9,19 @@ from pathlib import Path
 from typing import Any, Callable
 
 from listen.apple_listener import AppleListenerProcess
-from listen.config_io import ALLOWED_LOCALES, normalize_locale, update_always_listen_toml
+from listen.config_io import (
+    ALLOWED_ENGINES,
+    ALLOWED_LOCALES,
+    normalize_engine,
+    normalize_locale,
+    update_always_listen_toml,
+)
 from listen.logging_util import log_event
 from listen.wake import extract_command
+from listen.whisper_listener import WhisperAlwaysProcess
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Errors that require user action (permissions / missing binary). Do not auto-loop forever.
 _FATAL_MARKERS = (
     "permission denied",
     "microphone permission",
@@ -23,6 +29,7 @@ _FATAL_MARKERS = (
     "vega-listener missing",
     "not available for",
     "audio input format invalid",
+    "unavailable. install",
 )
 
 
@@ -32,26 +39,27 @@ class AlwaysListenSnapshot:
     phase: str
     locale: str
     on_device: bool
+    engine: str
     last_text: str
     last_command: str | None
     listener_pid: int | None
     binary_ok: bool
     locales: dict[str, str]
+    engines: dict[str, str]
     recovery_attempt: int = 0
 
 
 class AlwaysListenManager:
-    """Uses the Swift vega-listener subprocess only.
-
-    Critical invariant: recoverable recognition errors must NOT flip the user's
-    Always Listening preference to OFF.
-    """
+    """Owns exactly one Always Listening engine at a time."""
 
     def __init__(
         self,
         *,
         locale: str = "es_ES",
-        on_device: bool = True,
+        on_device: bool = False,
+        engine: str = "apple",
+        whisper_model: str = "mlx-community/whisper-large-v3-turbo",
+        whisper_language: str = "auto",
         silence_seconds: float = 1.0,
         cooldown_seconds: float = 1.25,
         min_chars: int = 2,
@@ -61,6 +69,9 @@ class AlwaysListenManager:
     ) -> None:
         self.locale = normalize_locale(locale)
         self.on_device = bool(on_device)
+        self.engine = normalize_engine(engine)
+        self.whisper_model = whisper_model
+        self.whisper_language = whisper_language
         self.silence_seconds = silence_seconds
         self.cooldown_seconds = cooldown_seconds
         self.min_chars = min_chars
@@ -78,27 +89,36 @@ class AlwaysListenManager:
         self._recover_timer: threading.Timer | None = None
         self._stopping = False
         self._generation = 0
-        self._listener = self._make_listener()
-
-    def _make_listener(self) -> AppleListenerProcess:
-        return AppleListenerProcess(
+        self._apple = AppleListenerProcess(
             locale=self.locale,
-            silence_seconds=self.silence_seconds,
+            silence_seconds=silence_seconds,
             on_device=self.on_device,
             on_event=self._on_event,
         )
+        self._whisper = WhisperAlwaysProcess(
+            model=self.whisper_model,
+            language=self.whisper_language,
+            end_silence_ms=silence_seconds * 1000.0,
+            on_event=self._on_event,
+        )
+
+    def _active(self):
+        return self._whisper if self.engine == "whisper" else self._apple
 
     def snapshot(self) -> AlwaysListenSnapshot:
+        active = self._active()
         return AlwaysListenSnapshot(
             enabled=self.enabled,
             phase=self.phase,
             locale=self.locale,
             on_device=self.on_device,
+            engine=self.engine,
             last_text=self.last_text,
             last_command=self.last_command,
-            listener_pid=self._listener.pid,
-            binary_ok=self._listener.available,
+            listener_pid=active.pid,
+            binary_ok=active.available,
             locales=dict(ALLOWED_LOCALES),
+            engines=dict(ALLOWED_ENGINES),
             recovery_attempt=self._recovery_attempt,
         )
 
@@ -112,10 +132,14 @@ class AlwaysListenManager:
             update_always_listen_toml(self.config_path, locale=loc)
         except Exception as exc:  # noqa: BLE001
             log_event("always", "config.persist_failed", level="WARNING", error=str(exc))
-        if self.enabled:
+        self._apple = AppleListenerProcess(
+            locale=self.locale,
+            silence_seconds=self.silence_seconds,
+            on_device=self.on_device,
+            on_event=self._on_event,
+        )
+        if self.enabled and self.engine == "apple":
             self._restart_listener(reason="locale_changed")
-        else:
-            self._listener = self._make_listener()
         self._emit_state()
         return self.snapshot()
 
@@ -129,11 +153,45 @@ class AlwaysListenManager:
             update_always_listen_toml(self.config_path, on_device=want)
         except Exception as exc:  # noqa: BLE001
             log_event("always", "config.persist_failed", level="WARNING", error=str(exc))
-        if self.enabled:
+        self._apple = AppleListenerProcess(
+            locale=self.locale,
+            silence_seconds=self.silence_seconds,
+            on_device=self.on_device,
+            on_event=self._on_event,
+        )
+        if self.enabled and self.engine == "apple":
             self._restart_listener(reason="on_device_changed")
-        else:
-            self._listener = self._make_listener()
         self._emit_state()
+        return self.snapshot()
+
+    def set_engine(self, engine: str) -> AlwaysListenSnapshot:
+        eng = normalize_engine(engine)
+        with self._lock:
+            if eng == self.engine:
+                return self.snapshot()
+            was_enabled = self.enabled
+            self.engine = eng
+        try:
+            update_always_listen_toml(self.config_path, engine=eng)
+        except Exception as exc:  # noqa: BLE001
+            log_event("always", "config.persist_failed", level="WARNING", error=str(exc))
+        log_event("always", "listener.engine_changed", level="INFO", engine=eng)
+        # Hard stop both to guarantee single mic owner.
+        try:
+            self._apple.stop()
+        except Exception:
+            pass
+        try:
+            self._whisper.stop()
+        except Exception:
+            pass
+        if was_enabled:
+            self.phase = "starting"
+            self._emit_state()
+            self._restart_listener(reason=f"engine:{eng}")
+        else:
+            self.phase = "disabled"
+            self._emit_state()
         return self.snapshot()
 
     def _cancel_recovery(self) -> None:
@@ -154,22 +212,43 @@ class AlwaysListenManager:
             level="INFO",
             reason=reason,
             generation=gen,
+            engine=self.engine,
             recovery_attempt=self._recovery_attempt,
         )
-        try:
-            self._listener.stop()
-        except Exception as exc:  # noqa: BLE001
-            log_event("always", "listener.stop_failed", level="WARNING", error=str(exc), generation=gen)
-        self._listener = self._make_listener()
+        for proc in (self._apple, self._whisper):
+            try:
+                proc.stop()
+            except Exception:
+                pass
+        # Recreate wrappers with current settings.
+        self._apple = AppleListenerProcess(
+            locale=self.locale,
+            silence_seconds=self.silence_seconds,
+            on_device=self.on_device,
+            on_event=self._on_event,
+        )
+        self._whisper = WhisperAlwaysProcess(
+            model=self.whisper_model,
+            language=self.whisper_language,
+            end_silence_ms=self.silence_seconds * 1000.0,
+            on_event=self._on_event,
+        )
         self.phase = "starting"
         self._emit_state()
         if self.enabled and not self._stopping:
             try:
-                self._listener.start()
+                self._active().start()
             except Exception as exc:  # noqa: BLE001
                 self.phase = "error"
                 self.last_text = str(exc)
-                log_event("always", "listener.start_failed", level="ERROR", error=str(exc), generation=gen)
+                log_event(
+                    "always",
+                    "listener.start_failed",
+                    level="ERROR",
+                    error=str(exc),
+                    engine=self.engine,
+                    generation=gen,
+                )
                 self._schedule_recovery(reason=f"start_failed:{exc}")
                 self._emit_state()
 
@@ -188,24 +267,36 @@ class AlwaysListenManager:
                 self.phase = "stopping"
         if turning_on:
             self._cancel_recovery()
-            self._listener = self._make_listener()
-            log_event("always", "listener.enable", level="INFO", locale=self.locale, on_device=self.on_device)
+            log_event(
+                "always",
+                "listener.enable",
+                level="INFO",
+                locale=self.locale,
+                engine=self.engine,
+                on_device=self.on_device,
+            )
             self._emit_state()
             try:
-                self._listener.start()
+                # Ensure the other engine is fully stopped first.
+                other = self._apple if self.engine == "whisper" else self._whisper
+                other.stop()
+                self._active().start()
             except Exception as exc:  # noqa: BLE001
                 self.phase = "error"
                 self.last_text = str(exc)
-                # Keep enabled=True so UI preference stays on; surface error + recovery.
-                log_event("always", "listener.start_failed", level="ERROR", error=str(exc))
+                log_event("always", "listener.start_failed", level="ERROR", error=str(exc), engine=self.engine)
                 self._emit_state()
                 if self._is_fatal(str(exc)):
                     raise
                 self._schedule_recovery(reason=f"start_failed:{exc}")
         elif turning_off:
             self._cancel_recovery()
-            log_event("always", "listener.disable", level="INFO")
-            self._listener.stop()
+            log_event("always", "listener.disable", level="INFO", engine=self.engine)
+            for proc in (self._apple, self._whisper):
+                try:
+                    proc.stop()
+                except Exception:
+                    pass
             self.phase = "disabled"
             self._emit_state()
         return self.snapshot()
@@ -217,10 +308,11 @@ class AlwaysListenManager:
             self.set_enabled(False)
         except Exception:
             pass
-        try:
-            self._listener.shutdown()
-        except Exception:
-            pass
+        for proc in (self._apple, self._whisper):
+            try:
+                proc.shutdown()
+            except Exception:
+                pass
         log_event("always", "listener.shutdown", level="INFO")
 
     def _is_fatal(self, message: str) -> bool:
@@ -241,7 +333,7 @@ class AlwaysListenManager:
             return True
         if "recognition request was canceled" in msg.lower():
             return True
-        if "transient" in msg.lower():
+        if "transient" in msg.lower() or "whisper inference failed" in msg.lower():
             return True
         return not self._is_fatal(msg)
 
@@ -260,6 +352,7 @@ class AlwaysListenManager:
                 level="ERROR",
                 reason=reason,
                 recovery_attempt=attempt,
+                engine=self.engine,
             )
             self._emit_state()
             return
@@ -272,19 +365,13 @@ class AlwaysListenManager:
             reason=reason,
             recovery_attempt=attempt,
             delay_s=delay,
+            engine=self.engine,
         )
         self._emit_state()
 
         def _fire() -> None:
             if not self.enabled or self._stopping:
                 return
-            log_event(
-                "always",
-                "listener.recovery_attempt",
-                level="INFO",
-                reason=reason,
-                recovery_attempt=attempt,
-            )
             self._restart_listener(reason=f"recovery:{reason}")
 
         t = threading.Timer(delay, _fire)
@@ -294,20 +381,35 @@ class AlwaysListenManager:
 
     def _on_event(self, event: dict[str, Any]) -> None:
         et = str(event.get("type") or "")
+        # Ignore events clearly tagged for the other engine while we are switched.
+        eng = str(event.get("engine") or "")
+        if eng == "whisper_vad" and self.engine != "whisper":
+            return
+        if eng in {"apple", "SFSpeechRecognizer"} and self.engine != "apple":
+            return
+
         if et == "state":
             st = str(event.get("state") or "")
-            if self.enabled and st == "listening":
-                self.phase = "listening"
-                if self._recovery_attempt:
-                    log_event(
-                        "always",
-                        "listener.recovery_succeeded",
-                        level="INFO",
-                        recovery_attempt=self._recovery_attempt,
-                    )
-                self._recovery_attempt = 0
-            elif st == "ready" and self.enabled:
-                self.phase = "starting"
+            if self.enabled and st in {"listening", "ready"}:
+                if st == "listening":
+                    self.phase = "listening"
+                    if self._recovery_attempt:
+                        log_event(
+                            "always",
+                            "listener.recovery_succeeded",
+                            level="INFO",
+                            recovery_attempt=self._recovery_attempt,
+                            engine=self.engine,
+                        )
+                    self._recovery_attempt = 0
+                elif st == "ready":
+                    self.phase = "starting"
+            elif st == "loading_model":
+                self.phase = "loading_model"
+            elif st == "transcribing":
+                self.phase = "transcribing"
+            elif st == "speech":
+                self.phase = "speech"
             elif st == "stopped" and not self.enabled:
                 self.phase = "disabled"
             self._emit_state()
@@ -327,37 +429,45 @@ class AlwaysListenManager:
                 intentional=bool(event.get("intentional")),
                 session_id=event.get("session_id"),
                 generation=self._generation,
+                engine=self.engine,
             )
             if not self.enabled or self._stopping:
                 return
             if event.get("intentional"):
-                # Cancel during our own restart — ignore.
                 return
             if recoverable:
                 self.phase = "recovering"
                 self._emit_state()
-                # Prefer in-process Swift restart; if helper died, recover here.
-                if self._listener.pid is None:
+                if self._active().pid is None:
                     self._schedule_recovery(reason=msg)
                 return
-            # Fatal: keep preference ON, expose error, bounded recovery.
             self.phase = "error"
             self._emit_state()
             self._schedule_recovery(reason=msg)
             return
         if et in {"debug", "log"}:
-            # Structured helper diagnostics already persisted by apple_listener.
             return
         if et in {"partial", "final", "endpoint"}:
             text = str(event.get("text") or "").strip()
             if not text:
                 return
+            # Whisper emits finals only; Apple may emit partials for UI.
             self.last_text = text
             if et == "partial":
                 self.phase = "speech"
                 self._emit_state()
                 return
             decision = extract_command(text, min_chars=self.min_chars)
+            log_event(
+                "always",
+                "wake.evaluated",
+                level="DEBUG",
+                reason=decision.reason,
+                activated=decision.activated,
+                engine=self.engine,
+                text_len=len(text),
+                rate_limit_s=0.5,
+            )
             if not decision.activated or not decision.command:
                 self.phase = "listening"
                 self._emit_state()
@@ -365,18 +475,18 @@ class AlwaysListenManager:
             now = time.monotonic()
             if now - self._last_fire < self.cooldown_seconds:
                 self.phase = "cooldown"
-                log_event(
-                    "always",
-                    "wake.suppressed_cooldown",
-                    level="DEBUG",
-                    rate_limit_s=1.0,
-                )
                 self._emit_state()
                 return
             self._last_fire = now
             self.last_command = decision.command
             self.phase = "wake"
-            log_event("always", "wake.activated", level="INFO", command_len=len(decision.command))
+            log_event(
+                "always",
+                "wake.activated",
+                level="INFO",
+                command_len=len(decision.command),
+                engine=self.engine,
+            )
             self._emit_state()
             if self.on_command:
                 self.phase = "processing"
@@ -403,11 +513,13 @@ class AlwaysListenManager:
                     "phase": snap.phase,
                     "locale": snap.locale,
                     "on_device": snap.on_device,
+                    "engine": snap.engine,
                     "last_text": snap.last_text,
                     "last_command": snap.last_command,
                     "listener_pid": snap.listener_pid,
                     "binary_ok": snap.binary_ok,
                     "locales": snap.locales,
+                    "engines": snap.engines,
                     "recovery_attempt": snap.recovery_attempt,
                 }
             )

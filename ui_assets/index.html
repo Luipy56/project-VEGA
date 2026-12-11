@@ -29,6 +29,7 @@
         <span class="dot" id="status-dot" data-state="ready"></span>
         <span class="status-label" id="status-label">Ready</span>
         <span class="always-pill" id="status-always" hidden>Listening</span>
+        <span class="engine-pill" id="engine-pill" title="Always Listening engine">Apple Speech</span>
       </div>
       <p class="hint" id="input-hint">
         <span class="hint-key" aria-hidden="true">⌨</span>
@@ -134,6 +135,23 @@
       <span class="toggle-text">Listen for “VEGA”</span>
     </label>
     <p class="settings-hint" id="always-listen-hint">Off by default. Works in background via menu bar.</p>
+    <div class="settings-field" role="radiogroup" aria-label="Always Listening recognition engine">
+      <span class="settings-field-label">Recognition engine</span>
+      <label class="speech-option tight">
+        <input type="radio" name="always-engine" value="apple" id="always-engine-apple" checked />
+        <span class="speech-card">
+          <span class="speech-title">Apple Speech</span>
+          <span class="speech-desc">Default. SFSpeechRecognizer helper.</span>
+        </span>
+      </label>
+      <label class="speech-option tight">
+        <input type="radio" name="always-engine" value="whisper" id="always-engine-whisper" />
+        <span class="speech-card">
+          <span class="speech-title">MLX Whisper + VAD</span>
+          <span class="speech-desc">Local Whisper on speech segments. Loads model only while listening.</span>
+        </span>
+      </label>
+    </div>
     <label class="settings-field" for="always-locale">
       <span class="settings-field-label">Listen language</span>
       <select id="always-locale" class="settings-select">
@@ -148,7 +166,7 @@
     </label>
     <p class="settings-hint">The mic button uses macOS Dictation (usually better). Always Listening uses Apple Speech; pick Español and leave on-device off for best Spanish.</p>
 
-    <h3 class="settings-section">Speech Input</h3>
+    <h3 class="settings-section">Manual Speech Input</h3>
     <div class="speech-options" role="radiogroup" aria-label="Speech input mode">
       <label class="speech-option">
         <input type="radio" name="speech-mode" value="macos_dictation" id="mode-dictation" checked />

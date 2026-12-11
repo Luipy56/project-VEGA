@@ -69,3 +69,8 @@ See `docs/validation.md`.
 
 Why parked: needs mic handoff, accessibility/shortcut simulation, focus management, and a two-phase UX (`VEGA` then command). Revisit when Always Listening quality is the main gap.
 
+
+
+## Dual engines (2026-12-11)
+
+Added selectable **MLX Whisper + VAD** Always Listening engine beside Apple Speech. Shared recovery/logging/wake gate; exclusive mic ownership on switch. Energy VAD chosen over Silero for dependency weight on macOS 15.

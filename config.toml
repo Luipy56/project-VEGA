@@ -28,6 +28,8 @@ timeout_seconds = 180.0
 
 
 [always_listen]
+# apple | whisper
+engine = "whisper"
 # Off by default. Independent from Execute Actions.
 enabled_default = false
 locale = "es_ES"

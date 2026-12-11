@@ -143,3 +143,15 @@ VEGA installs the status item only on the Cocoa main thread after the window loa
 ### WKWebView transparent background warning
 
 `-[WKWebView _setDrawsTransparentBackground:] is deprecated` comes from **pywebview**, not VEGA application code. Harmless for Liquid Glass; do not “fix” by breaking vibrancy.
+
+
+## Always Listening engines
+
+VEGA supports two local Always Listening engines (one mic owner at a time):
+
+1. **Apple Speech** (default) — existing `VegaListener.app` / SFSpeechRecognizer.
+2. **MLX Whisper + VAD** — energy VAD segments speech, then MLX Whisper transcribes in an isolated long-lived worker. Model loads only while this engine is enabled.
+
+Select the engine in **Settings → Recognition engine**. Manual Dictation / one-shot Whisper remain separate under Manual Speech Input.
+
+Upstream references reviewed while designing Whisper+VAD: mlx-examples/whisper, mlx-audio streaming notes, whisper.cpp `stream` example, Silero VAD (not vendored; energy VAD used to avoid a PyTorch stack). See `docs/dual_engine_validation.md`.

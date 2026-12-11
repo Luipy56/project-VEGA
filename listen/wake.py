@@ -1,7 +1,8 @@
 """Wake-word gate for VEGA.
 
-Stricter than Swabble's contains() match: require the wake token near the
-start of the utterance so incidental mentions do not activate.
+Match the complete wake token as a whole word anywhere in the finalized
+utterance, then strip it to produce the command. Mid-token matches like
+"Veganos" do not activate.
 """
 
 from __future__ import annotations
@@ -20,12 +21,7 @@ class WakeDecision:
     reason: str
 
 
-_PUNCT = r"[\"'«»¿¡.,:;!?\-–—]*"
-# Allow brief filler before wake: optional leading punct/whitespace only.
-_WAKE_AT_START = re.compile(
-    rf"^\s*{_PUNCT}\s*(?P<wake>vega)\b\s*{_PUNCT}\s*(?P<rest>.*)$",
-    re.IGNORECASE | re.DOTALL,
-)
+_PUNCT_STRIP = " \t\r\n\"'«»¿¡.,:;!?-"
 
 
 def extract_command(
@@ -39,22 +35,18 @@ def extract_command(
     if not raw:
         return WakeDecision(False, None, "empty")
 
-    tokens = [wake, *aliases]
-    # Build alternation safely for simple alphabetic tokens
-    alt = "|".join(re.escape(t) for t in tokens if t)
-    pattern = re.compile(
-        rf"^\s*{_PUNCT}\s*(?P<wake>{alt})\b\s*{_PUNCT}\s*(?P<rest>.*)$",
-        re.IGNORECASE | re.DOTALL,
-    )
-    m = pattern.match(raw)
+    tokens = [t for t in (wake, *aliases) if t]
+    if not tokens:
+        return WakeDecision(False, None, "no_wake")
+    alt = "|".join(re.escape(t) for t in tokens)
+    pattern = re.compile(rf"(?<![A-Za-z0-9_])({alt})(?![A-Za-z0-9_])", re.IGNORECASE)
+    m = pattern.search(raw)
     if not m:
-        # incidental mid-sentence mention
-        lowered = raw.lower()
-        if any(t.lower() in lowered for t in tokens):
-            return WakeDecision(False, None, "incidental")
         return WakeDecision(False, None, "no_wake")
 
-    rest = (m.group("rest") or "").strip(" \t\r\n\"'«»¿¡.,:;!?-")
+    rest = (raw[: m.start()] + raw[m.end() :]).strip(_PUNCT_STRIP)
+    # Collapse leftover double spaces after removing the wake token.
+    rest = re.sub(r"\s{2,}", " ", rest).strip(_PUNCT_STRIP)
     if not rest:
         return WakeDecision(False, None, "wake_only")
     if len(rest) < min_chars:

@@ -120,7 +120,9 @@ class VegaApi:
             "always_listen_phase": self.always.phase,
             "always_listen_locale": self.always.locale,
             "always_listen_on_device": self.always.on_device,
+            "always_listen_engine": self.always.engine,
             "always_listen_locales": self.always.snapshot().locales,
+            "always_listen_engines": self.always.snapshot().engines,
             "always_listen_binary_ok": self.always.snapshot().binary_ok,
         }
 
@@ -255,11 +257,14 @@ class VegaApi:
             "phase": snap.phase,
             "locale": snap.locale,
             "on_device": snap.on_device,
+            "engine": snap.engine,
             "locales": snap.locales,
+            "engines": snap.engines,
             "last_text": snap.last_text,
             "last_command": snap.last_command,
             "listener_pid": snap.listener_pid,
             "binary_ok": snap.binary_ok,
+            "recovery_attempt": snap.recovery_attempt,
         }
         result = self._window_holder.get("always_result")
         if result is not None:
@@ -269,6 +274,13 @@ class VegaApi:
     def set_always_listen_locale(self, locale: str) -> dict[str, Any]:
         try:
             self.always.set_locale(str(locale or ""))
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_always_listen(), "error": str(exc)}
+        return self.get_always_listen()
+
+    def set_always_listen_engine(self, engine: str) -> dict[str, Any]:
+        try:
+            self.always.set_engine(str(engine or "apple"))
         except Exception as exc:  # noqa: BLE001
             return {**self.get_always_listen(), "error": str(exc)}
         return self.get_always_listen()
@@ -369,6 +381,9 @@ def run_app(service: CommandService) -> int:
     always = AlwaysListenManager(
         locale=str(always_cfg.get("locale", "es_ES")),
         on_device=bool(always_cfg.get("on_device", False)),
+        engine=str(always_cfg.get("engine", "apple")),
+        whisper_model=str(speech_cfg.get("whisper_model", "mlx-community/whisper-large-v3-turbo")),
+        whisper_language=str(speech_cfg.get("language", "auto")),
         silence_seconds=float(always_cfg.get("silence_seconds", 1.0)),
         cooldown_seconds=float(always_cfg.get("cooldown_seconds", 1.25)),
         min_chars=int(always_cfg.get("min_chars", 2)),
