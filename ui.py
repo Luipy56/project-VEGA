@@ -548,7 +548,24 @@ def run_app(service: CommandService) -> int:
         )
         button = status.button()
         if button is not None:
-            button.setTitle_("VEGA")
+            assets = Path(__file__).resolve().parent / "ui_assets"
+            mark = assets / "vega-mark-template.png"
+            img = None
+            if mark.is_file():
+                img = AppKit.NSImage.alloc().initWithContentsOfFile_(str(mark))
+            if img is not None:
+                try:
+                    img.setTemplate_(True)
+                except Exception:
+                    pass
+                img.setSize_((18.0, 18.0))
+                button.setImage_(img)
+                try:
+                    button.setTitle_("")
+                except Exception:
+                    pass
+            else:
+                button.setTitle_("VEGA")
             button.setToolTip_(f"Project VEGA {format_version()}")
 
         def _action_open(_sender):

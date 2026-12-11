@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- White VEGA mark in header + menu-bar status item (no literal VEGA title).
 - macOS VEGA.app desktop + Spotlight launcher (scripts/rebuild-macos-app.sh).
 - AutoAgents: skip inter-cycle sleep while the task queue still has work.
 - Phase 2 e2e “what was I saying” path: synthetic timeline tests (`tests/test_context_e2e.py`) plus automated/manual checklist (`docs/phase2_validation.md`); prompt stays hard-gap windowed (no full retention dump).

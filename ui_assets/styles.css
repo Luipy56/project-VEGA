@@ -170,12 +170,19 @@ body::before {
   -webkit-app-region: no-drag;
 }
 
-.brand h1 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
+.brand {
+  display: flex;
+  align-items: center;
+}
+
+.brand-mark {
+  display: block;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  -webkit-user-drag: none;
+  user-select: none;
+  opacity: 0.96;
 }
 
 .icon-btn {
@@ -1084,10 +1091,9 @@ body {
   margin-bottom: 2px;
 }
 
-.brand h1 {
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+.brand-mark {
+  width: 22px;
+  height: 22px;
 }
 
 .brand .version,
