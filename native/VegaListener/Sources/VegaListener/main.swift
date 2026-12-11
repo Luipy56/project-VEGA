@@ -50,6 +50,48 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
         fflush(stdout)
     }
 
+
+    private let maxLogBytes: UInt64 = {
+        if let env = ProcessInfo.processInfo.environment["VEGA_LOG_MAX_BYTES"],
+           let v = UInt64(env) {
+            return v
+        }
+        return 2 * 1024 * 1024
+    }()
+    private let logKeepCount: Int = {
+        if let env = ProcessInfo.processInfo.environment["VEGA_LOG_KEEP"],
+           let v = Int(env) {
+            return max(1, v)
+        }
+        return 3
+    }()
+
+    private func rotateLogFileIfNeeded(_ url: URL) {
+        let fm = FileManager.default
+        guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? UInt64,
+              size >= maxLogBytes else { return }
+        let keep = logKeepCount
+        func rotated(_ n: Int) -> URL {
+            URL(fileURLWithPath: url.path + ".\(n)")
+        }
+        try? fm.removeItem(at: rotated(keep))
+        if keep >= 2 {
+            for i in stride(from: keep - 1, through: 1, by: -1) {
+                let src = rotated(i)
+                let dst = rotated(i + 1)
+                if fm.fileExists(atPath: src.path) {
+                    try? fm.removeItem(at: dst)
+                    try? fm.moveItem(at: src, to: dst)
+                }
+            }
+        }
+        let first = rotated(1)
+        try? fm.removeItem(at: first)
+        try? fm.moveItem(at: url, to: first)
+        fm.createFile(atPath: url.path, contents: nil)
+    }
+
     func logEvent(_ event: String, level: String = "INFO", _ fields: [String: Any] = [:]) {
         var payload: [String: Any] = [
             "ts": ISO8601DateFormatter().string(from: Date()),
@@ -71,6 +113,7 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
             if !FileManager.default.fileExists(atPath: url.path) {
                 FileManager.default.createFile(atPath: url.path, contents: nil)
             }
+            rotateLogFileIfNeeded(url)
             if let handle = try? FileHandle(forWritingTo: url) {
                 defer { try? handle.close() }
                 handle.seekToEndOfFile()

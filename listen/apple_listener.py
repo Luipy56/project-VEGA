@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from listen.logging_util import log_dir, log_event
+from listen.logging_util import enforce_dir_budget, log_dir, log_event, rotate_file
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BIN = ROOT / "bin" / "VegaListener.app" / "Contents" / "MacOS" / "vega-listener"
@@ -88,6 +88,8 @@ class AppleListenerProcess:
                 bufsize=1,
                 env=env,
             )
+            rotate_file(log_path)
+            enforce_dir_budget()
             log_event(
                 "listener_proc",
                 "listener.process_started",
@@ -169,10 +171,16 @@ class AppleListenerProcess:
         proc = self._proc
         if not proc or not proc.stderr:
             return
+        log_path = log_dir() / "vega-listener.log"
+        lines = 0
         for line in proc.stderr:
             line = line.rstrip()
             if not line:
                 continue
+            lines += 1
+            if lines % 50 == 0:
+                rotate_file(log_path)
+                enforce_dir_budget()
             # Prefer structured JSONL from helper; otherwise store as plain diagnostic.
             if line.startswith("{"):
                 try:

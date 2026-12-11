@@ -121,6 +121,14 @@ Source: `version.py` (now **v0.0.1**).
 
 ## Troubleshooting
 
+### Log size / rotation
+
+Persistent JSONL logs live under `logs/` (`vega.log`, `vega-listener.log`).
+
+- Per-file rotate at **2 MiB** (keep 3 backups: `.1` `.2` `.3`)
+- Directory budget **20 MiB** (oldest rotations pruned first)
+- Env overrides: `VEGA_LOG_DIR`, `VEGA_LOG_MAX_BYTES`, `VEGA_LOG_KEEP`, `VEGA_LOG_DIR_MAX_BYTES`
+
 ### Always Listening stops or flickers
 
 1. Open `logs/vega.log` and `logs/vega-listener.log` (menu **Open Logs**).
