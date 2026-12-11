@@ -167,7 +167,10 @@ Recorded for the upcoming implementation brief — **not** decided here:
 
 | Doc | Role |
 |-----|------|
-| This file | Phase 2 plan (planned only) |
+| This file | Phase 2 product plan |
+| `docs/phase2_sentinel_plan.md` | Sentinel decisions + FEAT index |
+| `docs/phase2_sentinel_review.md` | Pre-promote architecture review |
+| `agents/tasks/hold/phase2/` | Hold FEATs (not promoted) |
 | `docs/stability_audit.md` | Always Listening as implemented |
 | `docs/laya_improvement.md` | Decision quality (Phase 1) |
 | `docs/agent-loop.md` | autoagents factory |
