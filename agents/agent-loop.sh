@@ -977,7 +977,7 @@ usage() {
   cat >&2 <<EOF
 Usage: $(basename "$0") [COMMAND]
 
-  (no args)       Run full agent cycle every ${AGENT_LOOP_SLEEP_MINUTES:-5} minutes (loop; sleep is minute-based via conversion to seconds).
+  (no args)       Run full agent cycle in a loop. Sleep AGENT_LOOP_SLEEP_MINUTES (default 5) only when the task queue is empty; skip sleep while FEAT/NEW/WIP/UNTESTED/TESTING/CLOSED remain.
 
   Single run:
     log, log-reviewer, 001   GitHub / log incident reviewer (001; runs first in full cycle)
@@ -1002,7 +1002,7 @@ Environment (see agents/IFNEWMUST.md and agents/autoagents.env.example):
   AGENT_ENABLE_005           If 0, skip satellite/marketing reviewer (default: 0).
   AGENT_ENABLE_007           If 1, run weekly quality monitor (default: 0).
   AGENT_ENABLE_008           If 0, skip enhancement reviewer (default: 1).
-  AGENT_LOOP_SLEEP_MINUTES   Sleep between full cycles when looping (default: 5).
+  AGENT_LOOP_SLEEP_MINUTES   Sleep between full cycles when the queue is empty (default: 5). Skipped while work remains. Skipped while work remains.
   AGENT_GIT_SYNC             If 0, skip git fetch/pull before each step (default: 1).
   AGENT_LOOP_TMP             Directory for preflight digests (default: \$TMPDIR/agent-loop).
   AGENT_LOG_REVIEWER_ALWAYS  If 1, always invoke 001 cursor-agent (skip preflight gate).
@@ -1070,8 +1070,18 @@ next_cycle_eta_local() {
   date -d "@$end_epoch" "$fmt" 2>/dev/null || date -r "$end_epoch" "$fmt" 2>/dev/null || echo "epoch ${end_epoch}"
 }
 
+# True if the pipeline still has actionable task files (skip idle sleep).
+queue_has_pending_work() {
+  any_root_task_glob 'FEAT-*.md' 'NEW-*.md' 'WIP-*.md' 'UNTESTED-*.md' 'CLOSED-*.md' \
+    || any_testing_active_glob 'TESTING-*.md'
+}
+
 while true; do
   run_full_cycle
+  if queue_has_pending_work; then
+    echo "----- queue still has work — skipping sleep; next cycle immediately"
+    continue
+  fi
   echo "----- sleeping ${sleepminutes}m (${sleepseconds}s); next cycle ~ $(next_cycle_eta_local)"
   sleep "$sleepseconds"
 done
