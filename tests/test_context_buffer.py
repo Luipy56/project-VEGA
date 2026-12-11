@@ -210,7 +210,7 @@ class TemporalBufferTests(unittest.TestCase):
         app = load_config(ROOT / "config.toml")
         raw = app.raw.get("context") or {}
         cfg = ContextConfig.from_mapping(raw)
-        self.assertFalse(cfg.enabled)
+        self.assertTrue(cfg.enabled)
         self.assertEqual(cfg.retention_seconds, 1800.0)
         self.assertEqual(cfg.segment_gap_seconds, 8.0)
         self.assertEqual(cfg.hard_gap_seconds, 120.0)

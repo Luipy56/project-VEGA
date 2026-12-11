@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Temporal Context default on in config.toml / ContextConfig (survives rebuild resets of local toggles).
 - Typed Run requires wake word VEGA; record typed wakes into temporal buffer; expand ES context paraphrases (estabamos); empty-buffer panel labeled System not Qwen Failed.
 - Laya lightweight intent router (`local_tool` / `llm_general` / `llm_context` / `unknown`): post-reject heuristics + labelled ES/EN dataset (`tests/eval_laya_routes*.jsonl`), general Qwen path into Response Panel, route diagnostics in Details; VEMA stays separate (`docs/laya_intent_router.md`).
 - VEGA Response panel in Liquid Glass UI: shows Qwen / Maestro replies with Generating / Completed / Failed / Timeout states, source labels, stale-request guard, and Details diagnostics (model + latency). Local tool results stay on Last action.

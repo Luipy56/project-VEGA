@@ -36,7 +36,7 @@ class TemporalFragment:
 class ContextConfig:
     """Settings for TemporalBuffer (mirrors config.toml [context])."""
 
-    enabled: bool = False
+    enabled: bool = True
     retention_seconds: float = 1800.0
     segment_gap_seconds: float = 8.0
     hard_gap_seconds: float = 120.0
@@ -48,7 +48,7 @@ class ContextConfig:
     def from_mapping(cls, raw: dict | None) -> ContextConfig:
         data = raw or {}
         return cls(
-            enabled=bool(data.get("enabled", False)),
+            enabled=bool(data.get("enabled", True)),
             retention_seconds=float(data.get("retention_seconds", 1800.0)),
             segment_gap_seconds=float(data.get("segment_gap_seconds", 8.0)),
             hard_gap_seconds=float(data.get("hard_gap_seconds", 120.0)),
