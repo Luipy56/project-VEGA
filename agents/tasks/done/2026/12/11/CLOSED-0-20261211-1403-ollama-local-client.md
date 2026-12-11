@@ -1,3 +1,13 @@
+---
+## Closing summary (TOP)
+
+- **What happened:** Phase 2 FEAT 0005 added a loopback-only local Ollama client with health check for context replies.
+- **What was done:** Implemented `context/ollama_client.py` + config keys, install docs (`docs/phase2_ollama.md`), and mocked-HTTP unit tests; no listen-path coupling.
+- **What was tested:** Unit suite (39 tests OK), smoke UI launch, no `listen/` ollama imports, docs without secrets, non-throwing health when model missing — all PASS.
+- **Why closed:** All acceptance criteria met; tester overall PASS.
+- **Closed at (UTC):** 2026-12-11 13:22
+---
+
 # FEAT-0-20261211-0005-ollama-local-client
 
 ## GitHub Issue
@@ -8,7 +18,7 @@
 - **Created:** 2026-12-11
 
 ## Meta
-- **Status:** `untested`
+- **Status:** `closed`
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P0
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
@@ -86,5 +96,26 @@ Research takeaway: Ollama = ergonomic local HTTP; MLX may be faster later — ht
 |-------|--------|
 | Created | ready (queued) |
 | Development | done 2026-12-11 |
-| Testing | |
-| Closed | |
+| Testing | PASS 2026-12-11T13:21:53Z–13:22:08Z |
+| Closed | pending 030 |
+
+## Test report
+1. **Date/time (UTC):** 2026-12-11T13:21:53Z → 2026-12-11T13:22:08Z (log window: `logs/vega.log` skim through smoke at ~14:22 local / app.started pid 19214).
+2. **Environment:** branch `main` @ `fddf188`; local macOS venv `.venv`; no compose; no `BASE_URL` (local app). Ollama daemon reachable on `127.0.0.1:11434`; model `qwen2.5:3b` not pulled (expected for optional live check).
+3. **What was tested:** unit suite for `tests.test_ollama_client` + core/guards/wake/UI order; smoke UI launch; no dirty `listen/` tree + AST no ollama imports under `listen/`; `docs/phase2_ollama.md` install/pull without secrets; optional `health_check()` behavior when model missing.
+4. **Results:**
+   - Unit tests (`test_ollama_client` + core/guards/wake/ui_launch_order): **PASS** — `Ran 39 tests in 0.005s` / `OK`.
+   - Smoke UI: **PASS** — `SMOKE OK: UI launched without Cocoa abort (exit=0)`.
+   - No `listen/` changes in working tree / no ollama imports in `listen/`: **PASS** — `git status --porcelain listen/` empty; AST scan `listen_ollama_imports: none`.
+   - Docs install + pull, no secrets: **PASS** — `docs/phase2_ollama.md` brew/app install, `ollama pull qwen2.5:3b`, loopback-only note; no API keys.
+   - Health helper when Ollama up / model missing: **PASS** — `OllamaHealth(ok=False, detail="Ollama up but model 'qwen2.5:3b' not installed …")` exit 0 (no crash).
+   - No cloud endpoints in client default: **PASS** — `DEFAULT_BASE_URL = "http://127.0.0.1:11434"`.
+5. **Overall:** **PASS**
+6. **Product owner feedback:** Local Ollama client is safe and test-covered; health stays non-throwing when the model is absent. Install docs are clear for homemac. Pull `qwen2.5:3b` before live context-reply demos; GitHub issue #0 was unavailable for label updates.
+7. **URLs tested:** N/A — no browser
+8. **Relevant log excerpts:**
+   ```
+   SMOKE OK: UI launched without Cocoa abort (exit=0)
+   {"ts": "2026-12-11T14:22:03.499+01:00", "level": "INFO", "component": "ui", "event": "app.started", "pid": 19214, "version": "0.0.26"}
+   OllamaHealth(ok=False, detail="Ollama up but model 'qwen2.5:3b' not installed (local tags: (none)). Run: ollama pull qwen2.5:3b", models=[])
+   ```
