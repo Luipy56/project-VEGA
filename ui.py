@@ -209,6 +209,8 @@ class VegaApi:
                 "details_json": "—",
             }
 
+        from listen.logging_util import log_event
+
         wake = extract_command(text)
         if not wake.activated or not wake.command:
             reason = {
@@ -217,6 +219,14 @@ class VegaApi:
                 "too_short": "Command after VEGA is too short.",
                 "empty": "Empty input",
             }.get(wake.reason, "Say VEGA first, then your command.")
+            log_event(
+                "ui",
+                "submit.rejected_wake",
+                level="INFO",
+                wake_reason=wake.reason,
+                text_len=len(text),
+                result=reason,
+            )
             return {
                 "state": "Rejected",
                 "transcript": text,
@@ -262,6 +272,21 @@ class VegaApi:
             # so "what were we talking about?" works without Always Listening.
             if not is_context_query(command) and getattr(outcome, "intent", None) != CONTEXT_INTENT:
                 self.service.note_user_utterance(command, engine="typed")
+            buf = self.context
+            log_event(
+                "ui",
+                "submit.done",
+                level="INFO",
+                state=str(getattr(outcome, "state", "") or ""),
+                intent=getattr(outcome, "intent", None),
+                route=getattr(outcome, "route", None),
+                route_reason=getattr(outcome, "route_reason", None),
+                command_len=len(command),
+                result_len=len(str(getattr(outcome, "result_text", "") or "")),
+                context_enabled=bool(getattr(getattr(buf, "config", None), "enabled", False)),
+                buffer_fragments=len(buf) if buf is not None else 0,
+                request_id=handle.request_id,
+            )
             return self._serialize_outcome(outcome, request_id=handle.request_id)
         except Exception as exc:  # noqa: BLE001
             return {
