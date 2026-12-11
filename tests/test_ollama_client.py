@@ -78,7 +78,7 @@ class OllamaConfigTests(unittest.TestCase):
         raw = app.raw.get("context", {}) or {}
         cfg = OllamaConfig.from_mapping(raw)
         self.assertEqual(cfg.base_url, "http://127.0.0.1:11434")
-        self.assertEqual(cfg.model, "qwen2.5:3b")
+        self.assertEqual(cfg.model, "qwen3.5:9b")
         self.assertGreater(cfg.timeout_seconds, 0)
 
 
@@ -170,6 +170,7 @@ class ChatGenerateMockTests(unittest.TestCase):
         self.assertTrue(seen["url"].endswith("/api/chat"))
         self.assertEqual(seen["method"], "POST")
         self.assertFalse(seen["body"]["stream"])
+        self.assertIs(seen["body"].get("think"), False)
         self.assertEqual(seen["body"]["messages"][0]["role"], "system")
         self.assertEqual(seen["body"]["messages"][1]["content"], "what was I saying?")
 

@@ -76,13 +76,17 @@ class ResolveModelTests(unittest.TestCase):
         model = resolve_vema_ollama_model({}, {})
         self.assertEqual(model, DEFAULT_MODEL)
 
-    def test_config_toml_empty_vema_uses_context(self) -> None:
+    def test_config_toml_primary_generative_model(self) -> None:
         app = load_config(ROOT / "config.toml")
         vema = app.raw.get("vema", {}) or {}
         ctx = app.raw.get("context", {}) or {}
         model = resolve_vema_ollama_model(vema, ctx)
-        self.assertEqual(model, str(ctx.get("ollama_model") or DEFAULT_MODEL))
-        self.assertFalse(str(vema.get("ollama_model") or "").strip())
+        # Homemac primary after qwen35 benchmark FEAT; still configurable.
+        self.assertEqual(model, "qwen3.5:9b")
+        self.assertEqual(str(ctx.get("ollama_model") or "").strip(), "qwen3.5:9b")
+        # Empty [vema].ollama_model still falls back (synthetic path covered above).
+        if not str(vema.get("ollama_model") or "").strip():
+            self.assertEqual(model, str(ctx.get("ollama_model") or DEFAULT_MODEL))
 
     def test_client_uses_resolved_model(self) -> None:
         client = ollama_client_for_vema(

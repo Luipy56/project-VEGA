@@ -61,3 +61,9 @@
 - Primary generative: Ollama `qwen3.5:9b` (Qwen 3.5 9B). Laya = tools only.
 - VEMA 2101–2106 stub path CLOSED. Benchmark FEAT 2201 for homemac metrics.
 - No live Maestro transport until VEMA protocol agreed.
+
+## LLM Response Panel 2026-12-11
+
+- FEAT 2201 CLOSED on disk (benchmark conditional yes; think=false). Archive commit may trail the agent-loop.
+- FEAT 2301 queued: VEGA Response Panel so Qwen replies are visible for manual evaluation (no chat history / TTS / streaming).
+

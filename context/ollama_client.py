@@ -15,8 +15,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "qwen2.5:3b"
+# Fallback when config omits ollama_model. Prefer config.toml; see docs/qwen35_9b_benchmark.md.
+DEFAULT_MODEL = "qwen3.5:9b"
 DEFAULT_TIMEOUT_SECONDS = 60.0
+# Qwen 3.5 defaults think=true in Ollama; that multiplies latency. VEGA generative path wants answers.
+DEFAULT_THINK = False
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -161,8 +164,18 @@ class OllamaClient:
         messages: list[dict[str, str]],
         *,
         system: str | None = None,
+        think: bool | None = DEFAULT_THINK,
+        keep_alive: Any = None,
+        options: dict[str, Any] | None = None,
+        format: str | None = None,
     ) -> OllamaChatResult:
-        """POST /api/chat with stream=false. Never raises."""
+        """POST /api/chat with stream=false. Never raises.
+
+        ``think`` defaults to False so Qwen 3.5 does not emit a long reasoning
+        trace on the context/VEMA path (Ollama model default is often True).
+        Pass ``think=True`` only when auditing reasoning. ``keep_alive`` /
+        ``options`` / ``format`` map to the Ollama chat API.
+        """
         msgs: list[dict[str, str]] = []
         if system and system.strip():
             msgs.append({"role": "system", "content": system.strip()})
@@ -170,15 +183,36 @@ class OllamaClient:
             role = str(m.get("role") or "user").strip() or "user"
             content = str(m.get("content") or "")
             msgs.append({"role": role, "content": content})
-        body = {
+        body: dict[str, Any] = {
             "model": self.model,
             "messages": msgs,
             "stream": False,
         }
+        if think is not None:
+            body["think"] = think
+        if keep_alive is not None:
+            body["keep_alive"] = keep_alive
+        if options:
+            body["options"] = options
+        if format:
+            body["format"] = format
         return self._completion("/api/chat", body, extract=_extract_chat_text)
 
-    def generate(self, prompt: str, *, system: str | None = None) -> OllamaChatResult:
-        """POST /api/generate with stream=false. Never raises."""
+    def generate(
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        think: bool | None = DEFAULT_THINK,
+        keep_alive: Any = None,
+        options: dict[str, Any] | None = None,
+        format: str | None = None,
+    ) -> OllamaChatResult:
+        """POST /api/generate with stream=false. Never raises.
+
+        Prefer ``chat`` for think control on Qwen 3.5; generate may ignore
+        think on some Ollama builds. Same keep_alive/options/format as chat.
+        """
         body: dict[str, Any] = {
             "model": self.model,
             "prompt": prompt or "",
@@ -186,6 +220,14 @@ class OllamaClient:
         }
         if system and system.strip():
             body["system"] = system.strip()
+        if think is not None:
+            body["think"] = think
+        if keep_alive is not None:
+            body["keep_alive"] = keep_alive
+        if options:
+            body["options"] = options
+        if format:
+            body["format"] = format
         return self._completion("/api/generate", body, extract=_extract_generate_text)
 
     def _completion(

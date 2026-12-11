@@ -83,6 +83,11 @@ print(r.ok, r.text or r.reason)
 
 ## Model selection (2026-12-11)
 
-- **Primary candidate:** `qwen3.5:9b` for context reminders + VEMA sanitize/JSON.
+- **Primary generative:** `qwen3.5:9b` for context reminders + VEMA sanitize/JSON
+  (homemac benchmark: **conditional yes** — see `docs/qwen35_9b_benchmark.md`).
 - Laya handles predefined macOS tools; Qwen only when generative work is needed.
-- Run `docs/qwen35_9b_benchmark.md` / FEAT 2201 before treating as final.
+- **Critical:** pass `think: false` (client default). Ollama’s model default is
+  think-on and multiplies latency (~3 s vs ~0.3 s on a trivial prompt).
+- Suggested: `num_ctx≈4096`, finite `keep_alive` (5–10m) or unload (`0`) so
+  ~6.8 GB RSS is not pinned forever next to Always Listening.
+- Reproduce: `.venv/bin/python scripts/benchmark_qwen35.py`

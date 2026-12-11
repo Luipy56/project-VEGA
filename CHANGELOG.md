@@ -6,7 +6,8 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
-- Adopt Qwen 3.5 9B (`qwen3.5:9b`) as primary generative LLM candidate; queue homemac benchmark FEAT.
+- Homemac Qwen 3.5 9B benchmark (`scripts/benchmark_qwen35.py`, `docs/qwen35_9b_benchmark.md`): conditional yes; Ollama client defaults `think=false` + `DEFAULT_MODEL=qwen3.5:9b`.
+- Adopt Qwen 3.5 9B (`qwen3.5:9b`) as primary generative LLM (config + fallback); Laya stays tools-only.
 - Phase 2C VEMA offline e2e: mocked Ollama sanitize → stub task id in UI result (`tests/test_vema_e2e.py`); manual checklist `docs/vema_validation.md` (live Maestro transport deferred).
 - Phase 2C VEMA stub path (off by default): protocol doc + JSON schema, `StubMaestroClient`, Ollama sanitize to title/prompt, wake allowlist handoff after Laya miss, and Settings enable/dry-run/model (EN/ES).
 - Phase 2C VEMA draft + AutoAgents FEAT queue 2101–2106 (stub wiring); 2101–2106 implemented (e2e untested pending 020).
