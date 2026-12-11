@@ -19,6 +19,7 @@ from main import CommandService
 from version import __version__, format_version
 from speech.manager import MODE_DICTATION, MODE_WHISPER, SpeechManager, speech_deps_status
 from listen.manager import AlwaysListenManager
+from response_panel import build_response_panel
 from context import (
     ContextConfig,
     TemporalBuffer,
@@ -44,6 +45,7 @@ _INTENT_LABELS = {
     "volume_down": "Volume down",
     "volume_mute": "Mute volume",
     "context_reminder": "Context reminder",
+    "vema_task": "Maestro task",
 }
 
 
@@ -225,7 +227,7 @@ class VegaApi:
                 handle,
                 execute_now=lambda: bool(execute),
             )
-            return self._serialize_outcome(outcome)
+            return self._serialize_outcome(outcome, request_id=handle.request_id)
         except Exception as exc:  # noqa: BLE001
             return {
                 "state": "Error",
@@ -236,6 +238,12 @@ class VegaApi:
                 "decide_ms": 0.0,
                 "tool_ms": 0.0,
                 "details_json": str(exc),
+                "request_id": handle.request_id,
+                "response_phase": "failed",
+                "response_source": "none",
+                "response_text": str(exc),
+                "response_label": "",
+                "response_show_answer": True,
             }
         finally:
             with self._lock:
@@ -264,7 +272,24 @@ class VegaApi:
         except Exception:  # noqa: BLE001
             pass
 
-    def _serialize_outcome(self, outcome: Any) -> dict[str, Any]:
+    def _serialize_outcome(
+        self, outcome: Any, *, request_id: int | None = None
+    ) -> dict[str, Any]:
+        panel = build_response_panel(
+            state=str(getattr(outcome, "state", "") or ""),
+            intent=getattr(outcome, "intent", None),
+            result_text=getattr(outcome, "result_text", None),
+            executed=bool(getattr(outcome, "executed", False)),
+        )
+        ctx_raw = self.service.config.raw.get("context", {}) or {}
+        vema_raw = self.service.config.raw.get("vema", {}) or {}
+        generative_model = ""
+        if panel.source == "qwen":
+            generative_model = str(ctx_raw.get("ollama_model") or "").strip()
+        elif panel.source == "maestro":
+            generative_model = str(
+                vema_raw.get("ollama_model") or ctx_raw.get("ollama_model") or ""
+            ).strip()
         details = {
             "confidence": outcome.confidence,
             "decide_ms": round(outcome.decide_ms, 1),
@@ -279,6 +304,13 @@ class VegaApi:
             "input": self.speech.mode,
             "intent_label": _INTENT_LABELS.get(outcome.intent or "", outcome.intent),
             "raw_decision": outcome.raw_decision,
+            "response_source": panel.source,
+            "response_phase": panel.phase,
+            "generative_model": generative_model or None,
+            "generative_ms": round(outcome.tool_ms, 1)
+            if panel.source in {"qwen", "maestro"} and outcome.tool_ms
+            else None,
+            "request_id": request_id,
         }
         return {
             "state": outcome.state,
@@ -289,6 +321,12 @@ class VegaApi:
             "decide_ms": outcome.decide_ms,
             "tool_ms": outcome.tool_ms,
             "details_json": json.dumps(details, indent=2, ensure_ascii=False),
+            "request_id": request_id,
+            "response_phase": panel.phase,
+            "response_source": panel.source,
+            "response_text": panel.text,
+            "response_label": panel.label,
+            "response_show_answer": panel.show_answer,
         }
 
 
@@ -524,7 +562,11 @@ def run_app(service: CommandService) -> int:
                 handle,
                 execute_now=lambda: bool(getattr(api_obj, "_execute_pref", False)),
             )
-            payload = api_obj._serialize_outcome(outcome) if api_obj else None
+            payload = (
+                api_obj._serialize_outcome(outcome, request_id=handle.request_id)
+                if api_obj
+                else None
+            )
             if payload is not None:
                 holder["always_result"] = payload
         except Exception as exc:  # noqa: BLE001

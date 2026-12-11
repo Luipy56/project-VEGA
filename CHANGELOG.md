@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- VEGA Response panel in Liquid Glass UI: shows Qwen / Maestro replies with Generating / Completed / Failed / Timeout states, source labels, stale-request guard, and Details diagnostics (model + latency). Local tool results stay on Last action.
 - Homemac Qwen 3.5 9B benchmark (`scripts/benchmark_qwen35.py`, `docs/qwen35_9b_benchmark.md`): conditional yes; Ollama client defaults `think=false` + `DEFAULT_MODEL=qwen3.5:9b`.
 - Adopt Qwen 3.5 9B (`qwen3.5:9b`) as primary generative LLM (config + fallback); Laya stays tools-only.
 - Phase 2C VEMA offline e2e: mocked Ollama sanitize → stub task id in UI result (`tests/test_vema_e2e.py`); manual checklist `docs/vema_validation.md` (live Maestro transport deferred).

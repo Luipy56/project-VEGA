@@ -65,5 +65,9 @@
 ## LLM Response Panel 2026-12-11
 
 - FEAT 2201 CLOSED on disk (benchmark conditional yes; think=false). Archive commit may trail the agent-loop.
-- FEAT 2301 queued: VEGA Response Panel so Qwen replies are visible for manual evaluation (no chat history / TTS / streaming).
+- FEAT 2301 (task `…-llm-response-panel`): VEGA Response panel implemented (`response_panel.py` + `ui_assets`); Qwen replies visible with lifecycle states; no chat/TTS/streaming.
 
+## Laya intent router 2026-12-11
+
+- FEAT 2301 CLOSED locally (Response Panel, 0.0.36) then archived to main.
+- FEAT 2401 queued: Laya top-level routes local_tool / llm_general / llm_context / unknown + labelled ES/EN dataset (≥100–150) and calibration; Qwen via Response Panel; VEMA still separate.

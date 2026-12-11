@@ -94,6 +94,25 @@
       <p class="result-command" id="result-command" hidden></p>
     </section>
 
+    <section class="response-panel" id="response-panel" aria-label="VEGA Response" data-phase="idle">
+      <div class="response-row">
+        <div class="response-left">
+          <span class="result-kicker">VEGA Response</span>
+          <span class="response-source" id="response-source" hidden></span>
+        </div>
+        <div class="response-right">
+          <span class="response-badge" id="response-badge" data-tone="idle">Idle</span>
+        </div>
+      </div>
+      <div
+        class="response-body"
+        id="response-body"
+        role="status"
+        aria-live="polite"
+        tabindex="0"
+      >—</div>
+    </section>
+
     <section class="details" id="details">
       <button type="button" class="details-toggle" id="details-toggle" aria-expanded="false">
         <span class="chevron" aria-hidden="true">▸</span>
@@ -110,6 +129,8 @@
           <div><dt>Model score</dt><dd id="d-score">—</dd></div>
           <div><dt>Decide</dt><dd id="d-decide">—</dd></div>
           <div><dt>Tool</dt><dd id="d-tool">—</dd></div>
+          <div><dt>LLM</dt><dd id="d-llm">—</dd></div>
+          <div><dt>LLM latency</dt><dd id="d-llm-ms">—</dd></div>
           <div><dt>Threshold</dt><dd id="d-threshold">—</dd></div>
           <div class="wide"><dt>Raw</dt><dd><pre id="d-raw">—</pre></dd></div>
         </dl>

@@ -6,7 +6,7 @@
   const MODE_WHISPER = "mlx_whisper";
 
   const INTENT_LABELS = {
-    unsupported_app: "Unsupported command",
+    unsupported_app: "Unsupported app",
     unsupported_intent: "Unsupported command",
     low_confidence: "Low confidence",
     chrome_open: "Open Chrome",
@@ -18,8 +18,17 @@
     volume_down: "Volume down",
     volume_mute: "Mute volume",
     unknown: "Unknown",
-    unsupported_app: "Unsupported app",
     meta_or_negation: "Not actionable",
+    context_reminder: "Context reminder",
+    vema_task: "Maestro task",
+  };
+
+  const RESPONSE_PHASE_LABELS = {
+    idle: "Idle",
+    generating: "Generating",
+    completed: "Completed",
+    failed: "Failed",
+    timeout: "Timeout",
   };
 
   const els = {
@@ -36,6 +45,12 @@
     resultAction: document.getElementById("result-action"),
     resultDetail: document.getElementById("result-detail"),
     resultCommand: document.getElementById("result-command"),
+    responsePanel: document.getElementById("response-panel"),
+    responseBadge: document.getElementById("response-badge"),
+    responseSource: document.getElementById("response-source"),
+    responseBody: document.getElementById("response-body"),
+    dLlm: document.getElementById("d-llm"),
+    dLlmMs: document.getElementById("d-llm-ms"),
     settingsBtn: document.getElementById("settings-btn"),
     settingsPanel: document.getElementById("settings-panel"),
     settingsBackdrop: document.getElementById("settings-backdrop"),
@@ -130,6 +145,9 @@
   let speechMode = MODE_DICTATION;
   let speechPhase = "idle";
   let pollTimer = null;
+  /** Monotonic token so stale async outcomes cannot overwrite a newer reply. */
+  let responseGeneration = 0;
+  let lastAppliedGeneration = 0;
 
   function labelForIntent(intent) {
     if (!intent) return "—";
@@ -181,13 +199,89 @@
       case "rejected":
       case "loading_whisper":
       case "transcribing":
+      case "generating":
         return "warn";
       case "error":
       case "cancelled":
+      case "failed":
+      case "timeout":
         return "err";
       default:
         return "";
     }
+  }
+
+  function beginResponseGeneration() {
+    responseGeneration += 1;
+    return responseGeneration;
+  }
+
+  function setResponsePanel(phase, text, sourceLabel, generation) {
+    if (generation != null && generation !== responseGeneration) {
+      return false;
+    }
+    if (generation != null) {
+      lastAppliedGeneration = generation;
+    }
+    const key = String(phase || "idle").toLowerCase();
+    if (els.responsePanel) els.responsePanel.dataset.phase = key;
+    if (els.responseBadge) {
+      els.responseBadge.textContent = RESPONSE_PHASE_LABELS[key] || key;
+      els.responseBadge.dataset.tone = toneForState(key);
+    }
+    if (els.responseSource) {
+      const label = (sourceLabel || "").trim();
+      els.responseSource.hidden = !label;
+      els.responseSource.textContent = label;
+    }
+    if (els.responseBody) {
+      const body =
+        key === "generating"
+          ? text || "Generating…"
+          : text && String(text).length
+            ? String(text)
+            : "—";
+      els.responseBody.textContent = body;
+    }
+    return true;
+  }
+
+  function applyResponseFromOutcome(outcome, generation) {
+    if (generation != null && generation !== responseGeneration) {
+      return false;
+    }
+    const phase = String(outcome.response_phase || "idle").toLowerCase();
+    const show = outcome.response_show_answer !== false && phase !== "idle";
+    const text = show
+      ? outcome.response_text || outcome.result_text || ""
+      : "";
+    const label = outcome.response_label || "";
+    setResponsePanel(phase === "idle" ? "idle" : phase, text, label, generation);
+
+    if (els.dLlm) {
+      let model = "—";
+      try {
+        const raw = outcome.details_json ? JSON.parse(outcome.details_json) : null;
+        if (raw && raw.generative_model) model = String(raw.generative_model);
+        else if (outcome.response_source === "qwen" || outcome.response_source === "maestro") {
+          model = outcome.response_label || outcome.response_source;
+        }
+        if (els.dLlmMs) {
+          els.dLlmMs.textContent =
+            raw && raw.generative_ms != null
+              ? `${Number(raw.generative_ms).toFixed(1)} ms`
+              : outcome.response_source === "qwen" || outcome.response_source === "maestro"
+                ? outcome.tool_ms == null || Number(outcome.tool_ms) === 0
+                  ? "—"
+                  : `${Number(outcome.tool_ms).toFixed(1)} ms`
+                : "—";
+        }
+      } catch (_) {
+        if (els.dLlmMs) els.dLlmMs.textContent = "—";
+      }
+      els.dLlm.textContent = model;
+    }
+    return true;
   }
 
   function applySpeechMode(mode, deps) {
@@ -255,7 +349,11 @@
     syncControls();
   }
 
-  function applyOutcome(outcome) {
+  function applyOutcome(outcome, generation) {
+    const token = generation == null ? responseGeneration : generation;
+    if (token !== responseGeneration) {
+      return;
+    }
     const state = outcome.state || "Error";
     const badge = state === "Completed" ? "Success" : state;
     const badgeMap = { Idle: "Idle", Success: "Success", Completed: "Success", Preview: "Preview", Rejected: "Rejected", Error: "Error", Cancelled: "Cancelled" };
@@ -298,6 +396,8 @@
         ? "—"
         : `${Number(outcome.tool_ms).toFixed(1)} ms`;
     els.dRaw.textContent = outcome.details_json || "—";
+
+    applyResponseFromOutcome(outcome, token);
 
     if (["Preview", "Completed", "Rejected"].includes(state)) {
       els.command.value = "";
@@ -352,16 +452,40 @@
     els.resultBadge.dataset.tone = "warn";
     els.resultAction.textContent = "Deciding…";
     els.resultDetail.textContent = "Asking Ollaya";
+    const gen = beginResponseGeneration();
+    setResponsePanel("generating", "Generating…", "", gen);
 
     try {
       const outcome = await window.pywebview.api.submit(text, !!els.execute.checked);
-      applyOutcome(outcome || { state: "Error", result_text: "No response" });
+      if (gen !== responseGeneration) {
+        return;
+      }
+      lastAppliedGeneration = gen;
+      applyOutcome(
+        outcome || {
+          state: "Error",
+          result_text: "No response",
+          response_phase: "failed",
+          response_text: "No response",
+          response_show_answer: true,
+        },
+        gen
+      );
     } catch (err) {
+      if (gen !== responseGeneration) {
+        return;
+      }
       setStatus("error", "Error");
       els.resultBadge.textContent = "Error";
       els.resultBadge.dataset.tone = "err";
       els.resultAction.textContent = "Failed";
       els.resultDetail.textContent = String(err && err.message ? err.message : err);
+      setResponsePanel(
+        "failed",
+        String(err && err.message ? err.message : err),
+        "",
+        gen
+      );
     } finally {
       setBusy(false);
       focusCommand();
@@ -385,6 +509,8 @@
     els.resultAction.textContent = "Cancelled";
     els.resultDetail.textContent = "Cancelled";
     els.dWorker.textContent = "none";
+    const gen = beginResponseGeneration();
+    setResponsePanel("failed", "Cancelled", "", gen);
     syncControls();
     focusCommand();
   }
@@ -636,17 +762,9 @@
 
   window.vegaAlwaysResult = function (payload) {
     if (!payload) return;
-    if (typeof applyResult === "function") {
-      applyResult(payload);
-      return;
-    }
-    if (els.resultBadge) els.resultBadge.textContent = payload.state || "Done";
-    if (els.resultAction) els.resultAction.textContent = payload.intent || payload.result_text || "Done";
-    if (els.resultDetail) els.resultDetail.textContent = payload.result_text || "";
-    if (els.resultCommand) {
-      els.resultCommand.hidden = !payload.transcript;
-      els.resultCommand.textContent = payload.transcript || "";
-    }
+    const gen = beginResponseGeneration();
+    lastAppliedGeneration = gen;
+    applyOutcome(payload, gen);
   };
 
 
