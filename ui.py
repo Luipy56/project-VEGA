@@ -213,8 +213,48 @@ class VegaApi:
 
         wake = extract_command(text)
         if not wake.activated or not wake.command:
+            # Typed ambient lines (no VEGA): same idea as Always Listening —
+            # fill the temporal buffer when context is on; never call Qwen/tools.
+            if wake.reason == "no_wake" and self.context is not None and self.context.config.enabled:
+                frag = self.context.append(text, engine="typed")
+                buffered = frag is not None
+                n = len(self.context)
+                msg = (
+                    "Buffered for temporal context (no VEGA — not sent to Qwen)."
+                    if buffered
+                    else "Already in buffer or skipped (dedupe)."
+                )
+                log_event(
+                    "ui",
+                    "submit.buffered",
+                    level="INFO",
+                    wake_reason=wake.reason,
+                    text_len=len(text),
+                    buffered=buffered,
+                    buffer_fragments=n,
+                    context_enabled=True,
+                )
+                return {
+                    "state": "Completed",
+                    "transcript": text,
+                    "intent": "buffered",
+                    "model_score": None,
+                    "result_text": msg,
+                    "decide_ms": 0.0,
+                    "tool_ms": 0.0,
+                    "details_json": "—",
+                    "response_phase": "idle",
+                    "response_source": "none",
+                    "response_text": "",
+                    "response_label": "",
+                    "response_show_answer": False,
+                    "route": "buffer",
+                    "route_reason": "no_wake_buffered",
+                    "route_confidence": 1.0,
+                }
+
             reason = {
-                "no_wake": "Say VEGA first, then your command.",
+                "no_wake": "Say VEGA first, then your command. (Temporal Context is off — enable it to buffer ambient lines.)",
                 "wake_only": "Wake word only — add a command after VEGA.",
                 "too_short": "Command after VEGA is too short.",
                 "empty": "Empty input",
@@ -226,6 +266,9 @@ class VegaApi:
                 wake_reason=wake.reason,
                 text_len=len(text),
                 result=reason,
+                context_enabled=bool(
+                    self.context is not None and self.context.config.enabled
+                ),
             )
             return {
                 "state": "Rejected",

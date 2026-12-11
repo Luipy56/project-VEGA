@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Typed lines without VEGA buffer into Temporal Context (no Qwen); wake still required for tools/LLM asks.
 - Log typed Run wake/route/buffer to vega.log (submit.rejected_wake / submit.done).
 - Temporal Context default on in config.toml / ContextConfig (survives rebuild resets of local toggles).
 - Typed Run requires wake word VEGA; record typed wakes into temporal buffer; expand ES context paraphrases (estabamos); empty-buffer panel labeled System not Qwen Failed.
