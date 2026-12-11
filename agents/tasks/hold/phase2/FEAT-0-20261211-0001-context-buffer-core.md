@@ -14,7 +14,7 @@
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
 - **Depends on:** none
 - **Source:** Human Sentinel brief (2026-12-11) — Phase 2 Temporal Context
-- **Version at dump:** `0.0.18`
+- **Version at dump:** `0.0.19`
 - **Sentinel watch:** `sentinel-vega-phase2-20261211`
 
 ## Research
@@ -27,7 +27,7 @@ Phase 2 needs an isolated buffer module before touching listen/.
 Add RAM temporal context buffer with expire and clear.
 
 ## Plan (010)
-**Root cause / approach:** New package `context/` with `TemporalFragment` (ts, text, engine, segment_id) and `TemporalBuffer` (append, expire older than retention, clear, list). Config keys under `[context]` in `config.toml` (enabled default false, retention_seconds=1800, segment_gap_seconds=8, dedupe_seconds=1.5) loaded but not wired to listen yet.
+**Root cause / approach:** New package `context/` with `TemporalFragment` (wall-clock `ts`, text, engine, segment_id) and thread-safe `TemporalBuffer` (append, expire, clear, list). Config `[context]`: enabled=false, retention_seconds=1800, segment_gap_seconds=8, hard_gap_seconds=120, dedupe_seconds=1.5, max_fragments, max_chars. Segment_id increments when gap between finals ≥ segment_gap_seconds. Enforce max_fragments/max_chars on append. No listen/manager wiring yet.
 
 
 **Files (likely):**
@@ -45,9 +45,16 @@ Add RAM temporal context buffer with expire and clear.
 
 ## Acceptance Criteria
 - [ ] Unit tests cover append, expire, clear, segment boundary on gap, dedupe window
-- [ ] Default `enabled=false` in config
+- [ ] `max_fragments` and `max_chars` hard caps drop oldest first (with expire)
+- [ ] Buffer API is thread-safe for append vs clear
+- [ ] Default `enabled=false` in config; `hard_gap_seconds` present (default 120)
 - [ ] No listen/manager changes in this FEAT
+- [ ] No disk writes; no fragment text at INFO
 - [ ] Existing unittest suite still green
+
+## Sentinel review (2026-12-11)
+- Hold until these ACs are in the FEAT text (this amendment). Then 0001 may be promoted alone.
+- Do not promote 0002 until 0004 (privacy UI) is ordered before it.
 
 
 ## Testing instructions (020)

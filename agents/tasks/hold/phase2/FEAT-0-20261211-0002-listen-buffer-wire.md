@@ -12,9 +12,9 @@
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P0
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
-- **Depends on:** FEAT-0-20261211-0001
+- **Depends on:** FEAT-0-20261211-0001 and FEAT-0-20261211-0004
 - **Source:** Human Sentinel brief (2026-12-11) — Phase 2 Temporal Context
-- **Version at dump:** `0.0.18`
+- **Version at dump:** `0.0.19`
 - **Sentinel watch:** `sentinel-vega-phase2-20261211`
 
 ## Research
@@ -43,10 +43,16 @@ Opt-in: record Always Listening finals into context buffer.
 **Out of scope:** Maestro 2C; embeddings; disk persistence; cloud LLM; changing wake matching rules; implementing later FEATs in this same PR.
 
 ## Acceptance Criteria
-- [ ] With enabled=false, behavior identical to today (no buffer growth)
-- [ ] With enabled=true, non-wake finals appear in buffer; wake still fires commands as before
+- [ ] Opt-in checked **before** every append; enabled=false ⇒ zero buffer growth
+- [ ] Partials never recorded; only finalized `final` / equivalent endpoint once
+- [ ] Wake and non-wake finals may be recorded when enabled; actuation still uses stripped command only
+- [ ] Engine field stamped; engine switch does not double-append the same utterance
+- [ ] Dedupe window honored across Apple rapid finals
 - [ ] smoke_ui_launch still OK
 - [ ] No fragment text in default logs
+
+## Sentinel review (2026-12-11)
+- Do not promote until 0004 (privacy Settings) is done so consent UI exists before the wire.
 
 
 ## Testing instructions (020)

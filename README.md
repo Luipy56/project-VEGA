@@ -165,7 +165,7 @@ Upstream references reviewed while designing Whisper+VAD: mlx-examples/whisper, 
 | **2B** Context-Aware LLM | **Planned only** | Local generative LLM for short context answers |
 | **2C** Maestro Integration | **Planned only** | Delegate structured tasks to Maestro |
 
-Details: [`docs/phase2_temporal_context.md`](docs/phase2_temporal_context.md), Sentinel plan [`docs/phase2_sentinel_plan.md`](docs/phase2_sentinel_plan.md), FEATs in `agents/tasks/hold/phase2/`. Do not treat Phase 2 as shipped.
+Details: [`docs/phase2_temporal_context.md`](docs/phase2_temporal_context.md), Sentinel plan [`docs/phase2_sentinel_plan.md`](docs/phase2_sentinel_plan.md), FEATs in `agents/tasks/hold/phase2/`, review [`docs/phase2_sentinel_review.md`](docs/phase2_sentinel_review.md). Do not treat Phase 2 as shipped.
 
 ## Agent factory (autoagents)
 

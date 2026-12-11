@@ -3,7 +3,7 @@
 **Role:** Sentinel (outside autoagents `0xx`).  
 **Date:** 2026-12-11  
 **Watch set:** `sentinel-vega-phase2-20261211`  
-**Status:** FEATs prepared under `agents/tasks/hold/phase2/` — **not** promoted to active drain. **Do not implement / do not start agent-loop for these until operator review.**
+**Status:** FEATs in hold. Architecture review `docs/phase2_sentinel_review.md` (2026-12-11). **Not** promoted. **Do not implement / dispatch** until operator approval per FEAT.
 
 Redmine: `#8564` · Repo plan: `docs/phase2_temporal_context.md` (updated).
 
@@ -48,10 +48,10 @@ References:
 2. **Opt-in** setting `context.enabled` (default **false**).
 3. **No raw audio** in buffer — text (+ timestamps, engine, segment id) only.
 4. **No embeddings / vector DB** in 2A–2B v1 — temporal windows + last-K segments.
-5. **Segmentation v1:** new segment after silence gap ≥ `context.segment_gap_seconds` (default 8s) measured between **final** utterances.
+5. **Segmentation v1:** new segment after silence gap ≥ `context.segment_gap_seconds` (default 8s) between **finals**. Retrieval also respects `hard_gap_seconds` (default 120s). No topic model in v1.
 6. **Dedupe:** ignore finals with same normalized text within `context.dedupe_seconds` (default 1.5s); ignore empty; tolerate Apple partials by recording **finals only**.
 7. **Wake still required** for any LLM call or tool run.
-8. **Router:** after wake, if command matches context-query heuristics/intents → retrieve + Ollama; else existing Laya → tools path.
+8. **Router:** after wake, **Laya/tool intents first**; only then a narrow context allowlist may retrieve + Ollama. Buffer text is prompt **data**, never executable instructions.
 9. **2C Maestro** deferred — document only; no FEAT in active/hold drain until protocol brief.
 10. Preserve recovery, engine switch, Liquid Glass compactness.
 
@@ -71,19 +71,19 @@ ui_assets / Settings  # privacy controls
 
 ---
 
-## FEAT order (`agents/tasks/hold/phase2/`)
+## FEAT order (`agents/tasks/hold/phase2/`) — amended 2026-12-11
 
 | # | File | Depends | Slice |
 |---|------|---------|-------|
-| 1 | `FEAT-0-20261211-0001-context-buffer-core.md` | — | Buffer + expire + clear + unit tests |
-| 2 | `FEAT-0-20261211-0002-listen-buffer-wire.md` | 0001 | Opt-in wire from Always Listening finals |
-| 3 | `FEAT-0-20261211-0003-temporal-retrieval.md` | 0001 | Time-proximity / last-segment retrieve API |
-| 4 | `FEAT-0-20261211-0004-context-privacy-settings.md` | 0002 | Settings UI + clear + copy EN/ES |
-| 5 | `FEAT-0-20261211-0005-ollama-local-client.md` | — | Install docs + client + health |
-| 6 | `FEAT-0-20261211-0006-context-wake-router.md` | 0003, 0005 | Wake → context vs Laya split |
+| 1 | `FEAT-0-20261211-0001-context-buffer-core.md` | — | Buffer + caps + thread-safe expire/clear |
+| 2 | `FEAT-0-20261211-0004-context-privacy-settings.md` | 0001 | Settings UI + clear-on-disable + EN/ES copy |
+| 3 | `FEAT-0-20261211-0003-temporal-retrieval.md` | 0001 | Time / cluster retrieve (no LLM) |
+| 4 | `FEAT-0-20261211-0005-ollama-local-client.md` | — | Install docs + client + health |
+| 5 | `FEAT-0-20261211-0002-listen-buffer-wire.md` | 0001, 0004 | Opt-in wire from Always Listening finals |
+| 6 | `FEAT-0-20261211-0006-context-wake-router.md` | 0002, 0003, 0005 | Tool-first, then context allowlist + Ollama |
 | 7 | `FEAT-0-20261211-0007-what-was-i-saying-e2e.md` | 0004, 0006 | End-to-end reminder path |
 
-Promote **one at a time** into `agents/tasks/` after operator approval.
+Promote **one at a time** into `agents/tasks/` after operator approval. See review for 0001 gate.
 
 ---
 

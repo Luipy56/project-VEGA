@@ -14,7 +14,7 @@
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
 - **Depends on:** FEAT-0-20261211-0004 and 0006
 - **Source:** Human Sentinel brief (2026-12-11) — Phase 2 Temporal Context
-- **Version at dump:** `0.0.18`
+- **Version at dump:** `0.0.19`
 - **Sentinel watch:** `sentinel-vega-phase2-20261211`
 
 ## Research
@@ -44,7 +44,8 @@ E2E: buffered speech + wake reminder via local LLM.
 
 ## Acceptance Criteria
 - [ ] Synthetic timeline reproduces 10:30–10:31 reminder path with mocked LLM
-- [ ] Prompt to LLM contains neighborhood text, not entire 30m dump when older noise exists
+- [ ] Prompt to LLM contains neighborhood / recent cluster text, not entire 30m dump when older noise exists
+- [ ] Older talk beyond hard_gap is absent from the prompt in the 10:20 vs 10:30 scenario
 - [ ] Manual checklist documented
 - [ ] Phase 1 eval_heldout / smoke still green
 

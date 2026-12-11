@@ -14,7 +14,7 @@
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
 - **Depends on:** FEAT-0-20261211-0001
 - **Source:** Human Sentinel brief (2026-12-11) — Phase 2 Temporal Context
-- **Version at dump:** `0.0.18`
+- **Version at dump:** `0.0.19`
 - **Sentinel watch:** `sentinel-vega-phase2-20261211`
 
 ## Research
@@ -27,7 +27,7 @@
 Retrieve context by time window and recent segments.
 
 ## Plan (010)
-**Root cause / approach:** `context/retrieve.py` with `retrieve_near(now, before_s, after_s)`, `retrieve_last_segments(k)`, `format_for_prompt(fragments)`. Pure functions + tests with fixed clocks.
+**Root cause / approach:** `context/retrieve.py` with `retrieve_near`, `retrieve_last_segments(k)`, and `retrieve_recent_cluster(hard_gap_seconds, max_segments, max_chars)` that walks backward until hard gap. `format_for_prompt` enforces max_chars. No LLM. Pure functions + fixed-clock tests.
 
 
 **Files (likely):**
@@ -43,8 +43,10 @@ Retrieve context by time window and recent segments.
 
 ## Acceptance Criteria
 - [ ] Given a synthetic timeline, retrieve_near returns only the neighborhood (e.g. 10:30–10:31 example)
+- [ ] `retrieve_recent_cluster` excludes older talk across `hard_gap_seconds`
+- [ ] `format_for_prompt` never emits more than `max_chars`
 - [ ] Empty buffer returns empty list without error
-- [ ] No embeddings dependency
+- [ ] No embeddings dependency; no LLM calls
 
 
 ## Testing instructions (020)

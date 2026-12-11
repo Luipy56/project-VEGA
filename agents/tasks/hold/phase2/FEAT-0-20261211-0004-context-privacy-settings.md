@@ -12,9 +12,9 @@
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P0
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
-- **Depends on:** FEAT-0-20261211-0002
+- **Depends on:** FEAT-0-20261211-0001 (before listen wire 0002)
 - **Source:** Human Sentinel brief (2026-12-11) — Phase 2 Temporal Context
-- **Version at dump:** `0.0.18`
+- **Version at dump:** `0.0.19`
 - **Sentinel watch:** `sentinel-vega-phase2-20261211`
 
 ## Research
@@ -45,8 +45,12 @@ Settings: opt-in context, retention, clear now (EN/ES copy).
 ## Acceptance Criteria
 - [ ] Default shows context off
 - [ ] Clear empties buffer immediately
-- [ ] Copy present in EN and ES UI strings (match existing locale approach)
+- [ ] Turning context **off** clears the buffer immediately
+- [ ] Copy warns about other people in the room (EN and ES)
 - [ ] smoke_ui_launch OK; no layout blow-up
+
+## Sentinel review (2026-12-11)
+- Promote/implement **before** FEAT 0002 so opt-in UI exists prior to recording wire.
 
 
 ## Testing instructions (020)

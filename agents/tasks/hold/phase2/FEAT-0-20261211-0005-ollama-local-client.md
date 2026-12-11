@@ -14,7 +14,7 @@
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
 - **Depends on:** none (install prerequisite)
 - **Source:** Human Sentinel brief (2026-12-11) — Phase 2 Temporal Context
-- **Version at dump:** `0.0.18`
+- **Version at dump:** `0.0.19`
 - **Sentinel watch:** `sentinel-vega-phase2-20261211`
 
 ## Research
@@ -52,6 +52,7 @@ Research takeaway: Ollama = ergonomic local HTTP; MLX may be faster later — ht
 - [ ] Health helper returns clear error if Ollama down (no crash)
 - [ ] Docs list install + model pull without secrets
 - [ ] No cloud endpoints
+- [ ] No calls from Always Listening hot path / no listen-loop health polling
 
 
 ## Testing instructions (020)

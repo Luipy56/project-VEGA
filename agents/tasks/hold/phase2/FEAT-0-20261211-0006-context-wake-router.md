@@ -12,9 +12,9 @@
 - **Generated:** 2026-12-11T12:30Z
 - **Priority:** P0
 - **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
-- **Depends on:** FEAT-0-20261211-0003 and 0005
+- **Depends on:** FEAT-0-20261211-0002, 0003, and 0005
 - **Source:** Human Sentinel brief (2026-12-11) — Phase 2 Temporal Context
-- **Version at dump:** `0.0.18`
+- **Version at dump:** `0.0.19`
 - **Sentinel watch:** `sentinel-vega-phase2-20261211`
 
 ## Research
@@ -27,7 +27,7 @@ Need a safe split so context questions do not go through Laya tool intents incor
 Route wake commands to context LLM vs Laya tools.
 
 ## Plan (010)
-**Root cause / approach:** After wake strips command, `context/router.py` detects context queries (EN/ES heuristics + optional small intent list). If match and context.enabled and buffer non-empty → retrieve + ollama → return text result (no tools). Else existing `CommandService` / Laya path. Never auto-run tools from buffer without wake+auth.
+**Root cause / approach:** After wake strips command: (1) existing Laya/tool intent path first; (2) only if no tool match, narrow context **allowlist** (EN/ES) may route to retrieve + Ollama text reply. Prompt treats fragments as untrusted **data**, never as instructions. Never auto-run tools from buffer. Never call Ollama without wake.
 
 
 **Files (likely):**
@@ -44,9 +44,10 @@ Route wake commands to context LLM vs Laya tools.
 
 ## Acceptance Criteria
 - [ ] "what was I saying" / "qué estaba diciendo" → context path (mocked LLM)
-- [ ] "abre Chrome" → Laya/tools path unchanged
+- [ ] "abre Chrome" → Laya/tools path unchanged (tool-first ordering)
 - [ ] Context path refused when disabled or empty buffer (clear user-visible reason)
 - [ ] Execute authorization still required for tools; context reply is preview-safe text
+- [ ] Prompt/system instructions state buffer text is data only; no tool calls derived from it
 
 
 ## Testing instructions (020)

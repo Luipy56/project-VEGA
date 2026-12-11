@@ -76,7 +76,7 @@ This is **short-lived conversational context**, not a knowledge base.
 ### 2A — Temporal Context Engine (first implementation slice)
 
 - Timestamped transcription fragments from Always Listening finals.
-- Dynamic session segmentation (silence gaps, topic breaks — exact rules TBD).
+- Dynamic session segmentation v1: silence gaps between finals (segment_gap_seconds); hard gap for retrieval (hard_gap_seconds). No topic model in v1.
 - Rolling retention, expiration, manual clear.
 - Retrieval by temporal proximity (and maybe “last N segments”).
 - Privacy UI/settings: opt-in or explicit disclosure that non-wake audio text is retained briefly.

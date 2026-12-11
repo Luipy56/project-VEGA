@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Sentinel architecture review (`docs/phase2_sentinel_review.md`); hold FEAT AC/order amendments.
 - Sentinel Phase 2 FEATs (hold) + `docs/phase2_sentinel_plan.md`.
 - Phase 2 Temporal Context Engine **plan** in `docs/phase2_temporal_context.md` (documentation only; not implemented).
 - autoagents factory under `agents/` (molded for VEGA stack and `main` integration branch).

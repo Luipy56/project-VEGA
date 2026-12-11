@@ -34,3 +34,5 @@
 - Filed watch `sentinel-vega-phase2-20261211`: 7 FEATs in `agents/tasks/hold/phase2/` (2A/2B). 2C deferred.
 - Decision: Ollama-first for 2B; buffer opt-in default off; wire after finals in `listen/manager.py`.
 - Blocker for AutoAgents drain: homemac keychain + gh token (ops).
+
+- 2026-12-11 architecture review: keep hold; reorder 0004 before 0002; amend 0001 ACs (caps, thread-safe) before any promote. See `docs/phase2_sentinel_review.md`.
