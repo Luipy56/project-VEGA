@@ -76,3 +76,12 @@
 
 - Operator: typed Run answered without VEGA (Hola → Qwen); context ask empty with AL off.
 - Fix: ui.submit requires extract_command wake; note_user_utterance fills buffer for typed wakes; context phrases + System panel for empty buffer.
+
+## Sentinel LLM orchestration 2026-12-12
+
+- Watch: sentinel-vega-llm-orch-20261212
+- Docs: docs/phase2_llm_orchestration.md, docs/phase2_orch_sentinel_review.md
+- Queued FEATs 2501–2506: binary Laya → hybrid retrieve → structured Qwen → ≤3 orchestrate → panel → e2e
+- Scope: VEGA↔Laya↔Qwen only; VEMA out of scope
+- Context default ON; typed ambient buffer + wake for tools/LLM (0.0.41+) remains
+

@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Sentinel plan + AutoAgents queue FEAT 2501–2506 (Laya binary router + VEGA LLM orchestration).
 - Typed lines without VEGA buffer into Temporal Context (no Qwen); wake still required for tools/LLM asks.
 - Log typed Run wake/route/buffer to vega.log (submit.rejected_wake / submit.done).
 - Temporal Context default on in config.toml / ContextConfig (survives rebuild resets of local toggles).
