@@ -22,3 +22,8 @@
 - Repo: `Luipy56/project-VEGA`, branch **`main`**.
 - Machine: homemac (Apple Silicon), Ollaya + models local.
 - Redmine: `#8564`.
+
+## Phase 2 (planned — not built)
+
+- Temporal context buffer (RAM, ~30 min proposal): retain non-wake transcripts briefly; wake still gates actions.
+- Docs: `docs/phase2_temporal_context.md`. No code until implementation brief.

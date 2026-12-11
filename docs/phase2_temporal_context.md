@@ -1,0 +1,180 @@
+# Phase 2 — Temporal Context Engine (planned)
+
+**Status:** Planning / documentation only. **Not implemented.**
+
+**Ticket:** Redmine `#8564`  
+**Source brief:** Discord attach (2026-12-11) — Phase 2 Temporal Context Engine  
+**Constraint:** Preserve current Always Listening (Phase 1.1). Do not treat this document as a license to change `listen/`, wake gating, or tools until a separate implementation brief lands.
+
+---
+
+## Implemented today (Phase 1.x) vs planned (Phase 2)
+
+| Area | Implemented now | Phase 2 (planned) |
+|------|-----------------|-------------------|
+| Always Listening | Apple Speech helper and/or MLX Whisper+VAD; one mic owner | Same engines feed a context buffer **without** requiring wake for retention |
+| Wake word `VEGA` | Required to extract a command and run decide/tools | Still **required** to answer or act; **not** required to temporarily remember |
+| Non-wake speech | Heard for UX / discarded for command path | Kept in a short-lived rolling buffer |
+| Memory | None beyond live UI / logs (optional JSONL diagnostics) | RAM rolling context only — **not** Maestro persistent memory |
+| LLM for chat | Ollaya Laya = typed decisions only (no free text) | Local generative LLM only when wake asks for interpretation |
+| Maestro | Out of band (operator / autoagents) | Phase **2C** only: structured handoff of tasks |
+
+If a feature is not in the left column, assume it is **not** shipping yet.
+
+---
+
+## Concept
+
+VEGA listens continuously. Today, transcriptions without the wake word do not drive commands (wake gate in `listen/wake.py`).
+
+Phase 2 keeps wake as the **actuation** gate, but adds a **temporal context buffer**: recent spoken fragments stay available for a short window so wake requests can refer to “what I was saying” without scanning a permanent archive.
+
+Example (from the product brief):
+
+1. 10:20 — unrelated talk (buffered, then aged out).
+2. 10:30 — important explanation (buffered).
+3. 10:31 — “I've lost my train of thought.”
+4. 10:31:30 — “VEGA, what was I saying?”  
+   → wake fires → retrieve ~10:30–10:31 neighborhood → local LLM short reminder.
+
+This is **short-lived conversational context**, not a knowledge base.
+
+---
+
+## Proposed architecture
+
+```text
+  mic → Always Listening engine (existing)
+          │
+          ├─ all finalized utterances → Temporal Context Buffer (RAM)
+          │         • timestamp
+          │         • text
+          │         • engine / locale metadata
+          │         • session segment id
+          │
+          └─ wake match? ──yes──► command path (existing decide/tools)
+                                  │
+                                  └─ optional: Context Retriever
+                                         │
+                                         └─ local LLM (2B) only if needed
+```
+
+### Design principles
+
+1. **Continuous local transcription** using existing Apple / Whisper listeners.
+2. **Lightweight buffer**: timestamped fragments, dynamic session segmentation.
+3. **Retrieval v1**: time proximity / segment windows — **no embeddings** required for 2A.
+4. **Local LLM**: invoke only when the wake request needs interpretation or wording (2B).
+5. **Wake mandatory** for processing requests and any side effects.
+6. **No persistent memory system** and **no cloud** for context storage or inference in this phase.
+7. **Default retention proposal:** ~30 minutes rolling, configurable, auto-expire, manual clear.
+
+---
+
+## Roadmap
+
+### 2A — Temporal Context Engine (first implementation slice)
+
+- Timestamped transcription fragments from Always Listening finals.
+- Dynamic session segmentation (silence gaps, topic breaks — exact rules TBD).
+- Rolling retention, expiration, manual clear.
+- Retrieval by temporal proximity (and maybe “last N segments”).
+- Privacy UI/settings: opt-in or explicit disclosure that non-wake audio text is retained briefly.
+- **Out of scope for 2A:** generative answers, Maestro, embeddings.
+
+### 2B — Context-Aware LLM
+
+- Map wake requests that need context (“what was I saying?”, “summarize that”) to a prompt built from retrieved fragments.
+- Summarize / resolve references / short natural replies.
+- Keep tool execution on the existing Laya → tools path unless a new intent family is explicitly approved later.
+- Local model choice TBD (must run on homemac Apple Silicon; separate from Laya decide).
+
+### 2C — Maestro Integration
+
+- Turn contextual requests into structured tasks for Maestro.
+- Delegate / query status; keep lightweight local references only.
+- Depends on stable 2A/2B and a clear IPC/API contract with Maestro (not defined here).
+
+---
+
+## Privacy implications (must be explicit before 2A ships)
+
+| Topic | Consideration |
+|-------|----------------|
+| Non-wake retention | Conversations are stored as text for minutes without saying “VEGA”. Users must be told and able to disable. |
+| Default | Prefer **off** or **on with clear Settings copy** until product decides; do not silently enable. |
+| Storage | RAM-only for v1; no disk spill unless a later brief requires encrypted local spill with the same retention. |
+| Logs | Do not write buffer contents to `logs/` by default; existing `VEGA_LOG_TRANSCRIPTS` must not become a backdoor archive. |
+| Clear | Menu / Settings: “Clear context now”; auto-clear on quit optional. |
+| TCC | Mic + Speech permissions already required; retention is an additional product promise, not a new OS permission. |
+| Multi-user | Single Mac user assumed; no cross-account buffer. |
+
+---
+
+## Dependencies
+
+| Dependency | Role | Notes |
+|------------|------|-------|
+| Existing Always Listening | Source of transcripts | Must not regress wake/command path |
+| `listen/wake.py` | Actuation gate | Keep semantics; buffer sits **beside** wake, not inside “discard” |
+| Ollaya Laya | Command classify (unchanged for 2A) | Not a chat model |
+| Local generative LLM (2B) | Phrasing / summary | New; pick later (MLX LM, etc.) |
+| Maestro (2C) | Task delegation | External; contract TBD |
+| UI Settings | Privacy toggles, retention minutes, clear | Docs-only until implement brief |
+
+---
+
+## Architectural considerations
+
+1. **Pipeline split:** “emit transcript to buffer” vs “wake → command”. Avoid coupling buffer writes to decide latency.
+2. **Segmentation:** silence thresholds may differ from VAD end-of-utterance; document chosen gap (e.g. 5–15s) in the implement brief.
+3. **PII / sensitive speech:** buffer will hold whatever was said; retention window is the main control.
+4. **Engine switch:** Apple ↔ Whisper must not leak or duplicate segments incorrectly; exclusive mic ownership stays.
+5. **Resource use:** Whisper Always Listening already keeps a model warm; buffer itself should be tiny (text only).
+6. **Eval:** need fixtures for “wake + what was I saying?” with synthetic timeline — separate from Laya intent eval.
+7. **autoagents:** future FEATs should mark Phase 2A/2B/2C explicitly so the factory does not invent persistence.
+
+---
+
+## Unresolved design decisions
+
+Recorded for the upcoming implementation brief — **not** decided here:
+
+1. Default: context buffer **on** or **off**?
+2. Exact retention default (30 min?) and max cap.
+3. Segmentation algorithm (silence-only vs punctuation/heuristics).
+4. Retrieval: pure time window vs “last K characters” vs hybrid before any embeddings.
+5. Which wake phrasings enter 2B vs stay on Laya tools (`chrome_open`, etc.).
+6. Local LLM product/version for 2B; offline requirement strength.
+7. Whether buffer survives app restart (proposal: **no** for 2A).
+8. Whether Always Listening UI should show a “context armed” indicator.
+9. Maestro 2C transport (CLI, HTTP local, Discord, Redmine) — deferred.
+10. Legal/copy review for Settings privacy text (EN/ES).
+
+---
+
+## Non-goals (Phase 2 as written)
+
+- Permanent memory / second brain / RAG over days.
+- Cloud STT or cloud LLM for this path.
+- Recording raw audio to disk for context.
+- Replacing Laya for ordinary “VEGA, open Chrome” commands.
+- Changing wake-word matching rules except to keep actuation gated.
+
+---
+
+## Documentation index
+
+| Doc | Role |
+|-----|------|
+| This file | Phase 2 plan (planned only) |
+| `docs/stability_audit.md` | Always Listening as implemented |
+| `docs/laya_improvement.md` | Decision quality (Phase 1) |
+| `docs/agent-loop.md` | autoagents factory |
+| `AGENTS.md` | Agent rules; points here for Phase 2 |
+
+---
+
+## Next step
+
+Wait for a **separate implementation brief** (likely 2A-only). Until then: no code, no new dependencies, no buffer in `listen/`.

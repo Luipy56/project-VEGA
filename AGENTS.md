@@ -15,7 +15,7 @@ Autonomous work runs through **`agents/`** (autoagents factory). Adapt with `age
 | `speech/` | Manual Whisper capture + workers |
 | `native/VegaListener` | Swift SFSpeech helper + `.app` |
 | `tests/` | Unit + eval JSONL (`eval_heldout`, `eval_intents`) |
-| `docs/` | Validation, Laya notes, screenshots |
+| `docs/` | Validation, Laya notes, screenshots, **Phase 2 plan** (`phase2_temporal_context.md`) |
 | `scripts/` | bump, smoke UI, `eval_laya`, git-sync, move-task-to-done |
 | `agents/` | autoagents loop + task queue |
 | `version.py` | Semver (`v0.0.x`); patch auto-bump |
@@ -58,6 +58,10 @@ Integration branch is **`main`** (see `agents/autoagents.env`).
 7. **Memory:** Durable facts → `agents/memory/MEMORY.md` and task files; keep chat short.
 8. **Do not** expand the intent catalogue until held-out Laya reliability stays high; quality before quantity.
 9. **Redmine:** Product trail is issue **#8564** when notes are warranted (MaestroBot / operator).
+
+## Phase 2 (not implemented)
+
+Temporal context buffer / context LLM / Maestro handoff are **planned only**. See `docs/phase2_temporal_context.md`. Do not implement from AGENTS.md alone.
 
 ## Minimum good enough (factory)
 

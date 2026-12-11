@@ -156,6 +156,17 @@ Select the engine in **Settings → Recognition engine**. Manual Dictation / one
 
 Upstream references reviewed while designing Whisper+VAD: mlx-examples/whisper, mlx-audio streaming notes, whisper.cpp `stream` example, Silero VAD (not vendored; energy VAD used to avoid a PyTorch stack). See `docs/dual_engine_validation.md`.
 
+## Roadmap (planned vs implemented)
+
+| Phase | Status | Summary |
+| --- | --- | --- |
+| 1.x Pre-PoC | **Implemented** | Dictation / Whisper / Always Listening → Laya → fixed tools; Liquid Glass UI; autoagents |
+| **2A** Temporal Context Engine | **Planned only** | Rolling in-RAM transcript buffer; wake still required to act |
+| **2B** Context-Aware LLM | **Planned only** | Local generative LLM for short context answers |
+| **2C** Maestro Integration | **Planned only** | Delegate structured tasks to Maestro |
+
+Details: [`docs/phase2_temporal_context.md`](docs/phase2_temporal_context.md). Do not treat Phase 2 as shipped.
+
 ## Agent factory (autoagents)
 
 See `AGENTS.md` and `docs/agent-loop.md`. Run `./agents/agent-loop.sh help`.
