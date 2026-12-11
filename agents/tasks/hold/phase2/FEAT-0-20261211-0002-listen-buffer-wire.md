@@ -1,0 +1,64 @@
+# FEAT-0-20261211-0002-listen-buffer-wire
+
+## GitHub Issue
+- **Number:** 0
+- **Title:** Opt-in: record Always Listening finals into context buffer
+- **URL:**
+- **Labels:** `phase2,context,2a,sentinel`
+- **Created:** 2026-12-11
+
+## Meta
+- **Status:** `ready-for-dev` (hold — awaiting promote)
+- **Generated:** 2026-12-11T12:30Z
+- **Priority:** P0
+- **Assigned Agent:** `010-feature-coder` → `020-test` → `030` → `040`
+- **Depends on:** FEAT-0-20261211-0001
+- **Source:** Human Sentinel brief (2026-12-11) — Phase 2 Temporal Context
+- **Version at dump:** `0.0.18`
+- **Sentinel watch:** `sentinel-vega-phase2-20261211`
+
+## Research
+- See `docs/phase2_sentinel_plan.md` and `docs/phase2_temporal_context.md`.
+
+## What's wrong / Why
+Finals without wake are currently discarded for memory; need opt-in capture beside wake gate.
+
+## One-sentence diff
+Opt-in: record Always Listening finals into context buffer.
+
+## Plan (010)
+**Root cause / approach:** In `listen/manager.py`, after a non-empty final transcript, if `context.enabled`, call buffer.record. Do not change wake activation or `on_command`. Partials never recorded. Engine switch must not duplicate incorrectly (finals only).
+
+
+**Files (likely):**
+- `listen/manager.py`
+- `main.py` / `ui.py` wiring to construct shared buffer if needed
+- `tests/` for manager record hook (mock buffer)
+
+
+**Skills / docs to skim:**
+- `AGENTS.md`, `docs/phase2_sentinel_plan.md`, `docs/phase2_temporal_context.md`
+- `docs/stability_audit.md` (do not break Always Listening)
+
+**Out of scope:** Maestro 2C; embeddings; disk persistence; cloud LLM; changing wake matching rules; implementing later FEATs in this same PR.
+
+## Acceptance Criteria
+- [ ] With enabled=false, behavior identical to today (no buffer growth)
+- [ ] With enabled=true, non-wake finals appear in buffer; wake still fires commands as before
+- [ ] smoke_ui_launch still OK
+- [ ] No fragment text in default logs
+
+
+## Testing instructions (020)
+1. Unit tests for record-on-final / no-record when disabled
+2. `./scripts/smoke_ui_launch.sh`
+3. Manual optional: enable in config, speak without VEGA, inspect buffer via tiny debug helper or unittest with injected clock
+
+
+## Status
+| Phase | Status |
+|-------|--------|
+| Created | ready (hold) |
+| Development | |
+| Testing | |
+| Closed | |

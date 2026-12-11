@@ -27,3 +27,10 @@
 
 - Temporal context buffer (RAM, ~30 min proposal): retain non-wake transcripts briefly; wake still gates actions.
 - Docs: `docs/phase2_temporal_context.md`. No code until implementation brief.
+
+
+## Sentinel 2026-12-11
+
+- Filed watch `sentinel-vega-phase2-20261211`: 7 FEATs in `agents/tasks/hold/phase2/` (2A/2B). 2C deferred.
+- Decision: Ollama-first for 2B; buffer opt-in default off; wire after finals in `listen/manager.py`.
+- Blocker for AutoAgents drain: homemac keychain + gh token (ops).

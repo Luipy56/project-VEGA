@@ -1,6 +1,6 @@
 # Phase 2 — Temporal Context Engine (planned)
 
-**Status:** Planning / documentation only. **Not implemented.**
+**Status:** Sentinel plan + FEATs filed (hold). **Not implemented.** See `docs/phase2_sentinel_plan.md` and `agents/tasks/hold/phase2/`.
 
 **Ticket:** Redmine `#8564`  
 **Source brief:** Discord attach (2026-12-11) — Phase 2 Temporal Context Engine  
@@ -177,4 +177,4 @@ Recorded for the upcoming implementation brief — **not** decided here:
 
 ## Next step
 
-Wait for a **separate implementation brief** (likely 2A-only). Until then: no code, no new dependencies, no buffer in `listen/`.
+Sentinel FEATs are in `agents/tasks/hold/phase2/`. **Do not promote or implement** until operator review. Then promote **one** FEAT at a time into `agents/tasks/`.
