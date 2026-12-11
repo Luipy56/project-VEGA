@@ -102,8 +102,9 @@ Unit coverage: `tests/test_vema_schema.py`.
 
 - **Decide “is this a Maestro task?”** — narrow EN/ES allowlist in `context/router.py` (`is_vema_query` / `answer_vema_query`): phrases like “ask Maestro…”, “dile a Maestro…”, “delega a Maestro…”. Tool-first: only after Laya miss. If `[vema] enabled`, sanitize → `MaestroClient.create_task` → short UI text with task id; disabled → clear refusal. Respects `dry_run` on the payload. Never runs local tools from buffer text.
 - **Sanitize + structure** — `context/vema_sanitize.py` calls local `OllamaClient` with a strict system prompt; output is JSON `{title, prompt}` only. Wake / buffer text is treated as untrusted data; failures do **not** fall back to copying raw STT into `prompt`.
-- **Model id** — `config.toml` `[vema] ollama_model = "..."` (empty → `[context] ollama_model`); evaluate models separately; do not bake a winner into FEAT code.
+- **Model id** — primary **candidate**: Ollama `qwen3.5:9b` (Qwen 3.5 9B) for generative / VEMA sanitize. Still set via `config.toml` `[vema] ollama_model` (empty → `[context] ollama_model`). Benchmark FEAT must confirm suitability before treating as locked default. Do not hard-code the model name in application logic.
 - Unit coverage: `tests/test_vema_sanitize.py` (mocked HTTP); `tests/test_vema_router.py` (classification + stub handoff).
+- Offline e2e: `tests/test_vema_e2e.py` (mocked Ollama JSON → stub task id in UI result text). Manual checklist: [`docs/vema_validation.md`](vema_validation.md). **Live Maestro transport is a later FEAT** after the open decisions below.
 
 ---
 

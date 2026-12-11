@@ -58,7 +58,7 @@ max_chars = 80000
 # Local Ollama for Phase 2B context replies (not Ollaya Laya on :11435).
 # Loopback only; wake router calls after tool-first miss. Do not poll from listen hot path.
 ollama_base_url = "http://127.0.0.1:11434"
-ollama_model = "qwen2.5:3b"
+ollama_model = "qwen3.5:9b"  # primary generative candidate (2026-12-11); configurable
 ollama_timeout_seconds = 60
 
 # Phase 2C VEMA — Maestro handoff (stub transport only; opt-in).
@@ -69,4 +69,4 @@ transport = "stub"
 dry_run = false
 # Sanitize/structure model for title+prompt JSON (context/vema_sanitize.py).
 # Empty = fall back to [context] ollama_model. Evaluate models separately.
-ollama_model = ""
+ollama_model = "qwen3.5:9b"  # VEMA sanitize; empty would fall back to [context]

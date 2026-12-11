@@ -61,7 +61,7 @@ Integration branch is **`main`** (see `agents/autoagents.env`).
 
 ## Phase 2 (partial)
 
-`context/` TemporalBuffer (FEAT 0001) + Settings privacy (FEAT 0004) + retrieval (FEAT 0003) + Ollama client (FEAT 0005) + listen finals → buffer wire (FEAT 0002) + wake router (FEAT 0006) + e2e reminder path (FEAT 0007 / `docs/phase2_validation.md`) exist; Maestro 2C remains planned. See `docs/phase2_temporal_context.md` / `docs/phase2_ollama.md`. Do not implement further Phase 2 slices from AGENTS.md alone — promote one FEAT at a time.
+`context/` TemporalBuffer (FEAT 0001) + Settings privacy (FEAT 0004) + retrieval (FEAT 0003) + Ollama client (FEAT 0005) + listen finals → buffer wire (FEAT 0002) + wake router (FEAT 0006) + e2e reminder path (FEAT 0007 / `docs/phase2_validation.md`) exist; Maestro **2C stub** path (schema/client/sanitize/router/Settings + e2e `docs/vema_validation.md`) is implemented off by default — live transport TBD. See `docs/phase2_temporal_context.md` / `docs/phase2_ollama.md` / `docs/vema_protocol.md`. Do not implement further Phase 2 slices from AGENTS.md alone — promote one FEAT at a time.
 
 ## Minimum good enough (factory)
 

@@ -50,5 +50,14 @@
 
 ## Sentinel Phase 2C / VEMA 2026-12-11
 
-- Watch sentinel-vega-phase2c-20261211: FEATs 2101-2106 queued.
-- Model + live Maestro transport TBD.
+- Watch sentinel-vega-phase2c-20261211: FEATs 2101-2106 (stub wiring).
+- 2101–2105 CLOSED; 2106 e2e: `tests/test_vema_e2e.py` + `docs/vema_validation.md` (mocked Ollama → stub task id in UI).
+- **Tester 2026-12-11: PASS** → `CLOSED-0-20261211-2106-vema-e2e` (5 e2e + 25 core + 45 VEMA regression + smoke).
+- Model + live Maestro transport TBD (later FEAT; do not block stub validation).
+
+
+## LLM candidate 2026-12-11
+
+- Primary generative: Ollama `qwen3.5:9b` (Qwen 3.5 9B). Laya = tools only.
+- VEMA 2101–2106 stub path CLOSED. Benchmark FEAT 2201 for homemac metrics.
+- No live Maestro transport until VEMA protocol agreed.

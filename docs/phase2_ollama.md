@@ -25,7 +25,9 @@ curl -s http://127.0.0.1:11434/api/tags
 Start with a 3B-class model (RAM-friendly next to Whisper Always Listening):
 
 ```bash
-ollama pull qwen2.5:3b
+ollama pull qwen3.5:9b
+# Legacy smaller default for light machines / experiments:
+# ollama pull qwen2.5:3b
 # alternative: ollama pull llama3.2:3b
 ```
 
@@ -41,7 +43,7 @@ In `config.toml` under `[context]`:
 
 ```toml
 ollama_base_url = "http://127.0.0.1:11434"
-ollama_model = "qwen2.5:3b"
+ollama_model = "qwen3.5:9b"  # primary candidate; keep configurable
 ollama_timeout_seconds = 60
 ```
 
@@ -77,3 +79,10 @@ print(r.ok, r.text or r.reason)
   on a narrow context allowlist (e.g. “what was I saying?”).
 - No API keys, no cloud LLM endpoints for this path.
 - MLX-LM remains a stretch fallback if latency fails — see `docs/phase2_sentinel_plan.md`.
+
+
+## Model selection (2026-12-11)
+
+- **Primary candidate:** `qwen3.5:9b` for context reminders + VEMA sanitize/JSON.
+- Laya handles predefined macOS tools; Qwen only when generative work is needed.
+- Run `docs/qwen35_9b_benchmark.md` / FEAT 2201 before treating as final.

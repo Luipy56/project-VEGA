@@ -6,8 +6,10 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Adopt Qwen 3.5 9B (`qwen3.5:9b`) as primary generative LLM candidate; queue homemac benchmark FEAT.
+- Phase 2C VEMA offline e2e: mocked Ollama sanitize → stub task id in UI result (`tests/test_vema_e2e.py`); manual checklist `docs/vema_validation.md` (live Maestro transport deferred).
 - Phase 2C VEMA stub path (off by default): protocol doc + JSON schema, `StubMaestroClient`, Ollama sanitize to title/prompt, wake allowlist handoff after Laya miss, and Settings enable/dry-run/model (EN/ES).
-- Phase 2C VEMA draft + AutoAgents FEAT queue 2101–2106 (stub wiring); 2101–2105 closed, 2106 e2e still queued.
+- Phase 2C VEMA draft + AutoAgents FEAT queue 2101–2106 (stub wiring); 2101–2106 implemented (e2e untested pending 020).
 - Header shows mark + VEGA; menu bar Always Listening is one working toggle.
 - White VEGA mark in header + menu-bar status item (no literal VEGA title).
 - macOS VEGA.app desktop + Spotlight launcher (scripts/rebuild-macos-app.sh).

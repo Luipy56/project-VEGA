@@ -95,7 +95,7 @@ This is **short-lived conversational context**, not a knowledge base.
 - Stub client: `context/maestro_client.py`. Sanitize/structure: `context/vema_sanitize.py` (Ollama JSON `{title, prompt}`; model from `[vema] ollama_model`).
 - Wake router VEMA branch: after Laya miss, EN/ES Maestro allowlist → sanitize → stub `create_task` (`context/router.py`); opt-in `[vema] enabled`.
 - Settings UI: **Maestro (VEMA)** section (enable, dry-run, model field, transport display); persists `[vema]` via `config_io`.
-- Stub wiring FEATs 2101-2106 (AutoAgents). Live transport + model choice remain open.
+- Stub wiring FEATs 2101-2106 (AutoAgents). Offline e2e + checklist: `tests/test_vema_e2e.py`, [`docs/vema_validation.md`](vema_validation.md). Live transport + model choice remain open (later FEAT).
 - Turn contextual requests into structured tasks for Maestro; keep lightweight local references only.
 
 ---
@@ -121,7 +121,7 @@ This is **short-lived conversational context**, not a knowledge base.
 | Existing Always Listening | Source of transcripts | Must not regress wake/command path |
 | `listen/wake.py` | Actuation gate | Keep semantics; buffer sits **beside** wake, not inside “discard” |
 | Ollaya Laya | Command classify (unchanged for 2A) | Not a chat model |
-| Local generative LLM (2B) | Phrasing / summary | Ollama HTTP `:11434` (`context/ollama_client.py`); MLX-LM stretch |
+| Local generative LLM (2B) | Phrasing / summary / VEMA sanitize | Ollama HTTP `:11434` — **candidate** `qwen3.5:9b`; MLX-LM stretch |
 | Maestro (2C) | Task delegation | External; draft contract `docs/vema_protocol.md` + `context/vema_schema.json` |
 | UI Settings | Privacy toggles, retention minutes, clear | Docs-only until implement brief |
 
@@ -176,6 +176,7 @@ Recorded for the upcoming implementation brief — **not** decided here:
 | `docs/phase2_ollama.md` | Local Ollama install + client (2B) |
 | `docs/phase2_validation.md` | E2E automated + manual reminder checklist |
 | `docs/vema_protocol.md` | VEMA (2C) envelope / kinds / sanitize draft |
+| `docs/vema_validation.md` | VEMA stub e2e automated + manual checklist |
 | `context/vema_schema.json` | VEMA 0.1 JSON Schema stub |
 | `agents/tasks/hold/phase2/` | Hold FEATs (not promoted) |
 | `docs/stability_audit.md` | Always Listening as implemented |
