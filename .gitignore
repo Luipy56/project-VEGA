@@ -34,3 +34,6 @@ logs/
 
 apple-dictation-transcriber/results/
 experiments/**/results/
+
+# autoagents
+agents/autoagents.env

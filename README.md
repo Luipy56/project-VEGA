@@ -155,3 +155,7 @@ VEGA supports two local Always Listening engines (one mic owner at a time):
 Select the engine in **Settings → Recognition engine**. Manual Dictation / one-shot Whisper remain separate under Manual Speech Input.
 
 Upstream references reviewed while designing Whisper+VAD: mlx-examples/whisper, mlx-audio streaming notes, whisper.cpp `stream` example, Silero VAD (not vendored; energy VAD used to avoid a PyTorch stack). See `docs/dual_engine_validation.md`.
+
+## Agent factory (autoagents)
+
+See `AGENTS.md` and `docs/agent-loop.md`. Run `./agents/agent-loop.sh help`.

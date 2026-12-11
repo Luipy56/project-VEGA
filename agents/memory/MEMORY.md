@@ -1,0 +1,24 @@
+# VEGA agent memory
+
+## Product
+
+- **VEGA**: macOS local assistant PoC (not a cloud chatbot).
+- Decision model: **Ollaya** `laya:multilingual` at `http://127.0.0.1:11435`.
+- Wake word: **VEGA** (whole word anywhere); stripped before `/api/decide`.
+- Supported actions: chrome/terminal/finder open + new window (preview-only), volume up/down/mute.
+- Reject labels: `unsupported_app`, `meta_or_negation`, `unknown` + lexical guards.
+
+## Hard lessons
+
+- Catalogue `examples` must be folded into Laya **criteria** (`decision._criteria_text`); bare examples fields are not sent by the API.
+- `*_new_window` over-attracts; demote without new/another/ventana cue (`guards.remap_new_window_without_cue`).
+- `score_temperature=0.7` sharpens probs for threshold `0.55` without changing argmax — not the same as weight fine-tuning.
+- Do **not** fine-tune Laya ONNX via Modelfile examples; that does not update weights.
+- UI vibrancy windows often fail `screencapture -l`; use opaque harness for screenshots.
+- Never empty-loop commit stamp files (`time-of-last-review`) — fixed in upstream autoagents.
+
+## Host
+
+- Repo: `Luipy56/project-VEGA`, branch **`main`**.
+- Machine: homemac (Apple Silicon), Ollaya + models local.
+- Redmine: `#8564`.
