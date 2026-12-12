@@ -50,6 +50,9 @@
 
   const els = {
     command: document.getElementById("command"),
+    liveTranscript: document.getElementById("live-transcript"),
+    liveTranscriptText: document.getElementById("live-transcript-text"),
+    liveTranscriptKicker: document.getElementById("live-transcript-kicker"),
     runBtn: document.getElementById("run-btn"),
     cancelBtn: document.getElementById("cancel-btn"),
     execute: document.getElementById("execute"),
@@ -167,6 +170,10 @@
   let lastAppliedGeneration = 0;
   /** Apply each Always Listening outcome once (poll otherwise re-clears the input). */
   let lastAlwaysResultSeq = 0;
+  /** True after the user edits the command box; AL must not overwrite it. */
+  let manualCommandDirty = false;
+  let lastAutoCommand = "";
+  let lastAutoAt = 0;
   /** Poll orchestration phase while submit() is in flight (no evaluate_js). */
   let responseProgressTimer = null;
 
@@ -462,10 +469,10 @@
     // Typed Run clears the box. Always Listening must keep live partials visible.
     if (
       ["Preview", "Completed", "Rejected"].includes(state) &&
-      !outcome.from_always_listen &&
-      !(els.alwaysListen && els.alwaysListen.checked)
+      !outcome.from_always_listen
     ) {
       els.command.value = "";
+      manualCommandDirty = false;
     }
   }
 
@@ -495,6 +502,14 @@
   async function runNow() {
     if (busy || speechBusy) return;
     const text = els.command.value.trim();
+    if (
+      text &&
+      text === lastAutoCommand &&
+      Date.now() - lastAutoAt < 4000
+    ) {
+      // Same utterance already auto-dispatched — do not double-run.
+      return;
+    }
     if (!text) {
       setStatus("rejected", "Rejected");
       els.resultBadge.textContent = "Rejected";
@@ -749,16 +764,14 @@
       }
     }
     if (info.locale) applyContextLocaleCopy(info.locale);
-    if (enabled && heard && els.command && document.activeElement !== els.command) {
-      els.command.value = heard;
-    }
+    // Live transcript is independent of the editable command field / focus.
+    updateLiveTranscript(enabled, phase, heard, info.last_command || info.always_listen_last_command || "");
     if (
       enabled &&
       heard &&
       els.resultDetail &&
-      (phase === "speech" || phase === "listening" || phase === "wake" || phase === "processing")
+      (phase === "speech" || phase === "wake" || phase === "processing")
     ) {
-      els.resultDetail.textContent = heard;
       if (els.resultBadge) els.resultBadge.textContent = phase;
       if (els.resultAction) {
         els.resultAction.textContent =
@@ -769,6 +782,38 @@
               : "Listening";
       }
     }
+  }
+
+  function updateLiveTranscript(enabled, phase, heard, lastCommand) {
+    if (!els.liveTranscript || !els.liveTranscriptText) return;
+    if (!enabled) {
+      els.liveTranscript.hidden = true;
+      els.liveTranscriptText.textContent = "";
+      return;
+    }
+    const kickers = {
+      speech: "Hearing",
+      listening: "Heard",
+      wake: "Wake",
+      processing: "Running",
+      cooldown: "Wait",
+      recovering: "Recovering",
+      transcribing: "Transcribing",
+      loading_model: "Loading",
+      starting: "Starting",
+      error: "Error",
+    };
+    const show = !!(heard || lastCommand || phase === "processing" || phase === "wake");
+    els.liveTranscript.hidden = !show;
+    els.liveTranscript.dataset.phase = phase || "listening";
+    if (els.liveTranscriptKicker) {
+      els.liveTranscriptKicker.textContent = kickers[phase] || "Heard";
+    }
+    let line = heard || "";
+    if ((phase === "wake" || phase === "processing") && lastCommand) {
+      line = lastCommand;
+    }
+    els.liveTranscriptText.textContent = line;
   }
 
   function contextLangFromLocale(locale) {
@@ -845,6 +890,11 @@
     const seq = Number(payload.always_result_seq || 0);
     if (seq && seq === lastAlwaysResultSeq) return;
     if (seq) lastAlwaysResultSeq = seq;
+    const autoText = String(payload.transcript || "").trim();
+    if (autoText) {
+      lastAutoCommand = autoText;
+      lastAutoAt = Date.now();
+    }
     const gen = beginResponseGeneration();
     lastAppliedGeneration = gen;
     applyOutcome({ ...payload, from_always_listen: true }, gen);

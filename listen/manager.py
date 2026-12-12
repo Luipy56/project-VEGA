@@ -50,6 +50,8 @@ class AlwaysListenSnapshot:
     locales: dict[str, str]
     engines: dict[str, str]
     recovery_attempt: int = 0
+    wake_armed: bool = False
+    arm_seconds: float = 2.75
 
 
 class AlwaysListenManager:
@@ -88,6 +90,8 @@ class AlwaysListenManager:
         self.last_text = ""
         self.last_command: str | None = None
         self._last_fire = 0.0
+        self._wake_armed_until = 0.0
+        self.arm_seconds = 2.75
         self._lock = threading.Lock()
         self._recovery_attempt = 0
         self._max_recovery = 8
@@ -125,6 +129,8 @@ class AlwaysListenManager:
             locales=dict(ALLOWED_LOCALES),
             engines=dict(ALLOWED_ENGINES),
             recovery_attempt=self._recovery_attempt,
+            wake_armed=self._wake_is_armed(),
+            arm_seconds=self.arm_seconds,
         )
 
     def set_locale(self, locale: str) -> AlwaysListenSnapshot:
@@ -466,49 +472,98 @@ class AlwaysListenManager:
             # Buffer.append no-ops when disabled; never logs fragment text at INFO.
             self._record_context_final(text)
             decision = extract_command(text, min_chars=self.min_chars)
+            armed = self._wake_is_armed()
             log_event(
                 "always",
                 "wake.evaluated",
                 level="DEBUG",
                 reason=decision.reason,
                 activated=decision.activated,
+                armed=armed,
                 engine=self.engine,
                 text_len=len(text),
                 rate_limit_s=0.5,
             )
-            if not decision.activated or not decision.command:
-                self.phase = "listening"
-                self._emit_state()
+            # Apple often finalizes "VEGA" alone, then the command in the next
+            # recognition session after a silence restart. Arm briefly so the
+            # follow-up final can auto-dispatch without pressing Run.
+            if decision.reason in {"wake_only", "too_short"}:
+                self._arm_wake(reason=decision.reason, text_len=len(text))
                 return
-            now = time.monotonic()
-            if now - self._last_fire < self.cooldown_seconds:
-                self.phase = "cooldown"
-                self._emit_state()
+            if decision.activated and decision.command:
+                self._fire_command(decision.command, via="wake_in_utterance")
                 return
-            self._last_fire = now
-            self.last_command = decision.command
-            self.phase = "wake"
-            log_event(
-                "always",
-                "wake.activated",
-                level="INFO",
-                command_len=len(decision.command),
-                engine=self.engine,
-            )
+            if armed and decision.reason == "no_wake":
+                cmd = text.strip()
+                if len(cmd) >= self.min_chars:
+                    log_event(
+                        "always",
+                        "wake.follow_through",
+                        level="INFO",
+                        command_len=len(cmd),
+                        engine=self.engine,
+                    )
+                    self._fire_command(cmd, via="armed_follow_through")
+                    return
+                self._clear_wake_arm()
+            elif not armed and self._wake_armed_until:
+                self._clear_wake_arm()
+            self.phase = "listening"
             self._emit_state()
-            if self.on_command:
-                self.phase = "processing"
-                self._emit_state()
-                cmd = decision.command
 
-                def _run() -> None:
-                    try:
-                        self.on_command(cmd)
-                    finally:
-                        self.phase = "listening" if self.enabled else "disabled"
-                        self._emit_state()
 
-                threading.Thread(target=_run, name="vega-always-cmd", daemon=True).start()
+    def _wake_is_armed(self) -> bool:
+        return time.monotonic() < float(self._wake_armed_until or 0.0)
+
+    def _arm_wake(self, *, reason: str, text_len: int) -> None:
+        self._wake_armed_until = time.monotonic() + float(self.arm_seconds)
+        self.phase = "wake"
+        log_event(
+            "always",
+            "wake.armed",
+            level="INFO",
+            reason=reason,
+            arm_seconds=self.arm_seconds,
+            text_len=text_len,
+            engine=self.engine,
+        )
+        self._emit_state()
+
+    def _clear_wake_arm(self) -> None:
+        self._wake_armed_until = 0.0
+
+    def _fire_command(self, command: str, *, via: str) -> None:
+        now = time.monotonic()
+        if now - self._last_fire < self.cooldown_seconds:
+            self.phase = "cooldown"
+            self._emit_state()
+            return
+        self._last_fire = now
+        self._clear_wake_arm()
+        self.last_command = command
+        self.phase = "wake"
+        log_event(
+            "always",
+            "wake.activated",
+            level="INFO",
+            command_len=len(command),
+            engine=self.engine,
+            via=via,
+        )
+        self._emit_state()
+        if self.on_command:
+            self.phase = "processing"
+            self._emit_state()
+            cmd = command
+
+            def _run() -> None:
+                try:
+                    self.on_command(cmd)
+                finally:
+                    self.phase = "listening" if self.enabled else "disabled"
+                    self._emit_state()
+
+            threading.Thread(target=_run, name="vega-always-cmd", daemon=True).start()
 
     def _record_context_final(self, text: str) -> None:
         """Append a finalized utterance to the shared TemporalBuffer when attached.

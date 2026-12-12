@@ -1152,6 +1152,48 @@ body {
   box-shadow: 0 0 0 3px rgba(61, 214, 140, 0.18);
 }
 
+
+.live-transcript {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--fg-secondary);
+  font-size: 12px;
+  line-height: 1.35;
+  min-height: 28px;
+}
+
+.live-transcript[hidden] {
+  display: none !important;
+}
+
+.live-transcript-kicker {
+  flex: 0 0 auto;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-tertiary, rgba(255, 255, 255, 0.45));
+}
+
+.live-transcript-text {
+  flex: 1 1 auto;
+  color: var(--fg-primary, var(--fg));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-transcript[data-phase="wake"],
+.live-transcript[data-phase="processing"] {
+  border-color: rgba(61, 214, 140, 0.28);
+  background: rgba(61, 214, 140, 0.08);
+}
+
 .composer-row {
   position: relative;
 }

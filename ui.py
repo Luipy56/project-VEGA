@@ -498,6 +498,7 @@ class VegaApi:
             "engines": snap.engines,
             "last_text": snap.last_text,
             "last_command": snap.last_command,
+            "wake_armed": bool(getattr(snap, "wake_armed", False)),
             "listener_pid": snap.listener_pid,
             "binary_ok": snap.binary_ok,
             "recovery_attempt": snap.recovery_attempt,
