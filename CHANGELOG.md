@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Always Listening default recognition engine is Apple Speech (config.toml).
 - VEGA identity + split trusted system prompts (FEAT 2508): `identity` / `behavior` / `orchestration` under `context/prompts/`; `load_trusted_system_prompt` with config-injected model/VEMA/temporal facts; `orch_prompt_version` in Details; monolith v1 archived.
 - Orchestration acceptance e2e + validation checklist (FEAT 2506): `tests/test_orch_e2e.py` (tool / negation / general / recall / expand / empty / 2507 prompt probes); `docs/phase2_orchestration_validation.md`; optional homemac `scripts/orch_live_metrics.py` (latency / tokens / first-pass complete — measured only).
 - Structured three-layer Qwen prompt (FEAT 2507): versioned `vega_llm_system_v1.txt`; selective history (general skips ambient; recall hybrid; time `retrieve_near`; follow-up prior VEGA turns); clear context drops conversation ring; reject `already_sent_to_llm`.

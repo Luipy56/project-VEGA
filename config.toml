@@ -31,8 +31,8 @@ timeout_seconds = 180.0
 
 
 [always_listen]
-# apple | whisper
-engine = "whisper"
+# apple | whisper — default Apple Speech (survives rebuild).
+engine = "apple"
 # Off by default. Independent from Execute Actions.
 enabled_default = false
 locale = "es_ES"
@@ -75,4 +75,4 @@ transport = "stub"
 dry_run = false
 # Sanitize/structure model for title+prompt JSON (context/vema_sanitize.py).
 # Empty = fall back to [context] ollama_model. Evaluate models separately.
-ollama_model = "qwen3.5:9b"  # VEMA sanitize; empty would fall back to [context]
+ollama_model = "qwen3.5:9b"
