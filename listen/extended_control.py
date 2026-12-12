@@ -56,6 +56,24 @@ _FINISH_TRAIL_ORIG = re.compile(
     re.IGNORECASE,
 )
 
+# After Apple wake-only "VEGA" arm, the next final may be only the start remainder.
+_START_REMAINDER = (
+    re.compile(r"^escucha\s+esto\s*[.!?]*$"),
+    re.compile(r"^escuchame\s*[.!?]*$"),
+)
+
+
+def is_start_remainder(text: str) -> bool:
+    """True when text completes Extended start after a wake-only VEGA arm.
+
+    Apple silence restarts often emit ``VEGA`` then ``escucha esto`` as two
+    finals; without this, wake-arm would treat the remainder as a short command.
+    """
+    norm = _collapse(text)
+    if not norm:
+        return False
+    return any(pat.match(norm) for pat in _START_REMAINDER)
+
 
 def classify_control(text: str, *, capturing: bool = False) -> ControlDecision:
     """Classify a finalized ASR utterance for Extended Voice control.

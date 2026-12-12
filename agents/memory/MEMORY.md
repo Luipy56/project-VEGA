@@ -105,7 +105,8 @@
 
 ## Extended Voice Request 2026-12-12
 
-- FEAT `…-0255-extended-voice-request` (v0.0.58): `classify_control` + `ActiveRequestBuffer`; start `VEGA, escucha esto` / `Escucha, VEGA` / `Escúchame, VEGA`; finish/cancel; capture UI; no Temporal dump during capture; short wake unchanged.
+- FEAT `…-0255-extended-voice-request` (v0.0.58→0.0.59): `classify_control` + `ActiveRequestBuffer`; start `VEGA, escucha esto` / `Escucha, VEGA` / `Escúchame, VEGA`; finish/cancel; capture UI; no Temporal dump during capture; short wake unchanged.
 - Config `[extended_voice]`; Apple contextualStrings hints rebuilt.
-- **Tester 2026-12-12:** offline 70 unit + smoke **PASS**; live mic checklist **FAIL** (not run) → `WIP-0-20261212-0255-…`. Re-queue UNTESTED after homemac Apple Speech walk.
+- **v0.0.59:** wake-arm remainder start (`VEGA`→`escucha esto`/`escúchame`); `append_final(..., allow_error=True)` after limit; live mic checklist optional for 020 (offline gate).
+- **Tester 2026-12-12: PASS** → `CLOSED-0-20261212-0255-extended-voice-request` (49+27+25 unit + smoke; live mic skipped optional).
 

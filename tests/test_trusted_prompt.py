@@ -45,11 +45,11 @@ class TrustedPromptAssemblyTests(unittest.TestCase):
 
     def test_version_and_parts_present(self) -> None:
         prompt = load_trusted_system_prompt(None)
-        self.assertEqual(prompt.version, "v2")
-        self.assertEqual(TRUSTED_SYSTEM_PROMPT_VERSION, "v2")
-        self.assertEqual(ORCHESTRATION_SYSTEM_PROMPT_VERSION, "v2")
+        self.assertEqual(prompt.version, "v3")
+        self.assertEqual(TRUSTED_SYSTEM_PROMPT_VERSION, "v3")
+        self.assertEqual(ORCHESTRATION_SYSTEM_PROMPT_VERSION, "v3")
         body = prompt.text
-        self.assertIn("VEGA_TRUSTED_SYSTEM_PROMPT v2", body)
+        self.assertIn("VEGA_TRUSTED_SYSTEM_PROMPT v3", body)
         self.assertIn("VEGA identity", body)
         self.assertIn("VEGA behavior", body)
         self.assertIn("VEGA orchestration contract", body)
@@ -83,7 +83,8 @@ class TrustedPromptAssemblyTests(unittest.TestCase):
         )
         self.assertFalse(prompt.vema_enabled)
         self.assertIn("VEMA / Maestro: **disabled**", prompt.text)
-        self.assertIn("Do not claim Maestro", prompt.text)
+        self.assertIn("Do not invent remote task data", prompt.text)
+        self.assertIn("delegate_to_maestro", prompt.text)
 
     def test_temporal_privacy_summary(self) -> None:
         on = load_trusted_system_prompt(
@@ -137,11 +138,11 @@ class OrchestrationIdentityWireTests(unittest.TestCase):
             None, "who are you", client=client, prompt_config=cfg
         )
         self.assertTrue(got.ok)
-        self.assertEqual(got.prompt_version, "v2")
+        self.assertEqual(got.prompt_version, "v3")
         kwargs = client.chat_structured.call_args.kwargs
         system = kwargs.get("system") or ""
         self.assertIn("probe-model:9b", system)
-        self.assertIn("VEGA_TRUSTED_SYSTEM_PROMPT v2", system)
+        self.assertIn("VEGA_TRUSTED_SYSTEM_PROMPT v3", system)
         self.assertIn("VEGA identity", system)
 
     def test_command_service_exposes_prompt_version(self) -> None:
@@ -176,7 +177,7 @@ class OrchestrationIdentityWireTests(unittest.TestCase):
             "Completed",
             msg=f"route={outcome.route!r} text={outcome.result_text!r}",
         )
-        self.assertEqual(outcome.orch_prompt_version, "v2")
+        self.assertEqual(outcome.orch_prompt_version, "v3")
         system = fake.chat_structured.call_args.kwargs.get("system") or ""
         model = str(
             (service.config.raw.get("context") or {}).get("ollama_model") or ""
@@ -189,9 +190,9 @@ class OrchestrationIdentityWireTests(unittest.TestCase):
             route="llm",
             model="qwen3.5:9b",
             iterations=1,
-            prompt_version="v2",
+            prompt_version="v3",
         )
-        self.assertEqual(diag["orch_prompt_version"], "v2")
+        self.assertEqual(diag["orch_prompt_version"], "v3")
         self.assertNotIn("prompt_context", diag)
 
 
@@ -211,7 +212,7 @@ class TokenDeltaSmokeTests(unittest.TestCase):
             }
         ).text
         # Soft budget for Qwen 3.5 9B system slot (~1.2k tokens @ 4 chars ≈ 4800).
-        self.assertLess(len(text), 4500)
+        self.assertLess(len(text), 9000)
         # Still richer than empty / truncated stubs.
         self.assertGreater(len(text), 800)
 

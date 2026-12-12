@@ -28,6 +28,7 @@ from typing import Any, Callable, Mapping, Sequence
 from context.buffer import TemporalBuffer, TemporalFragment
 from context.llm_response import (
     STATUS_COMPLETE,
+    STATUS_DELEGATE_TO_MAESTRO,
     STATUS_INSUFFICIENT_CONTEXT,
     STATUS_NEED_MORE_CONTEXT,
     LlmResponse,
@@ -76,8 +77,8 @@ def _default_system_prompt() -> str:
 ORCHESTRATION_SYSTEM_PROMPT = _default_system_prompt()
 
 FINAL_ITERATION_INSTRUCTION = (
-    "FINAL ITERATION: You must return status \"complete\" or "
-    "\"insufficient_context\" with a non-empty answer string. "
+    "FINAL ITERATION: You must return status \"complete\", "
+    "\"insufficient_context\", or \"delegate_to_maestro\". "
     "Do not return need_more_context."
 )
 
@@ -111,6 +112,29 @@ _FOLLOWUP_PHRASES: tuple[str, ...] = (
     "tu respuesta",
     "la respuesta anterior",
     "lo anterior",
+    "a que te refieres",
+    "a qué te refieres",
+    "como lo activo",
+    "cómo lo activo",
+    "como se activa",
+    "cómo se activa",
+    "como lo enciendo",
+    "cómo lo enciendo",
+    "ya pero",
+    "y eso como",
+    "y eso cómo",
+    "y como lo",
+    "y cómo lo",
+    "entonces como",
+    "entonces cómo",
+    "puedo activarlo",
+    "lo activo como",
+    "activa eso",
+    "activar eso",
+    "activar el stub",
+    "activar vema",
+    "activar maestro",
+
 )
 
 _RECALL_CUES: tuple[str, ...] = (
@@ -540,6 +564,135 @@ def resolve_orchestration_system_prompt(
     return trusted.text, trusted.version
 
 
+
+def _looks_spanish(text: str) -> bool:
+    t = (text or "").casefold()
+    cues = ("qué", "que ", "maestro", "sesión", "sesion", "tarea", "dile", "consulta")
+    return any(c in t for c in cues) or any(ch in t for ch in "áéíóúñ")
+
+
+def _handle_maestro_delegation(
+    *,
+    kind: str,
+    prompt: str,
+    prompt_config: Mapping[str, Any] | None,
+) -> str:
+    """Turn validated delegate_to_maestro into a truthful user-facing message."""
+    from context.maestro_client import (
+        HttpMaestroClient,
+        MaestroClientError,
+        VemaConfig,
+        maestro_client_from_mapping,
+    )
+    from context.trusted_prompt import capability_facts_from_config
+
+    facts = capability_facts_from_config(prompt_config)
+    transport = str(facts.get("vema_transport") or "stub").strip().casefold() or "stub"
+    enabled = bool(facts.get("vema_enabled"))
+    live = bool(facts.get("maestro_live"))
+    kind_l = (kind or "").strip().casefold() or "query"
+    prompt_s = (prompt or "").strip()
+    es = _looks_spanish(prompt_s)
+
+    if not enabled:
+        if es:
+            return (
+                "Entiendo que quieres consultar o encargar algo a Maestro. "
+                "La integración VEMA está desactivada en Ajustes, así que no puedo "
+                "completar esa petición ahora. No invento el estado de Maestro."
+            )
+        return (
+            "I understand you want Maestro to handle that. "
+            "VEMA is disabled in Settings, so I cannot complete the request now. "
+            "I will not invent Maestro state."
+        )
+
+    # Prefer live HTTP when configured.
+    vema_raw = {}
+    if isinstance(prompt_config, Mapping):
+        raw = prompt_config.get("vema")
+        if isinstance(raw, Mapping):
+            vema_raw = dict(raw)
+        else:
+            vema_raw = {
+                "enabled": enabled,
+                "transport": transport,
+                "base_url": prompt_config.get("vema_base_url")
+                or prompt_config.get("base_url"),
+                "token": prompt_config.get("vema_token")
+                or prompt_config.get("token"),
+            }
+
+    cfg = VemaConfig.from_mapping(vema_raw)
+    if cfg.transport in {"http", "live", "gateway"} and cfg.token and cfg.base_url:
+        try:
+            client = maestro_client_from_mapping(vema_raw)
+            if not isinstance(client, HttpMaestroClient):
+                raise MaestroClientError("expected HttpMaestroClient")
+            if not client.ping():
+                raise MaestroClientError("Maestro health ping failed")
+            if kind_l == "query":
+                # Default query: list sessions + projects snapshot
+                sessions = client.query(op="list_sessions")
+                projects = client.query(op="list_projects")
+                sess = (sessions.get("data") or {}).get("sessions") or []
+                projs = (projects.get("data") or {}).get("projects") or []
+                if es:
+                    return (
+                        f"Maestro responde (query): {len(sess)} sesión(es) activas "
+                        f"visibles y {len(projs)} proyecto(s) en catálogo. "
+                        f"Detalle en el gateway; no invento hilos."
+                    )
+                return (
+                    f"Maestro query ok: {len(sess)} active session(s), "
+                    f"{len(projs)} catalog project(s)."
+                )
+            resp = client.work(prompt=prompt_s, hints={"prefer": "info"} if False else {})
+            state = str(resp.get("state") or "")
+            message = str(resp.get("message") or "")
+            action = str(resp.get("action") or "")
+            if es:
+                return (
+                    f"Maestro ({action or kind_l}) → estado `{state}`. "
+                    f"{message or 'Sin mensaje.'}"
+                )[:800]
+            return (
+                f"Maestro ({action or kind_l}) → state `{state}`. "
+                f"{message or 'No message.'}"
+            )[:800]
+        except MaestroClientError as exc:
+            if es:
+                return (
+                    "Intenté contactar a Maestro por VEMA HTTP, pero falló: "
+                    f"{exc}. Revisa `lhzv` y que el gateway esté arriba."
+                )
+            return f"Maestro VEMA HTTP failed: {exc}. Check lhzv and the gateway."
+
+    if not live or transport in {"stub", "none", "off"}:
+        if es:
+            return (
+                "Puedo delegar a Maestro vía VEMA, pero ahora mismo el transporte "
+                f"no está en vivo (transport=`{transport}`). "
+                "No invento sesiones ni tareas. Activa transport=http en "
+                "[vema] (URL loopback + token) y reinicia VEGA."
+            )
+        return (
+            "I can delegate to Maestro via VEMA, but the transport is not live "
+            f"right now (transport=`{transport}`). "
+            "Set transport=http under [vema] (loopback URL + token) and restart VEGA."
+        )
+
+    if es:
+        return (
+            f"Delegación Maestro ({kind_l}) aceptada, pero el cliente live "
+            "no está cableado correctamente."
+        )
+    return (
+        f"Maestro delegation ({kind_l}) accepted, but the live client is not wired."
+    )
+
+
+
 def orchestrate_llm_query(
     buffer: TemporalBuffer | None,
     query: str,
@@ -696,6 +849,33 @@ def orchestrate_llm_query(
                 elapsed_ms=total_ms,
                 phases=tuple(phases),
                 raw=last_raw,
+            )
+
+
+        if status == STATUS_DELEGATE_TO_MAESTRO:
+            req = getattr(resp, "maestro_request", None)
+            kind = getattr(req, "kind", "") if req is not None else ""
+            prompt = getattr(req, "prompt", "") if req is not None else ""
+            msg = _handle_maestro_delegation(
+                kind=str(kind or ""),
+                prompt=str(prompt or ""),
+                prompt_config=prompt_config,
+            )
+            record_vega_turn(cleaned, msg)
+            return _result(
+                ok=True,
+                text=msg,
+                reason="delegate_to_maestro",
+                matched=True,
+                iterations=calls,
+                status=status,
+                prompt_context=pack.context_block,
+                elapsed_ms=total_ms,
+                phases=tuple(phases),
+                raw={
+                    **(last_raw if isinstance(last_raw, dict) else {}),
+                    "maestro_request": {"kind": kind, "prompt": prompt},
+                },
             )
 
         # need_more_context

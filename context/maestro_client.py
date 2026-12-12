@@ -34,6 +34,8 @@ class VemaConfig:
     transport: str = DEFAULT_TRANSPORT
     dry_run: bool = False
     ollama_model: str = ""
+    base_url: str = "http://127.0.0.1:18765"
+    token: str = ""
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any] | None) -> VemaConfig:
@@ -42,11 +44,22 @@ class VemaConfig:
         if not transport:
             transport = DEFAULT_TRANSPORT
         model = str(data.get("ollama_model") or "").strip()
+        base_url = str(
+            data.get("base_url")
+            or data.get("http_base_url")
+            or "http://127.0.0.1:18765"
+        ).strip()
+        token = str(data.get("token") or data.get("http_token") or "").strip()
+        if not token:
+            import os
+            token = (os.environ.get("VEMA_HTTP_TOKEN") or "").strip()
         return cls(
             enabled=bool(data.get("enabled", False)),
             transport=transport,
             dry_run=bool(data.get("dry_run", False)),
             ollama_model=model,
+            base_url=base_url,
+            token=token,
         )
 
 
@@ -223,16 +236,139 @@ class StubMaestroClient:
         return True
 
 
+
+class HttpMaestroClient:
+    """Live VEGA → Maestro Request Gateway over loopback HTTP (via SSH LocalForward)."""
+
+    def __init__(self, *, config: VemaConfig, timeout_s: float = 20.0) -> None:
+        self.config = config
+        self.timeout_s = float(timeout_s)
+        base = (config.base_url or "").strip().rstrip("/")
+        if not base:
+            raise MaestroClientError("http transport requires base_url")
+        if not base.startswith("http://127.0.0.1") and not base.startswith(
+            "http://localhost"
+        ):
+            raise MaestroClientError(
+                f"VEMA http base_url must be loopback, got {base!r}"
+            )
+        if not (config.token or "").strip():
+            raise MaestroClientError("http transport requires token")
+        self.base_url = base
+        self._token = config.token.strip()
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self._token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        import urllib.error
+        import urllib.request
+
+        url = f"{self.base_url}{path}"
+        data = None
+        headers = self._headers()
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            raise MaestroClientError(
+                f"Maestro HTTP {exc.code}: {detail or exc.reason}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise MaestroClientError(f"Maestro unreachable at {url}: {exc}") from exc
+        try:
+            obj = json.loads(raw) if raw.strip() else {}
+        except json.JSONDecodeError as exc:
+            raise MaestroClientError("Maestro returned non-JSON") from exc
+        if not isinstance(obj, dict):
+            raise MaestroClientError("Maestro returned non-object JSON")
+        return obj
+
+    def ping(self) -> bool:
+        try:
+            obj = self._request("GET", "/vema/v1/health")
+            return bool(obj.get("ok"))
+        except MaestroClientError:
+            logger.info("HttpMaestroClient.ping failed", exc_info=True)
+            return False
+
+    def query(self, *, op: str, **extra: Any) -> dict[str, Any]:
+        payload: dict[str, Any] = {"kind": "query", "op": op}
+        payload.update(extra)
+        return self._request("POST", "/vema/v1/query", body=payload)
+
+    def work(
+        self,
+        *,
+        prompt: str,
+        client_request_id: str = "",
+        hints: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "kind": "work",
+            "prompt": prompt,
+        }
+        if client_request_id:
+            body["client_request_id"] = client_request_id
+        if hints:
+            body["hints"] = dict(hints)
+        return self._request("POST", "/vema/v1/work", body=body)
+
+    def create_task(self, payload: Mapping[str, Any]) -> str:
+        """Legacy allowlist path → Maestro work request."""
+        if _looks_like_envelope(payload):
+            inner = payload.get("payload") if isinstance(payload.get("payload"), dict) else {}
+            title = str(inner.get("title") or "")
+            prompt = str(inner.get("prompt") or title or "").strip()
+        else:
+            prompt = str(payload.get("prompt") or payload.get("title") or "").strip()
+        if not prompt:
+            raise MaestroClientError("create_task missing prompt")
+        resp = self.work(prompt=prompt, hints={"prefer": "create"})
+        rid = str(resp.get("request_id") or resp.get("data", {}).get("request_id") or "")
+        if not rid:
+            rid = uuid.uuid4().hex[:12]
+        logger.info("HttpMaestroClient.create_task request_id=%s ok=%s", rid, resp.get("ok"))
+        return rid
+
+    def get_status(self, task_id: str) -> dict[str, Any]:
+        try:
+            return self.query(
+                op="request_status",
+                filters={"request_id": task_id},
+                client_request_id=task_id,
+            )
+        except MaestroClientError as exc:
+            return {"id": task_id, "status": _STATUS_UNKNOWN, "error": str(exc)}
+
+
 def maestro_client_from_mapping(
     raw: Mapping[str, Any] | None,
     *,
     schema_path: Path | None = None,
 ) -> MaestroClient:
-    """Factory: currently only stub transport; rejects unknown transports."""
+    """Factory: stub (in-process) or http (Maestro Request Gateway)."""
     cfg = VemaConfig.from_mapping(raw)
-    if cfg.transport != DEFAULT_TRANSPORT:
-        raise MaestroClientError(
-            f"unsupported VEMA transport {cfg.transport!r} "
-            f"(only {DEFAULT_TRANSPORT!r} is implemented)"
-        )
-    return StubMaestroClient(schema_path=schema_path, config=cfg)
+    transport = (cfg.transport or DEFAULT_TRANSPORT).casefold()
+    if transport in {DEFAULT_TRANSPORT, "none", "off", ""}:
+        return StubMaestroClient(schema_path=schema_path, config=cfg)
+    if transport in {"http", "live", "gateway"}:
+        return HttpMaestroClient(config=cfg)
+    raise MaestroClientError(
+        f"unsupported VEMA transport {cfg.transport!r} "
+        f"(supported: stub, http)"
+    )

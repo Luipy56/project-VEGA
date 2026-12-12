@@ -17,6 +17,7 @@ from context.llm_response import (  # noqa: E402
     SCHEMA_PATH,
     STATUS_COMPLETE,
     STATUS_INSUFFICIENT_CONTEXT,
+    STATUS_DELEGATE_TO_MAESTRO,
     STATUS_NEED_MORE_CONTEXT,
     load_llm_response_schema,
     ollama_format_schema,
@@ -52,6 +53,7 @@ class LlmResponseSchemaFileTests(unittest.TestCase):
                 STATUS_COMPLETE,
                 STATUS_NEED_MORE_CONTEXT,
                 STATUS_INSUFFICIENT_CONTEXT,
+                STATUS_DELEGATE_TO_MAESTRO,
             },
         )
 
@@ -301,6 +303,32 @@ class NoSideEffectsTests(unittest.TestCase):
         self.assertNotIn("tools", imports)
         self.assertNotIn("ui", imports)
 
+
+
+
+    def test_delegate_to_maestro_ok(self) -> None:
+        result = validate_llm_response_obj(
+            {
+                "status": "delegate_to_maestro",
+                "answer": None,
+                "maestro_request": {
+                    "kind": "query",
+                    "prompt": "List active Maestro sessions",
+                },
+            }
+        )
+        self.assertTrue(result.ok, result.reason)
+        assert result.response is not None
+        self.assertEqual(result.response.status, "delegate_to_maestro")
+        self.assertIsNone(result.response.answer)
+        self.assertIsNotNone(result.response.maestro_request)
+        self.assertEqual(result.response.maestro_request.kind, "query")
+
+    def test_delegate_requires_request(self) -> None:
+        result = validate_llm_response_obj(
+            {"status": "delegate_to_maestro", "answer": None}
+        )
+        self.assertFalse(result.ok)
 
 if __name__ == "__main__":
     unittest.main()

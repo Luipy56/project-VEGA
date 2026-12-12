@@ -526,10 +526,10 @@ class SystemPromptContractE2E(unittest.TestCase):
             self.assertEqual(outcome.state, "Completed")
             kwargs = fake.chat_structured.call_args
             system = kwargs.kwargs.get("system") or kwargs[1].get("system")
-            self.assertIn("VEGA_TRUSTED_SYSTEM_PROMPT v2", system)
+            self.assertIn("VEGA_TRUSTED_SYSTEM_PROMPT v3", system)
             self.assertIn("VEGA identity", system)
             self.assertIn("Live capability facts", system)
-            self.assertEqual(outcome.orch_prompt_version, "v2")
+            self.assertEqual(outcome.orch_prompt_version, "v3")
         finally:
             clear_orchestration_conversation()
 

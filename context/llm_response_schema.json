@@ -1,52 +1,168 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://vega.local/schemas/llm-response-0.1.json",
-  "title": "VEGA LLM structured response 0.1",
-  "description": "Qwen orchestration reply contract. See docs/phase2_llm_orchestration.md. UI shows only validated answer when status is complete or insufficient_context.",
+  "$id": "https://vega.local/schemas/llm-response-0.2.json",
+  "title": "VEGA LLM structured response 0.2",
+  "description": "Qwen orchestration reply contract. Includes delegate_to_maestro. UI shows validated answer for complete/insufficient_context; orchestrator handles delegation.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["status", "answer"],
+  "required": [
+    "status",
+    "answer"
+  ],
   "properties": {
     "status": {
       "type": "string",
-      "enum": ["complete", "need_more_context", "insufficient_context"]
+      "enum": [
+        "complete",
+        "need_more_context",
+        "insufficient_context",
+        "delegate_to_maestro"
+      ]
     },
     "answer": {
-      "description": "User-facing text when status is complete or insufficient_context; must be null for need_more_context.",
-      "type": ["string", "null"]
+      "description": "User-facing text when status is complete or insufficient_context; must be null for need_more_context and delegate_to_maestro.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "maestro_request": {
+      "description": "Required for delegate_to_maestro; null/omitted otherwise.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "prompt"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "query",
+            "work"
+          ]
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      }
     }
   },
   "allOf": [
     {
       "if": {
-        "properties": { "status": { "const": "complete" } },
-        "required": ["status"]
+        "properties": {
+          "status": {
+            "const": "complete"
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "then": {
         "properties": {
-          "answer": { "type": "string", "minLength": 1 }
+          "answer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maestro_request": {
+            "type": "null"
+          }
         }
       }
     },
     {
       "if": {
-        "properties": { "status": { "const": "need_more_context" } },
-        "required": ["status"]
+        "properties": {
+          "status": {
+            "const": "need_more_context"
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "then": {
         "properties": {
-          "answer": { "type": "null" }
+          "answer": {
+            "type": "null"
+          },
+          "maestro_request": {
+            "type": "null"
+          }
         }
       }
     },
     {
       "if": {
-        "properties": { "status": { "const": "insufficient_context" } },
-        "required": ["status"]
+        "properties": {
+          "status": {
+            "const": "insufficient_context"
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "then": {
         "properties": {
-          "answer": { "type": "string", "minLength": 1 }
+          "answer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maestro_request": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "delegate_to_maestro"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "maestro_request"
+        ],
+        "properties": {
+          "answer": {
+            "type": "null"
+          },
+          "maestro_request": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "prompt"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "query",
+                  "work"
+                ]
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000
+              }
+            }
+          }
         }
       }
     }

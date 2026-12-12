@@ -41,3 +41,6 @@ agents/autoagents.env
 # Generated macOS app (rebuild with scripts/rebuild-macos-app.sh)
 packaging/macos/VEGA.app/
 packaging/macos/AppIcon.iconset/
+config.local.toml
+*.bak
+version.py.bak

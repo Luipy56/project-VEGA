@@ -76,8 +76,10 @@ ollama_timeout_seconds = 60
 # Phase 2C VEMA — Maestro handoff (stub transport only; opt-in).
 # Model / live transport remain TBD — evaluate separately; do not bake winners here.
 [vema]
-enabled = false
-transport = "stub"
+base_url = "http://127.0.0.1:18765"
+token = ""
+enabled = true
+transport = "http"
 dry_run = false
 # Sanitize/structure model for title+prompt JSON (context/vema_sanitize.py).
 # Empty = fall back to [context] ollama_model. Evaluate models separately.

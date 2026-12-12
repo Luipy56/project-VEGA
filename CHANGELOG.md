@@ -4,6 +4,13 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- Qwen Maestro identity + `delegate_to_maestro` (prompt v3 / schema 0.2); stub transport honesty.
+
+### Fixed
+
+- Extended Voice: Apple wake-arm split (`VEGA` then `escucha esto` / `escúchame`) starts capture instead of firing a short command; trailing “he terminado” content still folds in after a capture limit error (Send/finish remains one-shot).
+
 ### Added
 
 - Extended Voice Request Mode: deterministic start/finish/cancel phrases, ActiveRequestBuffer + capture UI (Send/Cancel), single pipeline submit of assembled multi-final requests; short Always Listening wake path unchanged (`[extended_voice]` limits).

@@ -8,7 +8,7 @@ from unittest import mock
 
 from context import ContextConfig, TemporalBuffer
 from listen.active_request import ActiveRequestBuffer, _dedupe_overlap
-from listen.extended_control import classify_control
+from listen.extended_control import classify_control, is_start_remainder
 from listen.manager import AlwaysListenManager
 
 
@@ -23,6 +23,14 @@ class ControlPhraseTests(unittest.TestCase):
         ):
             hit = classify_control(phrase, capturing=False)
             self.assertEqual(hit.kind, "start", phrase)
+
+    def test_start_remainder_after_wake_arm(self) -> None:
+        self.assertTrue(is_start_remainder("escucha esto"))
+        self.assertTrue(is_start_remainder("Escúchame"))
+        self.assertTrue(is_start_remainder("escuchame!"))
+        self.assertFalse(is_start_remainder("escucha la música"))
+        self.assertFalse(is_start_remainder("quién eres"))
+        self.assertFalse(is_start_remainder("VEGA, escucha esto"))
 
     def test_negative_ambient_does_not_start(self) -> None:
         for phrase in (
@@ -108,6 +116,15 @@ class ActiveRequestBufferTests(unittest.TestCase):
         # Text kept for Send/Cancel
         self.assertEqual(buf.snapshot().text, "x")
 
+    def test_finish_trail_allowed_after_limit_error(self) -> None:
+        buf = ActiveRequestBuffer(max_seconds=0.05, max_chars=8000, inactivity_seconds=60)
+        buf.start(now=100.0)
+        buf.append_final("base", now=100.0)
+        self.assertEqual(buf.check_limits(now=100.1), "max_duration")
+        self.assertFalse(buf.append_final("ignored growth"))
+        self.assertTrue(buf.append_final("cierre", allow_error=True))
+        self.assertEqual(buf.begin_submit(), "base cierre")
+
 
 class ExtendedManagerTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -134,7 +151,9 @@ class ExtendedManagerTests(unittest.TestCase):
         self.mgr.phase = "listening"
 
     def _final(self, text: str, *, et: str = "final") -> None:
-        self.mgr._on_event({"type": et, "text": text, "engine": "apple"})
+        self.mgr._on_event(
+            {"type": et, "text": text, "engine": self.mgr.engine}
+        )
 
     def _wait_commands(self, n: int = 1, timeout: float = 0.5) -> None:
         deadline = time.time() + timeout
@@ -216,6 +235,55 @@ class ExtendedManagerTests(unittest.TestCase):
         self.assertEqual(len(self.commands), 1)
         self.assertIn("contexto previo", self.commands[0])
         self.assertIn("cierre local", self.commands[0])
+
+    def test_finish_trail_after_duration_limit(self) -> None:
+        self.mgr._extended.max_seconds = 0.01
+        self._final("VEGA, escucha esto")
+        self._final("base fragment")
+        # Force duration limit without waiting on the watch timer.
+        self.mgr._extended.check_limits(
+            now=(self.mgr._extended.snapshot().started_at or 0.0) + 1.0
+        )
+        self.assertEqual(self.mgr.snapshot().extended_state, "error")
+        self._final("última línea he terminado")
+        self._wait_commands(1)
+        self.assertEqual(len(self.commands), 1)
+        self.assertIn("base fragment", self.commands[0])
+        self.assertIn("última línea", self.commands[0])
+
+    def test_apple_split_vega_then_escucha_esto_starts(self) -> None:
+        """Wake-arm must not treat 'escucha esto' as a short command."""
+        self._final("VEGA")
+        self.assertTrue(self.mgr._wake_is_armed())
+        self._final("escucha esto")
+        time.sleep(0.05)
+        self.assertEqual(self.commands, [])
+        self.assertEqual(self.mgr.snapshot().extended_state, "capturing")
+        self._final("fragmento largo")
+        self._final("VEGA, he terminado")
+        self._wait_commands(1)
+        self.assertEqual(self.commands, ["fragmento largo"])
+
+    def test_unarmed_escucha_esto_does_not_start(self) -> None:
+        self._final("escucha esto")
+        time.sleep(0.05)
+        self.assertEqual(self.commands, [])
+        self.assertEqual(self.mgr.snapshot().extended_state, "idle")
+
+    def test_whisper_finals_accumulate_without_partials(self) -> None:
+        self.mgr.engine = "whisper"
+        self._final("Escucha, VEGA")
+        self._final("solo finales whisper")
+        self._final("segunda final")
+        self.assertEqual(self.commands, [])
+        self.assertEqual(
+            self.mgr.snapshot().extended_text,
+            "solo finales whisper segunda final",
+        )
+        self._final("VEGA, he terminado")
+        self._wait_commands(1)
+        self.assertIn("solo finales whisper", self.commands[0])
+        self.assertIn("segunda final", self.commands[0])
 
 
 if __name__ == "__main__":

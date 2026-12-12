@@ -17,7 +17,7 @@ from listen.config_io import (
     normalize_locale,
     update_always_listen_toml,
 )
-from listen.extended_control import classify_control
+from listen.extended_control import classify_control, is_start_remainder
 from listen.logging_util import log_event
 from listen.wake import extract_command
 from listen.whisper_listener import WhisperAlwaysProcess
@@ -572,7 +572,8 @@ class AlwaysListenManager:
                 return True
             if decision.kind == "finish":
                 if decision.content:
-                    self._extended.append_final(decision.content)
+                    # Trailing finish may arrive after a limit error; still fold in.
+                    self._extended.append_final(decision.content, allow_error=True)
                     log_event(
                         "always",
                         "extended.append",
@@ -606,7 +607,13 @@ class AlwaysListenManager:
             return True
 
         decision = classify_control(text, capturing=False)
+        start_via = ""
         if decision.kind == "start":
+            start_via = "phrase"
+        elif self._wake_is_armed() and is_start_remainder(text):
+            # Apple often splits "VEGA, escucha esto" → "VEGA" + "escucha esto".
+            start_via = "armed_remainder"
+        if start_via:
             self._clear_wake_arm()
             started = self._extended.start()
             if started:
@@ -615,6 +622,7 @@ class AlwaysListenManager:
                     "extended.start",
                     level="INFO",
                     engine=self.engine,
+                    via=start_via,
                 )
                 self.phase = "capturing"
                 self._schedule_extended_watch()

@@ -61,10 +61,32 @@ class AppConfig:
         return self.raw.get("ui", {})
 
 
+def _deep_merge(base: dict, overlay: dict) -> dict:
+    """Recursively merge overlay into base (dicts only; overlay wins)."""
+    out = dict(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
 def load_config(path: Path | None = None) -> AppConfig:
     cfg_path = path or (ROOT / "config.toml")
     with cfg_path.open("rb") as f:
-        return AppConfig(tomllib.load(f))
+        data = tomllib.load(f)
+    # Optional local secrets/overrides (gitignored), e.g. [vema] token.
+    local_path = cfg_path.with_name("config.local.toml")
+    if local_path.is_file():
+        try:
+            with local_path.open("rb") as f:
+                local = tomllib.load(f)
+            if isinstance(local, dict) and local:
+                data = _deep_merge(data, local)
+        except Exception:
+            pass
+    return AppConfig(data)
 
 
 @dataclass

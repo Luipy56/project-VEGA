@@ -102,17 +102,26 @@ class ActiveRequestBuffer:
                 return
             self._partial = (text or "").strip()
 
-    def append_final(self, text: str, *, now: float | None = None) -> bool:
-        """Append a finalized fragment. Ignores empty / non-capturing.
+    def append_final(
+        self, text: str, *, now: float | None = None, allow_error: bool = False
+    ) -> bool:
+        """Append a finalized fragment. Ignores empty / wrong-state.
 
-        Returns False if rejected (wrong state or over hard char cap with no room).
+        When ``allow_error`` is True, also accepts a trailing finish fragment while
+        state is ``error`` (limit already surfaced; Send/finish still allowed).
+        Char/duration limits are enforced by ``check_limits`` (surface, do not
+        silent-drop); this method does not truncate.
         """
         now = time.monotonic() if now is None else now
         piece = (text or "").strip()
         if not piece:
             return False
         with self._lock:
-            if self._state != "capturing":
+            if self._state == "capturing":
+                pass
+            elif allow_error and self._state == "error":
+                pass
+            else:
                 return False
             merged = _dedupe_overlap(self._assembled_unlocked(), piece)
             self._fragments = [merged] if merged else []

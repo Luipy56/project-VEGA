@@ -1,6 +1,6 @@
-"""Structured Qwen response contract for VEGA LLM orchestration (FEAT 2503).
+"""Structured Qwen response contract for VEGA LLM orchestration.
 
-Statuses: complete | need_more_context | insufficient_context.
+Statuses: complete | need_more_context | insufficient_context | delegate_to_maestro.
 Local JSON Schema validation; Ollama ``format`` gets the same schema object.
 No tools, filesystem, or shell side effects.
 """
@@ -21,13 +21,25 @@ SCHEMA_PATH = Path(__file__).resolve().with_name("llm_response_schema.json")
 STATUS_COMPLETE = "complete"
 STATUS_NEED_MORE_CONTEXT = "need_more_context"
 STATUS_INSUFFICIENT_CONTEXT = "insufficient_context"
+STATUS_DELEGATE_TO_MAESTRO = "delegate_to_maestro"
 
-LlmStatus = Literal["complete", "need_more_context", "insufficient_context"]
+LlmStatus = Literal[
+    "complete",
+    "need_more_context",
+    "insufficient_context",
+    "delegate_to_maestro",
+]
 VALID_STATUSES = frozenset(
-    {STATUS_COMPLETE, STATUS_NEED_MORE_CONTEXT, STATUS_INSUFFICIENT_CONTEXT}
+    {
+        STATUS_COMPLETE,
+        STATUS_NEED_MORE_CONTEXT,
+        STATUS_INSUFFICIENT_CONTEXT,
+        STATUS_DELEGATE_TO_MAESTRO,
+    }
 )
 
 ANSWER_MAX = 8000
+PROMPT_MAX = 8000
 
 _FENCE_RE = re.compile(
     r"^\s*```(?:json)?\s*(.*?)\s*```\s*$",
@@ -35,7 +47,16 @@ _FENCE_RE = re.compile(
 )
 
 _schema_cache: dict[str, Any] | None = None
+_schema_mtime: float | None = None
 _validator_cache: Any = None
+
+
+@dataclass(frozen=True)
+class MaestroRequest:
+    """Structured Maestro handoff hint from Qwen (VEGA validates; Maestro decides HOW)."""
+
+    kind: Literal["query", "work"]
+    prompt: str
 
 
 @dataclass(frozen=True)
@@ -44,11 +65,12 @@ class LlmResponse:
 
     status: LlmStatus
     answer: str | None
+    maestro_request: MaestroRequest | None = None
 
     @property
     def user_facing_answer(self) -> str | None:
-        """Text safe to show in the Response Panel (None when expanding context)."""
-        if self.status == STATUS_NEED_MORE_CONTEXT:
+        """Text safe to show in the Response Panel (None when expanding/delegating)."""
+        if self.status in {STATUS_NEED_MORE_CONTEXT, STATUS_DELEGATE_TO_MAESTRO}:
             return None
         return self.answer
 
@@ -64,21 +86,31 @@ class LlmResponseParseResult:
     raw_obj: dict[str, Any] | None = None
 
 
+def clear_llm_response_schema_cache() -> None:
+    """Drop schema/validator cache (tests / hot reload)."""
+    global _schema_cache, _schema_mtime, _validator_cache
+    _schema_cache = None
+    _schema_mtime = None
+    _validator_cache = None
+
+
 def load_llm_response_schema() -> dict[str, Any]:
-    """Load Draft 2020-12 schema from disk (cached)."""
-    global _schema_cache
-    if _schema_cache is None:
+    """Load Draft 2020-12 schema from disk (cached; reloads on mtime change)."""
+    global _schema_cache, _schema_mtime, _validator_cache
+    try:
+        mtime = SCHEMA_PATH.stat().st_mtime
+    except OSError:
+        mtime = None
+    if _schema_cache is None or mtime != _schema_mtime:
         with SCHEMA_PATH.open(encoding="utf-8") as fh:
             _schema_cache = json.load(fh)
+        _schema_mtime = mtime
+        _validator_cache = None
     return _schema_cache
 
 
 def ollama_format_schema() -> dict[str, Any]:
-    """Schema object for Ollama ``format`` (structured outputs).
-
-    Ollama accepts a JSON Schema object; conditional ``allOf``/``if`` rules are
-    enforced again locally after parse so garbage never counts as success.
-    """
+    """Schema object for Ollama ``format`` (structured outputs)."""
     return load_llm_response_schema()
 
 
@@ -97,6 +129,20 @@ def _validator() -> Any:
     Draft202012Validator.check_schema(schema)
     _validator_cache = Draft202012Validator(schema)
     return _validator_cache
+
+
+def _parse_maestro_request(raw: Any) -> MaestroRequest | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    kind = str(raw.get("kind") or "").strip().casefold()
+    prompt = str(raw.get("prompt") or "").strip()
+    if kind not in {"query", "work"} or not prompt:
+        return None
+    if len(prompt) > PROMPT_MAX:
+        prompt = prompt[:PROMPT_MAX].rstrip()
+    return MaestroRequest(kind=kind, prompt=prompt)  # type: ignore[arg-type]
 
 
 def validate_llm_response_obj(obj: Any) -> LlmResponseParseResult:
@@ -137,6 +183,8 @@ def validate_llm_response_obj(obj: Any) -> LlmResponseParseResult:
         )
 
     answer_raw = obj.get("answer")
+    maestro_raw = obj.get("maestro_request")
+
     if status == STATUS_NEED_MORE_CONTEXT:
         if answer_raw is not None:
             return LlmResponseParseResult(
@@ -145,9 +193,43 @@ def validate_llm_response_obj(obj: Any) -> LlmResponseParseResult:
                 reason="need_more_context requires answer=null",
                 raw_obj=obj,
             )
+        if maestro_raw is not None:
+            return LlmResponseParseResult(
+                ok=False,
+                response=None,
+                reason="need_more_context requires maestro_request=null",
+                raw_obj=obj,
+            )
         return LlmResponseParseResult(
             ok=True,
             response=LlmResponse(status=STATUS_NEED_MORE_CONTEXT, answer=None),
+            reason="ok",
+            raw_obj=obj,
+        )
+
+    if status == STATUS_DELEGATE_TO_MAESTRO:
+        if answer_raw is not None:
+            return LlmResponseParseResult(
+                ok=False,
+                response=None,
+                reason="delegate_to_maestro requires answer=null",
+                raw_obj=obj,
+            )
+        req = _parse_maestro_request(maestro_raw)
+        if req is None:
+            return LlmResponseParseResult(
+                ok=False,
+                response=None,
+                reason="delegate_to_maestro requires maestro_request.kind+prompt",
+                raw_obj=obj,
+            )
+        return LlmResponseParseResult(
+            ok=True,
+            response=LlmResponse(
+                status=STATUS_DELEGATE_TO_MAESTRO,
+                answer=None,
+                maestro_request=req,
+            ),
             reason="ok",
             raw_obj=obj,
         )
@@ -169,6 +251,13 @@ def validate_llm_response_obj(obj: Any) -> LlmResponseParseResult:
         )
     if len(answer) > ANSWER_MAX:
         answer = answer[:ANSWER_MAX].rstrip()
+    if maestro_raw is not None:
+        return LlmResponseParseResult(
+            ok=False,
+            response=None,
+            reason=f"{status} requires maestro_request=null",
+            raw_obj=obj,
+        )
 
     return LlmResponseParseResult(
         ok=True,
@@ -222,7 +311,7 @@ def parse_llm_response(text: str) -> LlmResponseParseResult:
         return LlmResponseParseResult(
             ok=False,
             response=None,
-            reason="model response was not valid JSON object",
+            reason="could not parse JSON object",
             raw_text=raw_text,
         )
     result = validate_llm_response_obj(obj)
