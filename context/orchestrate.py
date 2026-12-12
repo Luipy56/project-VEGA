@@ -33,6 +33,7 @@ from context.llm_response import (
     LlmResponse,
 )
 from context.ollama_client import OllamaClient, StructuredChatResult
+from listen.logging_util import log_event
 from context.retrieve import (
     DEFAULT_MAX_INITIAL_CONTEXT_CHARS,
     DEFAULT_MIN_FRAGMENTS,
@@ -117,18 +118,35 @@ _RECALL_CUES: tuple[str, ...] = (
     "what did i",
     "what have i",
     "what were we",
+    "what number",
+    "which number",
+    "the number",
+    "number did i",
+    "number i just",
+    "number i said",
     "remind me",
     "catch me up",
     "train of thought",
     "where was i",
     "i was saying",
     "i said",
+    "i just said",
+    "just say",
     "we were talking",
     "we were discussing",
     "que estaba",
     "que estabamos",
     "que dije",
     "que he dicho",
+    "que numero",
+    "cual numero",
+    "el numero",
+    "numero dije",
+    "numero que dije",
+    "numero acababa",
+    "numero acabo",
+    "acababa de decir",
+    "acabo de decir",
     "de que habla",
     "recuerdame",
     "se me fue el hilo",
@@ -554,6 +572,16 @@ def orchestrate_llm_query(
     cap = max(1, min(int(max_iterations), MAX_LLM_ITERATIONS))
     snapshot = _buffer_snapshot(buffer)
     pack = _initial_pack(snapshot, cleaned, now=_clock_now(buffer))
+    log_event(
+        "orch",
+        "orch.pack",
+        level="INFO",
+        selection_mode=pack.selection_mode,
+        want_history=needs_historical_context(cleaned),
+        context_chars=len(pack.context_block or ""),
+        fragment_count=len(pack.fragments),
+        query_len=len(cleaned),
+    )
     phases: list[str] = []
     total_ms = 0.0
     last_raw: dict[str, Any] | None = None
