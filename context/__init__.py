@@ -58,6 +58,7 @@ from context.intent_route import (
     ROUTE_UNKNOWN,
     TopLevelRoute,
     classify_top_level_route,
+    route_request,
 )
 from context.orchestrate import (
     FINAL_ITERATION_INSTRUCTION,
@@ -163,6 +164,7 @@ __all__ = [
     "build_structured_llm_payload",
     "clamp_retention_minutes",
     "classify_top_level_route",
+    "route_request",
     "clear_orchestration_conversation",
     "clear_trusted_prompt_cache",
     "format_for_prompt",

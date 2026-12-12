@@ -24,7 +24,7 @@ from context.intent_route import (
     ROUTE_LLM,
     ROUTE_UNKNOWN,
     TopLevelRoute,
-    classify_top_level_route,
+    route_request,
 )
 from context.maestro_client import VemaConfig, maestro_client_from_mapping
 from context.orchestrate import orchestrate_llm_query
@@ -484,7 +484,7 @@ class CommandService:
             )
 
         if decision.status == "error":
-            top_err = classify_top_level_route(
+            top_err = route_request(
                 text,
                 laya_accepted=False,
                 laya_intent=decision.intent,
@@ -507,9 +507,9 @@ class CommandService:
             )
 
         if decision.status != "accepted" or decision.intent is None:
-            # Tool-first miss: binary route → llm / VEMA / unknown.
+            # LLM-first after conservative Laya: miss → llm (VEMA allowlist first).
             # llm → bounded orchestration (hybrid retrieve + ≤3 structured calls).
-            top = classify_top_level_route(
+            top = route_request(
                 text,
                 laya_accepted=False,
                 laya_intent=decision.intent,
@@ -553,7 +553,7 @@ class CommandService:
             )
 
         intent = decision.intent
-        top_tool = classify_top_level_route(
+        top_tool = route_request(
             text,
             laya_accepted=True,
             laya_intent=intent,

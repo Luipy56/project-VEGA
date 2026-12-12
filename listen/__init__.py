@@ -7,7 +7,7 @@ from listen.extended_control import (
     is_start_remainder,
 )
 from listen.manager import AlwaysListenManager
-from listen.wake import WakeDecision, extract_command
+from listen.wake import WAKE_WORDS, WakeDecision, extract_command
 
 __all__ = [
     "ActiveRequestBuffer",
@@ -15,6 +15,7 @@ __all__ = [
     "ControlDecision",
     "WakeDecision",
     "classify_control",
+    "WAKE_WORDS",
     "extract_command",
     "is_start_remainder",
 ]

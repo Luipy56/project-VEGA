@@ -2,6 +2,8 @@
 
 Detect start / finish / cancel on normalized ASR finals. Content mid-sentence is
 never treated as start; finish may trail content on the last fragment.
+
+Wake names come from ``listen.wake.WAKE_WORDS`` (VEGA + JARVIS).
 """
 
 from __future__ import annotations
@@ -10,6 +12,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from typing import Literal
+
+from listen.wake import WAKE_WORDS
 
 ControlKind = Literal["start", "finish", "cancel", "none"]
 
@@ -33,22 +37,26 @@ def _fold(text: str) -> str:
 def _collapse(text: str) -> str:
     folded = _fold(text)
     folded = folded.replace("¿", "").replace("¡", "")
-    folded = re.sub(r"[\"'«»]", "", folded)
+    folded = re.sub(r"[\"\'«»]", "", folded)
     folded = re.sub(r"\s+", " ", folded).strip()
     return folded
 
 
+_WAKE_ALT = "|".join(re.escape(w) for w in WAKE_WORDS)
+_WAKE_ONLY = frozenset(WAKE_WORDS)
+
+
 _START = (
-    re.compile(r"^vega\s*[,:]?\s*escucha\s+esto\s*[.!?]*$"),
-    re.compile(r"^escucha\s*[,:]?\s*vega\s*[.!?]*$"),
-    re.compile(r"^escuchame\s*[,:]?\s*vega\s*[.!?]*$"),
-    re.compile(r"^escucha\s+esto\s*[,:]?\s*vega\s*[.!?]*$"),
+    re.compile(rf"^({_WAKE_ALT})\s*[,:]?\s*escucha\s+esto\s*[.!?]*$"),
+    re.compile(rf"^escucha\s*[,:]?\s*({_WAKE_ALT})\s*[.!?]*$"),
+    re.compile(rf"^escuchame\s*[,:]?\s*({_WAKE_ALT})\s*[.!?]*$"),
+    re.compile(rf"^escucha\s+esto\s*[,:]?\s*({_WAKE_ALT})\s*[.!?]*$"),
 )
 
-_CANCEL = re.compile(r"^vega\s*[,:]?\s*cancela(?:r)?\s*[.!?]*$")
-_FINISH_FULL = re.compile(r"^vega\s*[,:]?\s*he\s+terminado\s*[.!?]*$")
-_FINISH_TRAIL_VEGA_ORIG = re.compile(
-    r"^(?P<body>.+?)\s+vega\s*[,:]?\s*he\s+terminado\s*[.!?]*$",
+_CANCEL = re.compile(rf"^({_WAKE_ALT})\s*[,:]?\s*cancela(?:r)?\s*[.!?]*$")
+_FINISH_FULL = re.compile(rf"^({_WAKE_ALT})\s*[,:]?\s*he\s+terminado\s*[.!?]*$")
+_FINISH_TRAIL_WAKE_ORIG = re.compile(
+    rf"^(?P<body>.+?)\s+({_WAKE_ALT})\s*[,:]?\s*he\s+terminado\s*[.!?]*$",
     re.IGNORECASE,
 )
 _FINISH_TRAIL_ORIG = re.compile(
@@ -56,7 +64,7 @@ _FINISH_TRAIL_ORIG = re.compile(
     re.IGNORECASE,
 )
 
-# After Apple wake-only "VEGA" arm, the next final may be only the start remainder.
+# After Apple wake-only arm, the next final may be only the start remainder.
 _START_REMAINDER = (
     re.compile(r"^escucha\s+esto\s*[.!?]*$"),
     re.compile(r"^escuchame\s*[.!?]*$"),
@@ -64,10 +72,11 @@ _START_REMAINDER = (
 
 
 def is_start_remainder(text: str) -> bool:
-    """True when text completes Extended start after a wake-only VEGA arm.
+    """True when text completes Extended start after a wake-only arm.
 
-    Apple silence restarts often emit ``VEGA`` then ``escucha esto`` as two
-    finals; without this, wake-arm would treat the remainder as a short command.
+    Apple silence restarts often emit ``VEGA`` / ``JARVIS`` then ``escucha esto``
+    as two finals; without this, wake-arm would treat the remainder as a short
+    command.
     """
     norm = _collapse(text)
     if not norm:
@@ -94,14 +103,14 @@ def classify_control(text: str, *, capturing: bool = False) -> ControlDecision:
             return ControlDecision("cancel", reason="cancel")
         if _FINISH_FULL.match(norm):
             return ControlDecision("finish", content="", reason="finish")
-        m = _FINISH_TRAIL_VEGA_ORIG.match(raw)
+        m = _FINISH_TRAIL_WAKE_ORIG.match(raw)
         if m:
-            body = (m.group("body") or "").strip(" \t,.;:!?-\"'«»¿¡")
+            body = (m.group("body") or "").strip(" \t,.;:!?-\"\'«»¿¡")
             return ControlDecision("finish", content=body, reason="finish_trail")
         m = _FINISH_TRAIL_ORIG.match(raw)
         if m:
-            body = (m.group("body") or "").strip(" \t,.;:!?-\"'«»¿¡")
-            if body and _collapse(body) != "vega":
+            body = (m.group("body") or "").strip(" \t,.;:!?-\"\'«»¿¡")
+            if body and _collapse(body) not in _WAKE_ONLY:
                 return ControlDecision("finish", content=body, reason="finish_trail")
         for pat in _START:
             if pat.match(norm):

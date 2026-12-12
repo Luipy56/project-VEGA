@@ -260,11 +260,17 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
         // Re-applied on every beginSession() (including silence restarts).
         request.contextualStrings = [
             "Vega",
+            "Jarvis",
             "Oye Vega",
+            "Oye Jarvis",
             "Hey Vega",
+            "Hey Jarvis",
+            "Escúchame Vega",
+            "Escúchame Jarvis",
+            "Escucha Vega",
+            "Escucha Jarvis",
             "escucha esto",
             "Escúchame",
-            "Escucha Vega",
             "he terminado",
             "cancela",
         ]

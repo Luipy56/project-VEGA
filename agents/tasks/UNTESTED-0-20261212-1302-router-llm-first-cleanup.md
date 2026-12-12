@@ -1,7 +1,7 @@
 # FEAT-0-20261212-1302-router-llm-first-cleanup
 
 ## Meta
-- **Status:** new
+- **Status:** untested (unit tests green; mic smoke pending)
 - **Priority:** P0
 - **Depends on:** none
 - **Catalog project:** project-VEGA

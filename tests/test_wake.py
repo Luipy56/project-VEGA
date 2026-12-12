@@ -49,5 +49,38 @@ class LocaleConfigTests(unittest.TestCase):
         self.assertEqual(normalize_engine("apple"), "apple")
 
 
+
+
+class JarvisWakeTests(unittest.TestCase):
+    def test_jarvis_open_chrome(self):
+        d = extract_command("Jarvis, open Chrome")
+        self.assertTrue(d.activated)
+        self.assertEqual(d.command.lower(), "open chrome")
+
+    def test_jarvis_anywhere(self):
+        d = extract_command("Abre Chrome, Jarvis")
+        self.assertTrue(d.activated)
+        self.assertEqual(d.command, "Abre Chrome")
+
+    def test_jarvis_only(self):
+        d = extract_command("JARVIS")
+        self.assertFalse(d.activated)
+        self.assertEqual(d.reason, "wake_only")
+
+    def test_jarvisville_ignored(self):
+        d = extract_command("Jarvisville")
+        self.assertFalse(d.activated)
+
+    def test_pega_not_wake(self):
+        d = extract_command("Pega, open Chrome")
+        self.assertFalse(d.activated)
+
+    def test_both_wakes_strip_once(self):
+        d = extract_command("Vega jarvis abre Chrome")
+        self.assertTrue(d.activated)
+        # First match removed only; remaining may still contain the other name.
+        self.assertIsNotNone(d.command)
+        self.assertEqual(d.command.count("Vega") + d.command.count("vega"), 0)
+
 if __name__ == "__main__":
     unittest.main()

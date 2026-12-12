@@ -111,48 +111,48 @@
 {"text": "recuérdame de qué hablaba", "expect_route": "llm", "lang": "es", "split": "heldout"}
 {"text": "VEGA what did I say", "expect_route": "llm", "lang": "en", "split": "heldout"}
 {"text": "VEGA qué he dicho", "expect_route": "llm", "lang": "es", "split": "heldout"}
-{"text": "don't open Chrome", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "VEGA, don't open Chrome", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "do not open Terminal", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "never mute the volume", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "open Safari", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "launch Firefox", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "open Slack", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "run this shell command", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "set volume to 37 percent", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "open Chrome and mute", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "open Chrome then Terminal", "expect_route": "unknown", "lang": "en", "split": "train"}
+{"text": "don't open Chrome", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "VEGA, don't open Chrome", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "do not open Terminal", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "never mute the volume", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "open Safari", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "launch Firefox", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "open Slack", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "run this shell command", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "set volume to 37 percent", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "open Chrome and mute", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "open Chrome then Terminal", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
 {"text": "asdf qwer zxcv", "expect_route": "llm", "lang": "en", "split": "train", "note": " soft miss → llm default"}
 {"text": "maybe something", "expect_route": "llm", "lang": "en", "split": "train", "note": " soft miss → llm default"}
-{"text": "cancel that", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "never mind", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "ignore that", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "no abras Chrome", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "VEGA no abras Chrome", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "no abrir Terminal", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "nunca silencies el volumen", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "abre Safari", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "abre Firefox", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "abre Slack", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "ejecuta este comando", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "pon el volumen al 40 por ciento", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "abre Chrome y silencia", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "no quiero", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "cancela", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "olvídalo", "expect_route": "unknown", "lang": "es", "split": "train"}
+{"text": "cancel that", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "never mind", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "ignore that", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "no abras Chrome", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "VEGA no abras Chrome", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "no abrir Terminal", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "nunca silencies el volumen", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "abre Safari", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "abre Firefox", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "abre Slack", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "ejecuta este comando", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "pon el volumen al 40 por ciento", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "abre Chrome y silencia", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "no quiero", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "cancela", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "olvídalo", "expect_route": "llm", "lang": "es", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
 {"text": "mmm no sé", "expect_route": "llm", "lang": "es", "split": "train", "note": " soft miss → llm default"}
-{"text": "open Notion please", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "start Spotify", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "do not launch Chrome", "expect_route": "unknown", "lang": "en", "split": "heldout"}
-{"text": "open Docker Desktop", "expect_route": "unknown", "lang": "en", "split": "heldout"}
-{"text": "please open Teams", "expect_route": "unknown", "lang": "en", "split": "heldout"}
-{"text": "volume to 12%", "expect_route": "unknown", "lang": "en", "split": "heldout"}
-{"text": "no lances Chrome", "expect_route": "unknown", "lang": "es", "split": "heldout"}
-{"text": "abre Notion", "expect_route": "unknown", "lang": "es", "split": "heldout"}
-{"text": "abre Spotify", "expect_route": "unknown", "lang": "es", "split": "heldout"}
-{"text": "volumen al 25 por ciento", "expect_route": "unknown", "lang": "es", "split": "heldout"}
-{"text": "open Chrome or maybe explain transformers", "expect_route": "unknown", "lang": "en", "split": "train", "note": "ambiguous/multi"}
-{"text": "what was I saying and open Chrome", "expect_route": "unknown", "lang": "en", "split": "train", "note": "ambiguous/multi"}
-{"text": "abre Chrome o explícame transformers", "expect_route": "unknown", "lang": "es", "split": "train", "note": "ambiguous/multi"}
+{"text": "open Notion please", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "start Spotify", "expect_route": "llm", "lang": "en", "split": "train", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "do not launch Chrome", "expect_route": "llm", "lang": "en", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "open Docker Desktop", "expect_route": "llm", "lang": "en", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "please open Teams", "expect_route": "llm", "lang": "en", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "volume to 12%", "expect_route": "llm", "lang": "en", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "no lances Chrome", "expect_route": "llm", "lang": "es", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "abre Notion", "expect_route": "llm", "lang": "es", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "abre Spotify", "expect_route": "llm", "lang": "es", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "volumen al 25 por ciento", "expect_route": "llm", "lang": "es", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "open Chrome or maybe explain transformers", "expect_route": "llm", "lang": "en", "split": "train", "note": "ambiguous/multi | relabelled llm-first (FEAT 1302)"}
+{"text": "what was I saying and open Chrome", "expect_route": "llm", "lang": "en", "split": "train", "note": "ambiguous/multi | relabelled llm-first (FEAT 1302)"}
+{"text": "abre Chrome o explícame transformers", "expect_route": "llm", "lang": "es", "split": "train", "note": "ambiguous/multi | relabelled llm-first (FEAT 1302)"}
 {"text": "VEGA um", "expect_route": "llm", "lang": "en", "split": "heldout", "note": "ambiguous/multi soft miss → llm default"}
 {"text": "VEGA este", "expect_route": "llm", "lang": "es", "split": "heldout", "note": "ambiguous/multi soft miss → llm default"}

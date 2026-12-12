@@ -164,9 +164,13 @@ class ToolRegressionE2E(unittest.TestCase):
 
 
 class NegationE2E(unittest.TestCase):
-    def test_negation_rejects_without_tools_or_llm(self) -> None:
+    def test_negation_goes_llm_without_tools(self) -> None:
         service = CommandService(load_config(ROOT / "config.toml"))
         fake = MagicMock()
+        fake.chat_structured.return_value = _structured(
+            STATUS_COMPLETE,
+            "Understood - I will not open Chrome.",
+        )
         service.attach_context(None, ollama_client=fake)
         handle = service.begin_request(execute_allowed=True)
         assert handle is not None
@@ -183,12 +187,11 @@ class NegationE2E(unittest.TestCase):
                     execute_now=lambda: True,
                 )
         service.clear_active(handle)
-        self.assertEqual(outcome.state, "Rejected")
-        self.assertEqual(outcome.route, ROUTE_UNKNOWN)
+        self.assertEqual(outcome.state, "Completed")
+        self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
         dispatch_mock.assert_not_called()
-        fake.chat_structured.assert_not_called()
-        fake.chat.assert_not_called()
+        fake.chat_structured.assert_called()
 
 
 class GeneralLlmE2E(unittest.TestCase):

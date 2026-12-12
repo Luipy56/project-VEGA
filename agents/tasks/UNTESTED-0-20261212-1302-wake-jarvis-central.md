@@ -1,7 +1,7 @@
 # FEAT-0-20261212-1302-wake-jarvis-central
 
 ## Meta
-- **Status:** new
+- **Status:** untested (unit tests green; mic smoke pending)
 - **Priority:** P0
 - **Depends on:** FEAT router-llm-first-cleanup (may proceed in parallel after
   wake API is stable)

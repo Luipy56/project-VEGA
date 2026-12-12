@@ -88,9 +88,11 @@ class ClassifyRouteTests(unittest.TestCase):
             ("VEGA, explain what a transformer is", ROUTE_LLM),
             ("what was I saying", ROUTE_LLM),
             ("VEGA, what was I saying?", ROUTE_LLM),
-            ("don't open Chrome", ROUTE_UNKNOWN),
-            ("VEGA, don't open Chrome", ROUTE_UNKNOWN),
-            ("no abras Chrome", ROUTE_UNKNOWN),
+            ("don't open Chrome", ROUTE_LLM),
+            ("VEGA, don't open Chrome", ROUTE_LLM),
+            ("no abras Chrome", ROUTE_LLM),
+            ("abre Firefox", ROUTE_LLM),
+            ("continua con lo anterior", ROUTE_LLM),
         ]
         for text, expect in cases:
             with self.subTest(text=text):
@@ -114,14 +116,13 @@ class ClassifyRouteTests(unittest.TestCase):
         self.assertEqual(got.route, ROUTE_LLM)
         self.assertIn("laya miss", got.reason.casefold())
 
-    def test_percent_volume_stays_unknown(self) -> None:
+    def test_percent_volume_goes_llm_no_tool(self) -> None:
         got = classify_top_level_route("volume to 12%", laya_accepted=False)
-        self.assertEqual(got.route, ROUTE_UNKNOWN)
+        self.assertEqual(got.route, ROUTE_LLM)
 
-    def test_vema_is_unknown_among_three(self) -> None:
+    def test_maestro_phrasing_defaults_to_llm(self) -> None:
         got = classify_top_level_route("ask Maestro to summarize", laya_accepted=False)
-        self.assertEqual(got.route, ROUTE_UNKNOWN)
-        self.assertIn("vema", got.reason.casefold())
+        self.assertEqual(got.route, ROUTE_LLM)
 
     def test_dataset_files_exist_and_size(self) -> None:
         path = ROOT / "tests" / "eval_laya_routes.jsonl"
@@ -212,10 +213,18 @@ class CommandServiceGeneralTests(unittest.TestCase):
         fake_ollama.chat_structured.assert_called_once()
         kwargs = fake_ollama.chat_structured.call_args
         system = kwargs.kwargs.get("system") or kwargs[1].get("system")
-        self.assertEqual(system, ORCHESTRATION_SYSTEM_PROMPT)
+        self.assertIsInstance(system, str)
+        self.assertIn("Never invent or execute tool calls", system)
+        # Transport line is injected from config (may say live/disabled).
+        self.assertTrue(
+            "disabled" in system.casefold() or "live transport" in system.casefold()
+        )
 
     def test_negation_does_not_execute(self) -> None:
         fake_ollama = MagicMock()
+        fake_ollama.chat_structured.return_value = _ok_structured(
+            "Understood - I will not open Chrome."
+        )
         self.service.attach_context(None, ollama_client=fake_ollama)
         handle = self.service.begin_request(execute_allowed=True)
         assert handle is not None
@@ -228,11 +237,11 @@ class CommandServiceGeneralTests(unittest.TestCase):
                     execute_now=lambda: True,
                 )
         self.service.clear_active(handle)
-        self.assertEqual(outcome.state, "Rejected")
-        self.assertEqual(outcome.route, ROUTE_UNKNOWN)
+        self.assertEqual(outcome.state, "Completed")
+        self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
         dispatch_mock.assert_not_called()
-        fake_ollama.chat.assert_not_called()
+        fake_ollama.chat_structured.assert_called_once()
 
     def test_tool_accept_sets_local_tool_route(self) -> None:
         handle = self.service.begin_request(execute_allowed=False)

@@ -20,13 +20,13 @@
 {"text": "recuérdame de qué hablaba", "expect_route": "llm", "lang": "es", "split": "heldout"}
 {"text": "VEGA what did I say", "expect_route": "llm", "lang": "en", "split": "heldout"}
 {"text": "VEGA qué he dicho", "expect_route": "llm", "lang": "es", "split": "heldout"}
-{"text": "do not launch Chrome", "expect_route": "unknown", "lang": "en", "split": "heldout"}
-{"text": "open Docker Desktop", "expect_route": "unknown", "lang": "en", "split": "heldout"}
-{"text": "please open Teams", "expect_route": "unknown", "lang": "en", "split": "heldout"}
-{"text": "volume to 12%", "expect_route": "unknown", "lang": "en", "split": "heldout"}
-{"text": "no lances Chrome", "expect_route": "unknown", "lang": "es", "split": "heldout"}
-{"text": "abre Notion", "expect_route": "unknown", "lang": "es", "split": "heldout"}
-{"text": "abre Spotify", "expect_route": "unknown", "lang": "es", "split": "heldout"}
-{"text": "volumen al 25 por ciento", "expect_route": "unknown", "lang": "es", "split": "heldout"}
+{"text": "do not launch Chrome", "expect_route": "llm", "lang": "en", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "open Docker Desktop", "expect_route": "llm", "lang": "en", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "please open Teams", "expect_route": "llm", "lang": "en", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "volume to 12%", "expect_route": "llm", "lang": "en", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "no lances Chrome", "expect_route": "llm", "lang": "es", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "abre Notion", "expect_route": "llm", "lang": "es", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "abre Spotify", "expect_route": "llm", "lang": "es", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
+{"text": "volumen al 25 por ciento", "expect_route": "llm", "lang": "es", "split": "heldout", "note": " | relabelled llm-first (FEAT 1302)"}
 {"text": "VEGA um", "expect_route": "llm", "lang": "en", "split": "heldout", "note": "ambiguous/multi soft miss → llm default"}
 {"text": "VEGA este", "expect_route": "llm", "lang": "es", "split": "heldout", "note": "ambiguous/multi soft miss → llm default"}

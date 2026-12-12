@@ -20,6 +20,11 @@ class ControlPhraseTests(unittest.TestCase):
             "Escúchame, VEGA",
             "vega escucha esto",
             "escucha esto, vega",
+            "Jarvis, escucha esto",
+            "Escucha, Jarvis",
+            "Escúchame, Jarvis",
+            "jarvis escucha esto",
+            "escucha esto, jarvis",
         ):
             hit = classify_control(phrase, capturing=False)
             self.assertEqual(hit.kind, "start", phrase)
@@ -53,6 +58,12 @@ class ControlPhraseTests(unittest.TestCase):
         )
         self.assertEqual(
             classify_control("VEGA, cancelar", capturing=True).kind, "cancel"
+        )
+        self.assertEqual(
+            classify_control("Jarvis, he terminado", capturing=True).kind, "finish"
+        )
+        self.assertEqual(
+            classify_control("Jarvis, cancela", capturing=True).kind, "cancel"
         )
 
     def test_finish_trailing_content(self) -> None:

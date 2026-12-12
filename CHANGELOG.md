@@ -4,6 +4,17 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.62] — 2026-12-12
+
+### Changed
+- **LLM-first routing:** after wake / manual submit, Laya only decides supported
+  local tools; every other non-empty request goes to Qwen (no conversational
+  phrase allowlists in `intent_route`).
+- **Wake words:** centralized `WAKE_WORDS = (vega, jarvis)`; both names behave
+  identically for Always Listening and Extended Voice. No `pega` / ASR aliases.
+- Apple Speech `contextualStrings` include Vega + Jarvis hints.
+
+
 ### Fixed
 - Qwen Maestro identity + `delegate_to_maestro` (prompt v3 / schema 0.2); stub transport honesty.
 

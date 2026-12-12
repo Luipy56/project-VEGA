@@ -220,7 +220,8 @@ class ReminderPathMockedLlmTests(unittest.TestCase):
         fake_ollama.chat_structured.assert_called_once()
         kwargs = fake_ollama.chat_structured.call_args
         system = kwargs.kwargs.get("system") or kwargs[1].get("system")
-        self.assertEqual(system, ORCHESTRATION_SYSTEM_PROMPT)
+        self.assertIsInstance(system, str)
+        self.assertIn("Never invent or execute tool calls", system)
         user = (
             kwargs.args[0][0]["content"]
             if kwargs.args
