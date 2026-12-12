@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass
 
 DEFAULT_WAKE = "vega"
-DEFAULT_ALIASES: tuple[str, ...] = ("pega", "vega.", "hey vega", "ok vega")
+DEFAULT_ALIASES: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
