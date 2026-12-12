@@ -1,7 +1,7 @@
 """E2E: buffered speech + wake reminder via mocked local LLM (FEAT 0007 / 1406).
 
 Synthetic product timeline (10:20 noise → 10:30 explanation → 10:31 reminder)
-through TemporalBuffer → retrieve_recent_cluster → answer_context_query /
+through TemporalBuffer → retrieve_hybrid_initial → answer_context_query /
 CommandService. Never hits a live Ollama. FAIL if the prompt dumps the full
 retention window when older talk sits beyond hard_gap.
 """
@@ -21,10 +21,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from context.buffer import ContextConfig, TemporalBuffer  # noqa: E402
-from context.ollama_client import OllamaChatResult  # noqa: E402
+from context.intent_route import GENERAL_INTENT, ROUTE_LLM  # noqa: E402
+from context.llm_response import STATUS_COMPLETE, LlmResponse  # noqa: E402
+from context.ollama_client import OllamaChatResult, StructuredChatResult  # noqa: E402
+from context.orchestrate import ORCHESTRATION_SYSTEM_PROMPT  # noqa: E402
 from context.retrieve import format_for_prompt, retrieve_recent_cluster  # noqa: E402
 from context.router import (  # noqa: E402
-    CONTEXT_INTENT,
     SYSTEM_PROMPT,
     answer_context_query,
     build_user_prompt,
@@ -44,6 +46,18 @@ def _ok_chat(text: str) -> OllamaChatResult:
         reason="ok",
         raw={"message": {"content": text}},
         elapsed_ms=8.0,
+    )
+
+
+def _ok_structured(text: str) -> StructuredChatResult:
+    return StructuredChatResult(
+        ok=True,
+        response=LlmResponse(status=STATUS_COMPLETE, answer=text),
+        reason="ok",
+        text=text,
+        raw={"message": {"content": text}},
+        elapsed_ms=8.0,
+        parse=None,
     )
 
 
@@ -170,10 +184,11 @@ class ReminderPathMockedLlmTests(unittest.TestCase):
         # build_user_prompt must match what the client received.
         self.assertEqual(user, build_user_prompt("what was I saying", got.prompt_context))
 
-    def test_command_service_completed_reminder_no_dispatch(self) -> None:
+    def test_command_service_reminder_uses_orchestration_window_no_dispatch(self) -> None:
+        """Wake llm path: hybrid retrieve + structured chat; hard_gap still windows."""
         buf = _build_product_timeline_buffer()
         fake_ollama = MagicMock()
-        fake_ollama.chat.return_value = _ok_chat(REMINDER_REPLY)
+        fake_ollama.chat_structured.return_value = _ok_structured(REMINDER_REPLY)
 
         service = CommandService(load_config(ROOT / "config.toml"))
         service.attach_context(buf, ollama_client=fake_ollama)
@@ -197,13 +212,22 @@ class ReminderPathMockedLlmTests(unittest.TestCase):
         service.clear_active(handle)
 
         self.assertEqual(outcome.state, "Completed")
-        self.assertEqual(outcome.intent, CONTEXT_INTENT)
+        self.assertEqual(outcome.intent, GENERAL_INTENT)
+        self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
         self.assertEqual(outcome.result_text, REMINDER_REPLY)
         dispatch_mock.assert_not_called()
-        fake_ollama.chat.assert_called_once()
-
-        user = fake_ollama.chat.call_args.args[0][0]["content"]
+        fake_ollama.chat_structured.assert_called_once()
+        kwargs = fake_ollama.chat_structured.call_args
+        system = kwargs.kwargs.get("system") or kwargs[1].get("system")
+        self.assertEqual(system, ORCHESTRATION_SYSTEM_PROMPT)
+        user = (
+            kwargs.args[0][0]["content"]
+            if kwargs.args
+            else kwargs.kwargs["messages"][0]["content"]
+        )
+        self.assertIn("what was i saying", user.casefold())
+        self.assertIn("UNTRUSTED TRANSCRIPT DATA", user)
         self.assertIn(IMPORTANT_A, user)
         self.assertNotIn(OLD_NOISE_A, user)
         self.assertNotIn(OLD_NOISE_B, user)

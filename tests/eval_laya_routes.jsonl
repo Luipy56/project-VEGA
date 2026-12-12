@@ -37,80 +37,80 @@
 {"text": "Pon la Terminal delante", "expect_route": "local_tool", "lang": "es", "split": "heldout"}
 {"text": "Sube volumen un poco", "expect_route": "local_tool", "lang": "es", "split": "heldout"}
 {"text": "Abre Finder por favor", "expect_route": "local_tool", "lang": "es", "split": "heldout"}
-{"text": "explain what a transformer is", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "VEGA, explain what a transformer is", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "what is a neural network", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "what's machine learning", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "tell me about quantum computing", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "define latency", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "why is the sky blue", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "how does HTTPS work", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "difference between TCP and UDP", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "summarize what recursion means", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "what is an API", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "explain RAG briefly", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "who is Ada Lovelace", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "meaning of idempotent", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "example of a hash function", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "compare SQL and NoSQL", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "hello VEGA", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "how are you", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "thanks", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "what is Docker used for", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "explica qué es un transformer", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "VEGA, explica qué es un transformer", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "qué es una red neuronal", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "qué significa latencia", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "por qué el cielo es azul", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "cómo funciona HTTPS", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "diferencia entre TCP y UDP", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "explícame qué es una API", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "cuéntame sobre la computación cuántica", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "define aprendizaje automático", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "quién fue Ada Lovelace", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "resumen de qué es la recursión", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "hola VEGA", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "cómo estás", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "gracias", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "qué es Docker", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "explane what a transformer is", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "wat is a transformer model", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "esplíca que es un transformel", "expect_route": "llm_general", "lang": "es", "split": "train"}
-{"text": "VEGA what is Ollama", "expect_route": "llm_general", "lang": "en", "split": "train"}
-{"text": "explain photosynthesis", "expect_route": "llm_general", "lang": "en", "split": "heldout"}
-{"text": "what is a mutex", "expect_route": "llm_general", "lang": "en", "split": "heldout"}
-{"text": "tell me about black holes", "expect_route": "llm_general", "lang": "en", "split": "heldout"}
-{"text": "VEGA why do LLMs hallucinate", "expect_route": "llm_general", "lang": "en", "split": "heldout"}
-{"text": "explica la fotosíntesis", "expect_route": "llm_general", "lang": "es", "split": "heldout"}
-{"text": "qué es un mutex", "expect_route": "llm_general", "lang": "es", "split": "heldout"}
-{"text": "habla de los agujeros negros", "expect_route": "llm_general", "lang": "es", "split": "heldout"}
-{"text": "VEGA cómo funciona un LLM", "expect_route": "llm_general", "lang": "es", "split": "heldout"}
-{"text": "what was I saying", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "VEGA, what was I saying?", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "what was I talking about", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "what did I say", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "remind me what I was saying", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "remind me what I said", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "catch me up", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "I lost my train of thought", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "where was I", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "what have I been saying", "expect_route": "llm_context", "lang": "en", "split": "train"}
-{"text": "qué estaba diciendo", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "VEGA qué estaba diciendo", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "qué estaba hablando", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "qué dije", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "recuérdame qué estaba diciendo", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "recuérdame qué dije", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "de qué hablaba", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "se me fue el hilo", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "perdí el hilo", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "dónde me quedé", "expect_route": "llm_context", "lang": "es", "split": "train"}
-{"text": "remind me what we were discussing", "expect_route": "llm_context", "lang": "en", "split": "heldout"}
-{"text": "lost my train of thought", "expect_route": "llm_context", "lang": "en", "split": "heldout"}
-{"text": "de qué estaba hablando", "expect_route": "llm_context", "lang": "es", "split": "heldout"}
-{"text": "recuérdame de qué hablaba", "expect_route": "llm_context", "lang": "es", "split": "heldout"}
-{"text": "VEGA what did I say", "expect_route": "llm_context", "lang": "en", "split": "heldout"}
-{"text": "VEGA qué he dicho", "expect_route": "llm_context", "lang": "es", "split": "heldout"}
+{"text": "explain what a transformer is", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "VEGA, explain what a transformer is", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "what is a neural network", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "what's machine learning", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "tell me about quantum computing", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "define latency", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "why is the sky blue", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "how does HTTPS work", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "difference between TCP and UDP", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "summarize what recursion means", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "what is an API", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "explain RAG briefly", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "who is Ada Lovelace", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "meaning of idempotent", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "example of a hash function", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "compare SQL and NoSQL", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "hello VEGA", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "how are you", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "thanks", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "what is Docker used for", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "explica qué es un transformer", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "VEGA, explica qué es un transformer", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "qué es una red neuronal", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "qué significa latencia", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "por qué el cielo es azul", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "cómo funciona HTTPS", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "diferencia entre TCP y UDP", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "explícame qué es una API", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "cuéntame sobre la computación cuántica", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "define aprendizaje automático", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "quién fue Ada Lovelace", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "resumen de qué es la recursión", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "hola VEGA", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "cómo estás", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "gracias", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "qué es Docker", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "explane what a transformer is", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "wat is a transformer model", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "esplíca que es un transformel", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "VEGA what is Ollama", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "explain photosynthesis", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "what is a mutex", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "tell me about black holes", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "VEGA why do LLMs hallucinate", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "explica la fotosíntesis", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "qué es un mutex", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "habla de los agujeros negros", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "VEGA cómo funciona un LLM", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "what was I saying", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "VEGA, what was I saying?", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "what was I talking about", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "what did I say", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "remind me what I was saying", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "remind me what I said", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "catch me up", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "I lost my train of thought", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "where was I", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "what have I been saying", "expect_route": "llm", "lang": "en", "split": "train"}
+{"text": "qué estaba diciendo", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "VEGA qué estaba diciendo", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "qué estaba hablando", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "qué dije", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "recuérdame qué estaba diciendo", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "recuérdame qué dije", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "de qué hablaba", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "se me fue el hilo", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "perdí el hilo", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "dónde me quedé", "expect_route": "llm", "lang": "es", "split": "train"}
+{"text": "remind me what we were discussing", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "lost my train of thought", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "de qué estaba hablando", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "recuérdame de qué hablaba", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "VEGA what did I say", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "VEGA qué he dicho", "expect_route": "llm", "lang": "es", "split": "heldout"}
 {"text": "don't open Chrome", "expect_route": "unknown", "lang": "en", "split": "train"}
 {"text": "VEGA, don't open Chrome", "expect_route": "unknown", "lang": "en", "split": "train"}
 {"text": "do not open Terminal", "expect_route": "unknown", "lang": "en", "split": "train"}

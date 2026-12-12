@@ -11,8 +11,11 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
+
+if TYPE_CHECKING:
+    from context.llm_response import LlmResponse, LlmResponseParseResult
 
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
 # Fallback when config omits ollama_model. Prefer config.toml; see docs/qwen35_9b_benchmark.md.
@@ -58,6 +61,19 @@ class OllamaChatResult:
     reason: str
     raw: dict[str, Any] | None
     elapsed_ms: float
+
+
+@dataclass(frozen=True)
+class StructuredChatResult:
+    """Validated LLM orchestration reply (schema parse + Ollama transport)."""
+
+    ok: bool
+    response: LlmResponse | None
+    reason: str
+    text: str
+    raw: dict[str, Any] | None
+    elapsed_ms: float
+    parse: LlmResponseParseResult | None = None
 
 
 def _assert_loopback(base_url: str) -> str:
@@ -167,14 +183,15 @@ class OllamaClient:
         think: bool | None = DEFAULT_THINK,
         keep_alive: Any = None,
         options: dict[str, Any] | None = None,
-        format: str | None = None,
+        format: str | dict[str, Any] | None = None,
     ) -> OllamaChatResult:
         """POST /api/chat with stream=false. Never raises.
 
         ``think`` defaults to False so Qwen 3.5 does not emit a long reasoning
         trace on the context/VEMA path (Ollama model default is often True).
         Pass ``think=True`` only when auditing reasoning. ``keep_alive`` /
-        ``options`` / ``format`` map to the Ollama chat API.
+        ``options`` / ``format`` map to the Ollama chat API. ``format`` may be
+        ``\"json\"`` or a JSON Schema object (structured outputs).
         """
         msgs: list[dict[str, str]] = []
         if system and system.strip():
@@ -194,9 +211,76 @@ class OllamaClient:
             body["keep_alive"] = keep_alive
         if options:
             body["options"] = options
-        if format:
+        if format is not None:
             body["format"] = format
         return self._completion("/api/chat", body, extract=_extract_chat_text)
+
+    def chat_structured(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        system: str | None = None,
+        think: bool | None = DEFAULT_THINK,
+        keep_alive: Any = None,
+        options: dict[str, Any] | None = None,
+        format: str | dict[str, Any] | None = None,
+    ) -> "StructuredChatResult":
+        """Chat with Ollama structured ``format`` + local LLM response validation.
+
+        Defaults ``format`` to the VEGA LLM response schema. Malformed JSON,
+        schema failures, timeouts, and transport errors yield ``ok=False`` —
+        never a successful user-facing answer. No tool/filesystem side effects.
+        """
+        from context.llm_response import (
+            LlmResponseParseResult,
+            ollama_format_schema,
+            parse_llm_response,
+        )
+
+        schema = ollama_format_schema() if format is None else format
+        chat = self.chat(
+            messages,
+            system=system,
+            think=think,
+            keep_alive=keep_alive,
+            options=options,
+            format=schema,
+        )
+        if not chat.ok:
+            return StructuredChatResult(
+                ok=False,
+                response=None,
+                reason=chat.reason or "ollama chat failed",
+                text=chat.text,
+                raw=chat.raw,
+                elapsed_ms=chat.elapsed_ms,
+                parse=LlmResponseParseResult(
+                    ok=False,
+                    response=None,
+                    reason=chat.reason or "ollama chat failed",
+                    raw_text=chat.text,
+                ),
+            )
+        parsed = parse_llm_response(chat.text)
+        if not parsed.ok or parsed.response is None:
+            return StructuredChatResult(
+                ok=False,
+                response=None,
+                reason=parsed.reason,
+                text=chat.text,
+                raw=chat.raw,
+                elapsed_ms=chat.elapsed_ms,
+                parse=parsed,
+            )
+        return StructuredChatResult(
+            ok=True,
+            response=parsed.response,
+            reason="ok",
+            text=chat.text,
+            raw=chat.raw,
+            elapsed_ms=chat.elapsed_ms,
+            parse=parsed,
+        )
 
     def generate(
         self,
@@ -206,7 +290,7 @@ class OllamaClient:
         think: bool | None = DEFAULT_THINK,
         keep_alive: Any = None,
         options: dict[str, Any] | None = None,
-        format: str | None = None,
+        format: str | dict[str, Any] | None = None,
     ) -> OllamaChatResult:
         """POST /api/generate with stream=false. Never raises.
 
@@ -226,7 +310,7 @@ class OllamaClient:
             body["keep_alive"] = keep_alive
         if options:
             body["options"] = options
-        if format:
+        if format is not None:
             body["format"] = format
         return self._completion("/api/generate", body, extract=_extract_generate_text)
 

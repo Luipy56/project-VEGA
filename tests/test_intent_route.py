@@ -1,4 +1,4 @@
-"""Offline tests for top-level intent routes + general Qwen path (FEAT 2401)."""
+"""Offline tests for binary top-level intent routes + general Qwen path (FEAT 2501)."""
 
 from __future__ import annotations
 
@@ -15,13 +15,14 @@ if str(ROOT) not in sys.path:
 
 from context.intent_route import (  # noqa: E402
     GENERAL_INTENT,
-    ROUTE_LLM_CONTEXT,
-    ROUTE_LLM_GENERAL,
+    ROUTE_LLM,
     ROUTE_LOCAL_TOOL,
     ROUTE_UNKNOWN,
     classify_top_level_route,
 )
-from context.ollama_client import OllamaChatResult  # noqa: E402
+from context.llm_response import STATUS_COMPLETE, LlmResponse  # noqa: E402
+from context.ollama_client import OllamaChatResult, StructuredChatResult  # noqa: E402
+from context.orchestrate import ORCHESTRATION_SYSTEM_PROMPT  # noqa: E402
 from context.router import (  # noqa: E402
     GENERAL_SYSTEM_PROMPT,
     answer_general_query,
@@ -34,6 +35,20 @@ from response_panel import SOURCE_QWEN, build_response_panel  # noqa: E402
 def _ok_chat(text: str = "A transformer is a neural network architecture.") -> OllamaChatResult:
     return OllamaChatResult(
         ok=True, text=text, reason="ok", raw={"message": {"content": text}}, elapsed_ms=8.0
+    )
+
+
+def _ok_structured(
+    text: str = "A transformer is a neural network architecture.",
+) -> StructuredChatResult:
+    return StructuredChatResult(
+        ok=True,
+        response=LlmResponse(status=STATUS_COMPLETE, answer=text),
+        reason="ok",
+        text=text,
+        raw={"message": {"content": text}},
+        elapsed_ms=8.0,
+        parse=None,
     )
 
 
@@ -69,10 +84,10 @@ class ClassifyRouteTests(unittest.TestCase):
 
     def test_acceptance_criteria_utterances(self) -> None:
         cases = [
-            ("explain what a transformer is", ROUTE_LLM_GENERAL),
-            ("VEGA, explain what a transformer is", ROUTE_LLM_GENERAL),
-            ("what was I saying", ROUTE_LLM_CONTEXT),
-            ("VEGA, what was I saying?", ROUTE_LLM_CONTEXT),
+            ("explain what a transformer is", ROUTE_LLM),
+            ("VEGA, explain what a transformer is", ROUTE_LLM),
+            ("what was I saying", ROUTE_LLM),
+            ("VEGA, what was I saying?", ROUTE_LLM),
             ("don't open Chrome", ROUTE_UNKNOWN),
             ("VEGA, don't open Chrome", ROUTE_UNKNOWN),
             ("no abras Chrome", ROUTE_UNKNOWN),
@@ -82,14 +97,15 @@ class ClassifyRouteTests(unittest.TestCase):
                 got = classify_top_level_route(text, laya_accepted=False)
                 self.assertEqual(got.route, expect)
 
-    def test_expanded_context_phrases(self) -> None:
+    def test_context_phrases_are_llm_not_subclass(self) -> None:
         self.assertTrue(is_context_query("I lost my train of thought"))
         self.assertTrue(is_context_query("se me fue el hilo"))
         self.assertTrue(is_context_query("catch me up"))
         got = classify_top_level_route("catch me up", laya_accepted=False)
-        self.assertEqual(got.route, ROUTE_LLM_CONTEXT)
+        self.assertEqual(got.route, ROUTE_LLM)
+        self.assertNotEqual(got.route, "llm_context")
 
-    def test_vema_is_unknown_among_four(self) -> None:
+    def test_vema_is_unknown_among_three(self) -> None:
         got = classify_top_level_route("ask Maestro to summarize", laya_accepted=False)
         self.assertEqual(got.route, ROUTE_UNKNOWN)
         self.assertIn("vema", got.reason.casefold())
@@ -106,6 +122,10 @@ class ClassifyRouteTests(unittest.TestCase):
         self.assertGreaterEqual(len(rows), 100)
         self.assertGreaterEqual(len(held_rows), 20)
         self.assertTrue(all(r.get("split") == "heldout" for r in held_rows))
+        labels = {r.get("expect_route") for r in rows + held_rows}
+        self.assertTrue(labels <= {"local_tool", "llm", "unknown"})
+        self.assertNotIn("llm_general", labels)
+        self.assertNotIn("llm_context", labels)
 
 
 class AnswerGeneralTests(unittest.TestCase):
@@ -132,7 +152,7 @@ class CommandServiceGeneralTests(unittest.TestCase):
 
     def test_general_path_when_laya_rejects(self) -> None:
         fake_ollama = MagicMock()
-        fake_ollama.chat.return_value = _ok_chat()
+        fake_ollama.chat_structured.return_value = _ok_structured()
         self.service.attach_context(None, ollama_client=fake_ollama)
         handle = self.service.begin_request(execute_allowed=True)
         assert handle is not None
@@ -147,11 +167,39 @@ class CommandServiceGeneralTests(unittest.TestCase):
         self.service.clear_active(handle)
         self.assertEqual(outcome.state, "Completed")
         self.assertEqual(outcome.intent, GENERAL_INTENT)
-        self.assertEqual(outcome.route, ROUTE_LLM_GENERAL)
+        self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
         self.assertIn("transformer", outcome.result_text.casefold())
         dispatch_mock.assert_not_called()
-        fake_ollama.chat.assert_called_once()
+        fake_ollama.chat_structured.assert_called_once()
+
+    def test_context_phrase_uses_orchestration(self) -> None:
+        """FEAT 2504: reminder phrasing uses bounded orchestration (structured)."""
+        fake_ollama = MagicMock()
+        fake_ollama.chat_structured.return_value = _ok_structured(
+            "You were talking about transformers."
+        )
+        self.service.attach_context(None, ollama_client=fake_ollama)
+        handle = self.service.begin_request(execute_allowed=True)
+        assert handle is not None
+        decision = _FakeDecision(status="rejected", intent=None)
+        with patch.object(self.service.client, "decide", return_value=decision):
+            with patch("main.dispatch") as dispatch_mock:
+                outcome = self.service.process_text(
+                    "what was I saying",
+                    handle,
+                    execute_now=lambda: True,
+                )
+        self.service.clear_active(handle)
+        self.assertEqual(outcome.state, "Completed")
+        self.assertEqual(outcome.intent, GENERAL_INTENT)
+        self.assertEqual(outcome.route, ROUTE_LLM)
+        self.assertFalse(outcome.executed)
+        dispatch_mock.assert_not_called()
+        fake_ollama.chat_structured.assert_called_once()
+        kwargs = fake_ollama.chat_structured.call_args
+        system = kwargs.kwargs.get("system") or kwargs[1].get("system")
+        self.assertEqual(system, ORCHESTRATION_SYSTEM_PROMPT)
 
     def test_negation_does_not_execute(self) -> None:
         fake_ollama = MagicMock()

@@ -43,6 +43,11 @@ class ContextConfig:
     dedupe_seconds: float = 1.5
     max_fragments: int = 500
     max_chars: int = 80_000
+    # Hybrid initial retrieve (FEAT 2502); used by answer/orchestration callers.
+    min_fragments: int = 5
+    target_context_chars: int = 3200
+    max_initial_context_chars: int = 5600
+    estimated_chars_per_token: int = 4
 
     @classmethod
     def from_mapping(cls, raw: dict | None) -> ContextConfig:
@@ -55,6 +60,14 @@ class ContextConfig:
             dedupe_seconds=float(data.get("dedupe_seconds", 1.5)),
             max_fragments=int(data.get("max_fragments", 500)),
             max_chars=int(data.get("max_chars", 80_000)),
+            min_fragments=int(data.get("min_fragments", 5)),
+            target_context_chars=int(data.get("target_context_chars", 3200)),
+            max_initial_context_chars=int(
+                data.get("max_initial_context_chars", 5600)
+            ),
+            estimated_chars_per_token=int(
+                data.get("estimated_chars_per_token", 4)
+            ),
         )
 
 

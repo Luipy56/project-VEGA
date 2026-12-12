@@ -21,7 +21,13 @@ from speech.manager import MODE_DICTATION, MODE_WHISPER, SpeechManager, speech_d
 from listen.wake import extract_command
 from context.router import CONTEXT_INTENT, is_context_query
 from listen.manager import AlwaysListenManager
-from response_panel import build_response_panel
+from response_panel import (
+    SOURCE_QWEN,
+    build_orch_diagnostics,
+    build_response_panel,
+    map_orch_phase,
+    placeholder_for_phase,
+)
 from context import (
     ContextConfig,
     TemporalBuffer,
@@ -47,7 +53,8 @@ _INTENT_LABELS = {
     "volume_down": "Volume down",
     "volume_mute": "Mute volume",
     "context_reminder": "Context reminder",
-    "llm_general": "General answer",
+    "llm": "LLM answer",
+    "llm_general": "LLM answer",  # legacy alias (pre-2501)
     "vema_task": "Maestro task",
 }
 
@@ -358,12 +365,33 @@ class VegaApi:
         # Cancel active classify and any Whisper work.
         self.service.cancel()
         self.speech.cancel()
+        self.service.clear_orch_progress()
         with self._lock:
             handle = self._active_handle
             if handle is not None:
                 self.service.clear_active(handle)
                 self._active_handle = None
         return {"state": "Cancelled"}
+
+    def get_response_progress(self) -> dict[str, Any]:
+        """Poll orchestration phase for Response Panel (no evaluate_js).
+
+        Returns in-progress Thinking / Retrieving / Finalizing placeholders only
+        — never intermediate LLM drafts or buffer text.
+        """
+        snap = self.service.get_orch_progress()
+        active = bool(snap.get("active"))
+        raw_phase = snap.get("phase")
+        phase = map_orch_phase(str(raw_phase)) if active and raw_phase else None
+        return {
+            "active": active,
+            "phase": phase,
+            "iteration": int(snap.get("iteration") or 0),
+            "request_id": snap.get("request_id"),
+            "text": placeholder_for_phase(phase) if phase else "",
+            "source_label": "Qwen" if active else "",
+            "source": SOURCE_QWEN if active else "none",
+        }
 
     def set_details_open(self, open_: bool) -> None:
         window = self._window_holder.get("window")
@@ -393,6 +421,19 @@ class VegaApi:
             generative_model = str(
                 vema_raw.get("ollama_model") or ctx_raw.get("ollama_model") or ""
             ).strip()
+        orch = build_orch_diagnostics(
+            route=getattr(outcome, "route", None),
+            model=generative_model or None,
+            iterations=getattr(outcome, "orch_iterations", None),
+            context_chars=getattr(outcome, "orch_context_chars", None),
+            estimated_tokens=getattr(outcome, "orch_estimated_tokens", None),
+            latency_ms=float(outcome.tool_ms)
+            if panel.source in {"qwen", "maestro"} and outcome.tool_ms
+            else None,
+            final_status=getattr(outcome, "orch_status", None),
+            phases=getattr(outcome, "orch_phases", ()) or (),
+            reason=getattr(outcome, "orch_reason", None),
+        )
         details = {
             "confidence": outcome.confidence,
             "decide_ms": round(outcome.decide_ms, 1),
@@ -417,9 +458,14 @@ class VegaApi:
             if panel.source in {"qwen", "maestro"} and outcome.tool_ms
             else None,
             "request_id": request_id,
+            # Orch diagnostics — chars/tokens/status only; no buffer text.
+            **orch,
         }
         if details["route_confidence"] is not None:
             details["route_confidence"] = round(float(details["route_confidence"]), 3)
+        # Safety: never leak prompt/transcript dumps into Details JSON.
+        for banned in ("prompt_context", "buffer_text", "transcript_dump", "fragments"):
+            details.pop(banned, None)
         return {
             "state": outcome.state,
             "transcript": outcome.transcript,

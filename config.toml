@@ -56,6 +56,11 @@ hard_gap_seconds = 120
 dedupe_seconds = 1.5
 max_fragments = 500
 max_chars = 80000
+# Hybrid initial LLM context pack (FEAT 2502). No padding; hard_gap still bounds.
+min_fragments = 5
+target_context_chars = 3200
+max_initial_context_chars = 5600
+estimated_chars_per_token = 4
 # Local Ollama for Phase 2B context replies (not Ollaya Laya on :11435).
 # Loopback only; wake router calls after tool-first miss. Do not poll from listen hot path.
 ollama_base_url = "http://127.0.0.1:11434"

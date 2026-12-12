@@ -217,6 +217,10 @@ class TemporalBufferTests(unittest.TestCase):
         self.assertEqual(cfg.dedupe_seconds, 1.5)
         self.assertGreater(cfg.max_fragments, 0)
         self.assertGreater(cfg.max_chars, 0)
+        self.assertEqual(cfg.min_fragments, 5)
+        self.assertEqual(cfg.target_context_chars, 3200)
+        self.assertEqual(cfg.max_initial_context_chars, 5600)
+        self.assertEqual(cfg.estimated_chars_per_token, 4)
 
 
 if __name__ == "__main__":

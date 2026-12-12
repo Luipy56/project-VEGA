@@ -13,11 +13,19 @@ if str(ROOT) not in sys.path:
 
 from context.buffer import TemporalFragment
 from context.retrieve import (
+    DEFAULT_MAX_INITIAL_CONTEXT_CHARS,
+    DEFAULT_MIN_FRAGMENTS,
+    DEFAULT_TARGET_CONTEXT_CHARS,
     format_for_prompt,
+    retrieve_hybrid_initial,
     retrieve_last_segments,
     retrieve_near,
     retrieve_recent_cluster,
 )
+
+
+def _char_total(frags: list) -> int:
+    return sum(len(f.text) for f in frags)
 
 
 def _ts(hour: int, minute: int, second: int = 0) -> float:
@@ -137,6 +145,153 @@ class RetrieveRecentClusterTests(unittest.TestCase):
             retrieve_recent_cluster([], hard_gap_seconds=120.0),
             [],
         )
+
+
+class RetrieveHybridInitialTests(unittest.TestCase):
+    """FEAT 2502: min fragments + char target within hard_gap, no padding."""
+
+    def test_short_min_frags_expand_toward_target(self) -> None:
+        # Five short frags (~1400 chars) → keep expanding older until target.
+        short = "x" * 280  # 5 * 280 = 1400
+        older = "y" * 400
+        frags = [
+            _frag(1_000.0, older, 1),
+            _frag(1_010.0, older, 1),
+            _frag(1_020.0, older, 1),
+            _frag(1_030.0, older, 1),
+            _frag(1_040.0, older, 1),
+            _frag(1_050.0, short, 2),
+            _frag(1_051.0, short, 2),
+            _frag(1_052.0, short, 2),
+            _frag(1_053.0, short, 2),
+            _frag(1_054.0, short, 2),
+        ]
+        got = retrieve_hybrid_initial(
+            frags,
+            hard_gap_seconds=120.0,
+            min_fragments=5,
+            target_chars=3200,
+            max_chars=5600,
+        )
+        total = _char_total(got)
+        self.assertGreaterEqual(len(got), 5)
+        self.assertGreaterEqual(total, 3200)
+        self.assertLessEqual(total, 5600)
+        # Newest five alone are 1400; must have expanded into older "y" frags.
+        self.assertTrue(any(f.text.startswith("y") for f in got))
+
+    def test_only_1800_available_sends_all_no_pad(self) -> None:
+        # Entire hard-gap cluster is 1800 chars — return all, do not invent.
+        frags = [
+            _frag(1_000.0, "a" * 600, 1),
+            _frag(1_010.0, "b" * 600, 1),
+            _frag(1_020.0, "c" * 600, 1),
+        ]
+        got = retrieve_hybrid_initial(
+            frags,
+            hard_gap_seconds=120.0,
+            min_fragments=5,
+            target_chars=3200,
+            max_chars=5600,
+        )
+        self.assertEqual(len(got), 3)
+        self.assertEqual(_char_total(got), 1800)
+
+    def test_3250_ok_under_max_stops_at_target(self) -> None:
+        # Five frags totaling 3250: above soft target, under hard max → stop.
+        sizes = (650, 650, 650, 650, 650)  # 3250
+        frags = [
+            _frag(1_000.0 + i, "z" * n, 1) for i, n in enumerate(sizes)
+        ]
+        # Extra older content must not be pulled once target+min met.
+        frags = [_frag(900.0, "OLD" * 100, 1)] + frags
+        got = retrieve_hybrid_initial(
+            frags,
+            hard_gap_seconds=120.0,
+            min_fragments=5,
+            target_chars=3200,
+            max_chars=5600,
+        )
+        self.assertEqual(len(got), 5)
+        self.assertEqual(_char_total(got), 3250)
+        self.assertTrue(all(f.text.startswith("z") for f in got))
+
+    def test_hard_gap_stops_mix(self) -> None:
+        frags = [
+            _frag(1_000.0, "old " * 200, 1),  # 800 chars
+            _frag(1_005.0, "old2 " * 200, 1),
+            _frag(1_300.0, "new1 " * 100, 2),  # +295s gap
+            _frag(1_305.0, "new2 " * 100, 2),
+            _frag(1_310.0, "new3 " * 100, 2),
+            _frag(1_315.0, "new4 " * 100, 2),
+            _frag(1_320.0, "new5 " * 100, 2),
+        ]
+        got = retrieve_hybrid_initial(
+            frags,
+            hard_gap_seconds=120.0,
+            min_fragments=5,
+            target_chars=3200,
+            max_chars=5600,
+        )
+        texts = [f.text for f in got]
+        self.assertTrue(all(t.startswith("new") for t in texts))
+        self.assertFalse(any(t.startswith("old") for t in texts))
+
+    def test_never_exceed_max_chars(self) -> None:
+        frags = [
+            _frag(1_000.0 + i, "m" * 1000, 1) for i in range(10)
+        ]
+        got = retrieve_hybrid_initial(
+            frags,
+            hard_gap_seconds=120.0,
+            min_fragments=5,
+            target_chars=3200,
+            max_chars=5600,
+        )
+        self.assertLessEqual(_char_total(got), 5600)
+        # 5 * 1000 = 5000 >= target 3200 and >= min 5 → stop at 5.
+        self.assertEqual(len(got), 5)
+        self.assertEqual(_char_total(got), 5000)
+
+    def test_max_caps_before_sixth_fragment(self) -> None:
+        # Need more chars for target but sixth would exceed max.
+        frags = [
+            _frag(1_000.0, "a" * 1000, 1),
+            _frag(1_001.0, "b" * 1000, 1),
+            _frag(1_002.0, "c" * 1000, 1),
+            _frag(1_003.0, "d" * 1000, 1),
+            _frag(1_004.0, "e" * 1000, 1),
+            _frag(1_005.0, "f" * 1000, 1),
+        ]
+        # Force expand past target by setting target high and max 5500.
+        got = retrieve_hybrid_initial(
+            frags,
+            hard_gap_seconds=120.0,
+            min_fragments=5,
+            target_chars=6000,
+            max_chars=5500,
+        )
+        self.assertEqual(len(got), 5)
+        self.assertEqual(_char_total(got), 5000)
+
+    def test_empty_and_disabled_style_inputs(self) -> None:
+        self.assertEqual(
+            retrieve_hybrid_initial([], hard_gap_seconds=120.0),
+            [],
+        )
+        self.assertEqual(
+            retrieve_hybrid_initial(
+                [_frag(1.0, "x", 1)],
+                hard_gap_seconds=120.0,
+                max_chars=0,
+            ),
+            [],
+        )
+
+    def test_defaults_match_orchestration_brief(self) -> None:
+        self.assertEqual(DEFAULT_MIN_FRAGMENTS, 5)
+        self.assertEqual(DEFAULT_TARGET_CONTEXT_CHARS, 3200)
+        self.assertEqual(DEFAULT_MAX_INITIAL_CONTEXT_CHARS, 5600)
 
 
 class FormatForPromptTests(unittest.TestCase):

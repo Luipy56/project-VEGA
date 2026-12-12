@@ -21,7 +21,12 @@ from typing import Any, Mapping
 from context.buffer import TemporalBuffer
 from context.maestro_client import MaestroClient, MaestroClientError, VemaConfig
 from context.ollama_client import OllamaClient, OllamaConfig
-from context.retrieve import format_for_prompt, retrieve_recent_cluster
+from context.retrieve import (
+    DEFAULT_MAX_INITIAL_CONTEXT_CHARS,
+    format_for_prompt,
+    retrieve_hybrid_initial,
+    retrieve_recent_cluster,
+)
 from context.vema_sanitize import sanitize_for_maestro
 
 logger = logging.getLogger(__name__)
@@ -30,7 +35,7 @@ logger = logging.getLogger(__name__)
 CONTEXT_INTENT = "context_reminder"
 VEMA_INTENT = "vema_task"
 
-DEFAULT_MAX_PROMPT_CHARS = 4000
+DEFAULT_MAX_PROMPT_CHARS = DEFAULT_MAX_INITIAL_CONTEXT_CHARS
 DEFAULT_MAX_SEGMENTS = 8
 DEFAULT_VEMA_CONTEXT_CHARS = 2000
 
@@ -187,10 +192,15 @@ def answer_context_query(
     max_prompt_chars: int = DEFAULT_MAX_PROMPT_CHARS,
     max_segments: int | None = DEFAULT_MAX_SEGMENTS,
 ) -> ContextRouteResult:
-    """Retrieve recent cluster + Ollama chat. Never raises; never runs tools.
+    """Hybrid retrieve + Ollama chat. Never raises; never runs tools.
+
+    Uses ``retrieve_hybrid_initial`` (min fragments + char budgets within
+    hard_gap). ``max_segments`` is retained for call-site compatibility but
+    unused — fragment count is governed by ``ContextConfig.min_fragments``.
 
     Call only after Laya/tool classification did not accept an intent.
     """
+    del max_segments  # superseded by hybrid min_fragments (FEAT 2502)
     if not is_context_query(query):
         return ContextRouteResult(
             ok=False, text="", reason=REASON_NOT_CONTEXT, matched=False
@@ -207,14 +217,17 @@ def answer_context_query(
             ok=False, text="", reason=REASON_EMPTY, matched=True
         )
 
-    hard_gap = float(buffer.config.hard_gap_seconds)
-    cluster = retrieve_recent_cluster(
+    cfg = buffer.config
+    hard_gap = float(cfg.hard_gap_seconds)
+    pack_cap = min(int(max_prompt_chars), int(cfg.max_initial_context_chars))
+    cluster = retrieve_hybrid_initial(
         fragments,
         hard_gap_seconds=hard_gap,
-        max_segments=max_segments,
-        max_chars=max_prompt_chars,
+        min_fragments=int(cfg.min_fragments),
+        target_chars=int(cfg.target_context_chars),
+        max_chars=pack_cap,
     )
-    context_block = format_for_prompt(cluster, max_chars=max_prompt_chars)
+    context_block = format_for_prompt(cluster, max_chars=pack_cap)
     if not context_block.strip():
         return ContextRouteResult(
             ok=False, text="", reason=REASON_NO_RETRIEVAL, matched=True
@@ -280,7 +293,7 @@ def answer_general_query(
     """Qwen chat for general knowledge / conversational wakes. Never raises.
 
     Call only after Laya/tool classification did not accept an intent and the
-    top-level router selected ``llm_general``. Never dispatches tools.
+    top-level router selected ``llm``. Never dispatches tools.
     """
     cleaned = (query or "").strip()
     if not matched:

@@ -25,11 +25,28 @@
 
   const RESPONSE_PHASE_LABELS = {
     idle: "Idle",
-    generating: "Generating",
+    thinking: "Thinking",
+    retrieving: "Retrieving context",
+    finalizing: "Finalizing",
+    generating: "Thinking", // legacy alias
     completed: "Completed",
     failed: "Failed",
     timeout: "Timeout",
   };
+
+  const RESPONSE_PHASE_PLACEHOLDERS = {
+    thinking: "Thinking…",
+    retrieving: "Retrieving additional context…",
+    finalizing: "Finalizing…",
+    generating: "Thinking…",
+  };
+
+  const RESPONSE_IN_PROGRESS = new Set([
+    "thinking",
+    "retrieving",
+    "finalizing",
+    "generating",
+  ]);
 
   const els = {
     command: document.getElementById("command"),
@@ -148,6 +165,8 @@
   /** Monotonic token so stale async outcomes cannot overwrite a newer reply. */
   let responseGeneration = 0;
   let lastAppliedGeneration = 0;
+  /** Poll orchestration phase while submit() is in flight (no evaluate_js). */
+  let responseProgressTimer = null;
 
   function labelForIntent(intent) {
     if (!intent) return "—";
@@ -200,6 +219,9 @@
       case "loading_whisper":
       case "transcribing":
       case "generating":
+      case "thinking":
+      case "retrieving":
+      case "finalizing":
         return "warn";
       case "error":
       case "cancelled":
@@ -213,7 +235,37 @@
 
   function beginResponseGeneration() {
     responseGeneration += 1;
+    stopResponseProgressPoll();
     return responseGeneration;
+  }
+
+  function stopResponseProgressPoll() {
+    if (responseProgressTimer != null) {
+      clearInterval(responseProgressTimer);
+      responseProgressTimer = null;
+    }
+  }
+
+  function startResponseProgressPoll(generation) {
+    stopResponseProgressPoll();
+    responseProgressTimer = setInterval(async () => {
+      if (generation !== responseGeneration || !apiReady()) return;
+      try {
+        const snap = await window.pywebview.api.get_response_progress();
+        if (generation !== responseGeneration) return;
+        if (!snap || !snap.active || !snap.phase) return;
+        const phase = String(snap.phase).toLowerCase();
+        if (!RESPONSE_IN_PROGRESS.has(phase)) return;
+        setResponsePanel(
+          phase,
+          snap.text || RESPONSE_PHASE_PLACEHOLDERS[phase] || "",
+          snap.source_label || "Qwen",
+          generation
+        );
+      } catch (_) {
+        /* ignore poll errors while submit is in flight */
+      }
+    }, 200);
   }
 
   function setResponsePanel(phase, text, sourceLabel, generation) {
@@ -235,12 +287,18 @@
       els.responseSource.textContent = label;
     }
     if (els.responseBody) {
-      const body =
-        key === "generating"
-          ? text || "Generating…"
-          : text && String(text).length
-            ? String(text)
-            : "—";
+      let body;
+      if (RESPONSE_IN_PROGRESS.has(key)) {
+        // Never show intermediate LLM drafts during orchestration.
+        body =
+          RESPONSE_PHASE_PLACEHOLDERS[key] ||
+          text ||
+          "Thinking…";
+      } else if (text && String(text).length) {
+        body = String(text);
+      } else {
+        body = "—";
+      }
       els.responseBody.textContent = body;
     }
     return true;
@@ -453,7 +511,8 @@
     els.resultAction.textContent = "Deciding…";
     els.resultDetail.textContent = "Asking Ollaya";
     const gen = beginResponseGeneration();
-    setResponsePanel("generating", "Generating…", "", gen);
+    setResponsePanel("thinking", "Thinking…", "", gen);
+    startResponseProgressPoll(gen);
 
     try {
       const outcome = await window.pywebview.api.submit(text, !!els.execute.checked);
@@ -487,6 +546,7 @@
         gen
       );
     } finally {
+      stopResponseProgressPoll();
       setBusy(false);
       focusCommand();
     }
@@ -509,6 +569,7 @@
     els.resultAction.textContent = "Cancelled";
     els.resultDetail.textContent = "Cancelled";
     els.dWorker.textContent = "none";
+    stopResponseProgressPoll();
     const gen = beginResponseGeneration();
     setResponsePanel("failed", "Cancelled", "", gen);
     syncControls();

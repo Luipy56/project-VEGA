@@ -62,6 +62,40 @@ result = client.chat(
 )
 ```
 
+### Structured orchestration replies (FEAT 2503)
+
+Qwen answers for the orchestration loop use a tiny JSON Schema
+(`context/llm_response_schema.json`): statuses `complete` |
+`need_more_context` | `insufficient_context`. Prefer
+`chat_structured` so Ollama gets `format=<schema>` and VEGA re-validates
+locally — garbage / empty answers / timeouts never become a panel success.
+
+```python
+from context.ollama_client import OllamaClient
+
+r = OllamaClient().chat_structured(
+    [{"role": "user", "content": "…"}],
+    system="Reply with the VEGA LLM JSON contract only.",
+)
+# r.ok and r.response.status / r.response.answer
+```
+
+### Bounded orchestration (FEAT 2504)
+
+Wake `llm` route calls `context.orchestrate.orchestrate_llm_query`: hybrid
+initial pack → `chat_structured` → on `need_more_context` expand within
+`hard_gap` → hard cap **3** calls. Iteration 3 injects a trusted
+`FINAL ITERATION` instruction. Intermediate `need_more_context` is never
+shown in the UI. Disabled/empty buffer → no invented transcript (general
+knowledge still allowed). Never dispatches tools.
+
+```python
+from context.orchestrate import orchestrate_llm_query
+
+r = orchestrate_llm_query(buffer, "what was I saying?", client=OllamaClient())
+# r.ok, r.text, r.iterations (<= 3)
+```
+
 Optional one-shot smoke (Ollama must be running):
 
 ```bash

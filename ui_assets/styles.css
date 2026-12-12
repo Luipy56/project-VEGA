@@ -1373,7 +1373,10 @@ body {
 }
 
 .response-badge[data-tone="warn"],
-.response-badge[data-tone="generating"] {
+.response-badge[data-tone="generating"],
+.response-badge[data-tone="thinking"],
+.response-badge[data-tone="retrieving"],
+.response-badge[data-tone="finalizing"] {
   color: var(--warn);
 }
 
@@ -1408,7 +1411,10 @@ body {
   color: var(--muted);
 }
 
-.response-panel[data-phase="generating"] .response-body {
+.response-panel[data-phase="generating"] .response-body,
+.response-panel[data-phase="thinking"] .response-body,
+.response-panel[data-phase="retrieving"] .response-body,
+.response-panel[data-phase="finalizing"] .response-body {
   color: var(--fg-secondary);
   font-style: italic;
 }

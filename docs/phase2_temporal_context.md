@@ -94,6 +94,9 @@ This is **short-lived conversational context**, not a knowledge base.
 - Draft contract: [`docs/vema_protocol.md`](vema_protocol.md) + JSON Schema [`context/vema_schema.json`](../context/vema_schema.json).
 - Stub client: `context/maestro_client.py`. Sanitize/structure: `context/vema_sanitize.py` (Ollama JSON `{title, prompt}`; model from `[vema] ollama_model`).
 - Wake router VEMA branch: after Laya miss, EN/ES Maestro allowlist → sanitize → stub `create_task` (`context/router.py`); opt-in `[vema] enabled`.
+- FEAT 2501: Laya top-level routes are binary (`local_tool` / `llm` / `unknown`); reminder phrasing no longer gets a separate Laya `llm_context` route — hybrid retrieve returns via orchestration (2502/2504). See `docs/laya_intent_router.md`.
+- FEAT 2502: `retrieve_hybrid_initial` grows toward ~3200 chars (cap 5600) with min 5 fragments inside `hard_gap`; `[context]` knobs + `answer_context_query` wired.
+- FEAT 2504: `orchestrate_llm_query` (≤3 structured calls) + `retrieve_expand`; wake `llm` path uses hybrid pack when buffer enabled.
 - Settings UI: **Maestro (VEMA)** section (enable, dry-run, model field, transport display); persists `[vema]` via `config_io`.
 - Stub wiring FEATs 2101-2106 (AutoAgents). Offline e2e + checklist: `tests/test_vema_e2e.py`, [`docs/vema_validation.md`](vema_validation.md). Live transport + model choice remain open (later FEAT).
 - Turn contextual requests into structured tasks for Maestro; keep lightweight local references only.

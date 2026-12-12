@@ -21,24 +21,24 @@ from typing import Any, Callable
 
 from context.intent_route import (
     GENERAL_INTENT,
-    ROUTE_LLM_CONTEXT,
-    ROUTE_LLM_GENERAL,
+    ROUTE_LLM,
     ROUTE_UNKNOWN,
     TopLevelRoute,
     classify_top_level_route,
 )
 from context.maestro_client import VemaConfig, maestro_client_from_mapping
+from context.orchestrate import orchestrate_llm_query
+from context.retrieve import DEFAULT_ESTIMATED_CHARS_PER_TOKEN
 from context.router import (
-    CONTEXT_INTENT,
     VEMA_INTENT,
-    answer_context_query,
-    answer_general_query,
     answer_vema_query,
+    is_context_query,
     is_vema_query,
     ollama_client_from_mapping,
 )
 from context.vema_sanitize import ollama_client_for_vema
 from decision import OllayaClient, load_intents
+from response_panel import estimate_tokens
 from tools import dispatch
 
 ROOT = Path(__file__).resolve().parent
@@ -84,6 +84,13 @@ class CommandOutcome:
     route: str | None = None
     route_confidence: float | None = None
     route_reason: str = ""
+    # Orchestration diagnostics (FEAT 2505) — never include buffer/prompt text.
+    orch_iterations: int | None = None
+    orch_status: str | None = None
+    orch_phases: tuple[str, ...] = ()
+    orch_context_chars: int | None = None
+    orch_estimated_tokens: int | None = None
+    orch_reason: str | None = None
 
 
 @dataclass
@@ -124,6 +131,45 @@ class CommandService:
         self._ollama_client: Any = None
         self._maestro_client: Any = None
         self._vema_sanitize_client: Any = None
+        # FEAT 2505: thread-safe orchestration progress for Response Panel poll.
+        self._orch_progress_lock = threading.Lock()
+        self._orch_progress: dict[str, Any] = {
+            "active": False,
+            "phase": None,
+            "iteration": 0,
+            "request_id": None,
+        }
+
+    def set_orch_progress(
+        self,
+        phase: str | None,
+        iteration: int = 0,
+        *,
+        active: bool = True,
+        request_id: int | None = None,
+    ) -> None:
+        with self._orch_progress_lock:
+            self._orch_progress = {
+                "active": bool(active),
+                "phase": phase,
+                "iteration": int(iteration),
+                "request_id": request_id
+                if request_id is not None
+                else self._orch_progress.get("request_id"),
+            }
+
+    def clear_orch_progress(self) -> None:
+        with self._orch_progress_lock:
+            self._orch_progress = {
+                "active": False,
+                "phase": None,
+                "iteration": 0,
+                "request_id": None,
+            }
+
+    def get_orch_progress(self) -> dict[str, Any]:
+        with self._orch_progress_lock:
+            return dict(self._orch_progress)
 
     def attach_context(
         self,
@@ -185,51 +231,39 @@ class CommandService:
         raw_decision: dict[str, Any] | None = None,
         top: TopLevelRoute | None = None,
     ) -> CommandOutcome | None:
-        """If allowlisted context query, return preview-safe text outcome.
+        """Legacy allowlist entry → same orchestration engine as ``llm``.
 
         Returns None when the text is not a context allowlist hit (caller keeps
         the normal Laya Rejected path). Never dispatches tools.
         """
-        routed = answer_context_query(
-            self.context_buffer,
-            text,
-            client=self._ollama(),
-        )
-        if not routed.matched:
+        if not is_context_query(text):
             return None
-        if not routed.ok:
-            return self._with_route(
-                CommandOutcome(
-                    "Rejected",
-                    text,
-                    CONTEXT_INTENT,
-                    None,
-                    None,
-                    routed.reason,
-                    decide_ms=decide_ms,
-                    tool_ms=routed.elapsed_ms,
-                    server_eval_ms=server_eval_ms,
-                    raw_decision=raw_decision,
-                    executed=False,
-                ),
-                top,
-            )
-        return self._with_route(
-            CommandOutcome(
-                "Completed",
-                text,
-                CONTEXT_INTENT,
-                None,
-                None,
-                routed.text,
-                decide_ms=decide_ms,
-                tool_ms=routed.elapsed_ms,
-                server_eval_ms=server_eval_ms,
-                raw_decision=raw_decision,
-                executed=False,
-            ),
-            top,
+        return self._general_outcome(
+            text,
+            decide_ms=decide_ms,
+            server_eval_ms=server_eval_ms,
+            raw_decision=raw_decision,
+            top=top,
         )
+
+    def _orch_meta(self, routed: Any) -> dict[str, Any]:
+        """Build CommandOutcome orch fields; never copy prompt/buffer text."""
+        ctx_chars = len(getattr(routed, "prompt_context", "") or "")
+        cpt = DEFAULT_ESTIMATED_CHARS_PER_TOKEN
+        buf = self.context_buffer
+        if buf is not None:
+            try:
+                cpt = int(buf.config.estimated_chars_per_token)
+            except Exception:  # noqa: BLE001
+                cpt = DEFAULT_ESTIMATED_CHARS_PER_TOKEN
+        return {
+            "orch_iterations": int(getattr(routed, "iterations", 0) or 0),
+            "orch_status": getattr(routed, "status", None),
+            "orch_phases": tuple(getattr(routed, "phases", ()) or ()),
+            "orch_context_chars": ctx_chars,
+            "orch_estimated_tokens": estimate_tokens(ctx_chars, chars_per_token=cpt),
+            "orch_reason": getattr(routed, "reason", None),
+        }
 
     def _general_outcome(
         self,
@@ -240,8 +274,25 @@ class CommandService:
         raw_decision: dict[str, Any] | None = None,
         top: TopLevelRoute | None = None,
     ) -> CommandOutcome:
-        """Qwen general Q&A path. Never dispatches tools."""
-        routed = answer_general_query(text, client=self._ollama(), matched=True)
+        """Bounded orchestration path (≤3 structured Qwen calls). Never tools."""
+        with self._lock:
+            req_id = self._active.request_id if self._active is not None else None
+
+        def _on_phase(name: str, calls: int) -> None:
+            self.set_orch_progress(name, calls, active=True, request_id=req_id)
+
+        self.set_orch_progress("thinking", 0, active=True, request_id=req_id)
+        try:
+            routed = orchestrate_llm_query(
+                self.context_buffer,
+                text,
+                client=self._ollama(),
+                on_phase=_on_phase,
+            )
+        finally:
+            self.clear_orch_progress()
+
+        meta = self._orch_meta(routed)
         if not routed.ok:
             return self._with_route(
                 CommandOutcome(
@@ -256,9 +307,11 @@ class CommandService:
                     server_eval_ms=server_eval_ms,
                     raw_decision=raw_decision,
                     executed=False,
+                    **meta,
                 ),
                 top,
             )
+        # Only final validated answer / safe fallback — never need_more drafts.
         return self._with_route(
             CommandOutcome(
                 "Completed",
@@ -272,6 +325,7 @@ class CommandService:
                 server_eval_ms=server_eval_ms,
                 raw_decision=raw_decision,
                 executed=False,
+                **meta,
             ),
             top,
         )
@@ -341,8 +395,9 @@ class CommandService:
     def note_user_utterance(self, text: str, *, engine: str = "typed") -> None:
         """Record a finalized user line into the temporal buffer when enabled.
 
-        Used by typed Run (and similar) so llm_context works without Always Listening.
-        Never records model replies. Skips silently when buffer is missing/disabled.
+        Used by typed Run (and similar) so the temporal buffer gets ambient lines
+        without Always Listening. Never records model replies. Skips silently
+        when buffer is missing/disabled.
         """
         buf = self.context_buffer
         if buf is None:
@@ -424,7 +479,8 @@ class CommandService:
             )
 
         if decision.status != "accepted" or decision.intent is None:
-            # Tool-first miss: top-level route → context / VEMA / general / unknown.
+            # Tool-first miss: binary route → llm / VEMA / unknown.
+            # llm → bounded orchestration (hybrid retrieve + ≤3 structured calls).
             top = classify_top_level_route(
                 text,
                 laya_accepted=False,
@@ -432,16 +488,6 @@ class CommandService:
                 laya_score=decision.model_score,
                 laya_reason=decision.reason,
             )
-            if top.route == ROUTE_LLM_CONTEXT:
-                ctx = self._context_outcome(
-                    text,
-                    decide_ms=decision.decide_ms,
-                    server_eval_ms=decision.server_eval_ms,
-                    raw_decision=decision.raw,
-                    top=top,
-                )
-                if ctx is not None:
-                    return ctx
             vema = self._vema_outcome(
                 text,
                 decide_ms=decision.decide_ms,
@@ -451,7 +497,7 @@ class CommandService:
             )
             if vema is not None:
                 return vema
-            if top.route == ROUTE_LLM_GENERAL:
+            if top.route == ROUTE_LLM:
                 return self._general_outcome(
                     text,
                     decide_ms=decision.decide_ms,
@@ -459,21 +505,6 @@ class CommandService:
                     raw_decision=decision.raw,
                     top=top,
                 )
-            # Also try context allowlist if classifier missed but phrase matches.
-            if top.route != ROUTE_LLM_CONTEXT:
-                ctx_fallback = self._context_outcome(
-                    text,
-                    decide_ms=decision.decide_ms,
-                    server_eval_ms=decision.server_eval_ms,
-                    raw_decision=decision.raw,
-                    top=TopLevelRoute(
-                        route=ROUTE_LLM_CONTEXT,
-                        confidence=top.confidence,
-                        reason="context allowlist fallback",
-                    ),
-                )
-                if ctx_fallback is not None:
-                    return ctx_fallback
             return self._with_route(
                 CommandOutcome(
                     "Rejected",

@@ -1,15 +1,16 @@
-"""Lightweight top-level intent routes for VEGA (FEAT 2401).
+"""Lightweight top-level intent routes for VEGA (FEAT 2501; amends 2401).
 
 Laya keeps the detailed macOS tool catalogue and its acceptance thresholds.
 After a tool-first miss, this module maps the utterance into one of:
 
 - ``local_tool`` — only when Laya already accepted a tool intent
-- ``llm_general`` — general Q&A / explanations (→ Qwen, no tools)
-- ``llm_context`` — needs temporal buffer (→ retrieve + Qwen)
+- ``llm`` — delegate to VEGA orchestration / Qwen (no tools)
 - ``unknown`` — negation, unsupported, ambiguous, non-actionable
 
-Maestro/VEMA stays outside these four (checked separately on the wake path).
-Heuristics never lower Ollaya confidence thresholds.
+Laya does **not** subclass general vs context vs chat; context retrieval is
+orchestration's job (FEAT 2502+). Maestro/VEMA stays outside these three
+(checked separately on the wake path). Heuristics never lower Ollaya
+confidence thresholds.
 """
 
 from __future__ import annotations
@@ -21,21 +22,23 @@ from context.router import is_context_query, is_vema_query, normalize_query
 from guards import lexical_reject_reason
 
 ROUTE_LOCAL_TOOL = "local_tool"
-ROUTE_LLM_GENERAL = "llm_general"
-ROUTE_LLM_CONTEXT = "llm_context"
+ROUTE_LLM = "llm"
 ROUTE_UNKNOWN = "unknown"
+
+# Deprecated aliases (FEAT 2401 names) — same string as ROUTE_LLM after 2501.
+ROUTE_LLM_GENERAL = ROUTE_LLM
+ROUTE_LLM_CONTEXT = ROUTE_LLM
 
 TOP_LEVEL_ROUTES = frozenset(
     {
         ROUTE_LOCAL_TOOL,
-        ROUTE_LLM_GENERAL,
-        ROUTE_LLM_CONTEXT,
+        ROUTE_LLM,
         ROUTE_UNKNOWN,
     }
 )
 
 # Synthetic intent for Response Panel / diagnostics (not in intents.json).
-GENERAL_INTENT = "llm_general"
+GENERAL_INTENT = "llm"
 
 # Strong unknown signals even when Laya already rejected.
 _NEGATION_RE = re.compile(
@@ -126,7 +129,8 @@ def classify_top_level_route(
     """Map a wake utterance + Laya outcome to a top-level route.
 
     When ``laya_accepted`` is True, always returns ``local_tool`` (thresholds
-    unchanged). Post-reject classification is lexical/heuristic only.
+    unchanged). Post-reject classification is lexical/heuristic only and never
+    splits LLM into general vs context subclasses.
     """
     cleaned = (text or "").strip()
     if laya_accepted and laya_intent:
@@ -162,15 +166,15 @@ def classify_top_level_route(
             reason="ambiguous tool + other multi-intent",
         )
 
-    # Context allowlist before general Q&A so reminders stay on the buffer path.
+    # Temporal / reminder phrasing → llm (orchestration owns retrieve later).
     if is_context_query(cleaned):
         return TopLevelRoute(
-            route=ROUTE_LLM_CONTEXT,
+            route=ROUTE_LLM,
             confidence=0.92,
-            reason="context allowlist",
+            reason="context / reminder phrasing → llm",
         )
 
-    # VEMA is handled separately on the wake path; among the four it is unknown.
+    # VEMA is handled separately on the wake path; among the three it is unknown.
     if is_vema_query(cleaned):
         return TopLevelRoute(
             route=ROUTE_UNKNOWN,
@@ -179,7 +183,7 @@ def classify_top_level_route(
         )
 
     # Tool-shaped unsupported apps: never open via LLM path.
-    # Knowledge questions *about* those apps may still be llm_general.
+    # Knowledge questions *about* those apps may still be llm.
     if _UNSUPPORTED_APP_RE.search(cleaned) and _TOOLISH_VERB_RE.search(cleaned):
         return TopLevelRoute(
             route=ROUTE_UNKNOWN,
@@ -195,7 +199,7 @@ def classify_top_level_route(
         )
 
     # Reuse category lexical guards that already fired for Laya, but allow
-    # knowledge "cómo funciona…" / explain phrasing through to llm_general.
+    # knowledge "cómo funciona…" / explain phrasing through to llm.
     lexical = lexical_reject_reason(cleaned)
     if lexical and "negation" in lexical.casefold():
         return TopLevelRoute(
@@ -223,21 +227,21 @@ def classify_top_level_route(
 
     if _GENERAL_RE.search(cleaned) or _GENERAL_RE.search(norm):
         return TopLevelRoute(
-            route=ROUTE_LLM_GENERAL,
+            route=ROUTE_LLM,
             confidence=0.8,
             reason="general knowledge / explanation cues",
         )
 
     if _REPLY_TEST_RE.search(cleaned) or _REPLY_TEST_RE.search(norm):
         return TopLevelRoute(
-            route=ROUTE_LLM_GENERAL,
+            route=ROUTE_LLM,
             confidence=0.78,
             reason="reply / read-back probe",
         )
 
     if _CHAT_RE.search(cleaned):
         return TopLevelRoute(
-            route=ROUTE_LLM_GENERAL,
+            route=ROUTE_LLM,
             confidence=0.7,
             reason="conversational small-talk",
         )
@@ -246,7 +250,7 @@ def classify_top_level_route(
     if lexical and "how-to" in lexical.casefold():
         if _GENERAL_RE.search(cleaned) or "?" in cleaned:
             return TopLevelRoute(
-                route=ROUTE_LLM_GENERAL,
+                route=ROUTE_LLM,
                 confidence=0.72,
                 reason="knowledge question after how-to lexical reject",
             )

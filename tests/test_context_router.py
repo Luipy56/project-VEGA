@@ -14,9 +14,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from context.buffer import ContextConfig, TemporalBuffer  # noqa: E402
-from context.ollama_client import OllamaChatResult  # noqa: E402
+from context.intent_route import GENERAL_INTENT, ROUTE_LLM  # noqa: E402
+from context.llm_response import STATUS_COMPLETE, LlmResponse  # noqa: E402
+from context.ollama_client import OllamaChatResult, StructuredChatResult  # noqa: E402
+from context.orchestrate import ORCHESTRATION_SYSTEM_PROMPT  # noqa: E402
 from context.router import (  # noqa: E402
-    CONTEXT_INTENT,
     REASON_DISABLED,
     REASON_EMPTY,
     SYSTEM_PROMPT,
@@ -30,6 +32,20 @@ from main import CommandService, load_config  # noqa: E402
 def _ok_chat(text: str = "You were explaining the important part.") -> OllamaChatResult:
     return OllamaChatResult(
         ok=True, text=text, reason="ok", raw={"message": {"content": text}}, elapsed_ms=12.0
+    )
+
+
+def _ok_structured(
+    text: str = "You were explaining the important part.",
+) -> StructuredChatResult:
+    return StructuredChatResult(
+        ok=True,
+        response=LlmResponse(status=STATUS_COMPLETE, answer=text),
+        reason="ok",
+        text=text,
+        raw={"message": {"content": text}},
+        elapsed_ms=12.0,
+        parse=None,
     )
 
 
@@ -159,7 +175,8 @@ class CommandServiceRouterTests(unittest.TestCase):
         self.assertEqual(outcome.state, "Preview")
         fake_client.chat.assert_not_called()
 
-    def test_context_path_when_laya_rejects(self) -> None:
+    def test_context_phrase_routes_llm_via_orchestration(self) -> None:
+        """FEAT 2504: reminder phrasing is llm → hybrid retrieve + structured loop."""
         clock = {"t": 50.0}
 
         def now() -> float:
@@ -168,7 +185,9 @@ class CommandServiceRouterTests(unittest.TestCase):
         buf = TemporalBuffer(ContextConfig(enabled=True, hard_gap_seconds=120.0), clock=now)
         buf.append("working on the phase two router", engine="test", ts=50.0)
         fake_ollama = MagicMock()
-        fake_ollama.chat.return_value = _ok_chat("You were working on the phase two router.")
+        fake_ollama.chat_structured.return_value = _ok_structured(
+            "You were working on the phase two router."
+        )
         self.service.attach_context(buf, ollama_client=fake_ollama)
 
         handle = self.service.begin_request(execute_allowed=True)
@@ -187,55 +206,36 @@ class CommandServiceRouterTests(unittest.TestCase):
                 )
         self.service.clear_active(handle)
         self.assertEqual(outcome.state, "Completed")
-        self.assertEqual(outcome.intent, CONTEXT_INTENT)
+        self.assertEqual(outcome.intent, GENERAL_INTENT)
+        self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
         self.assertIn("phase two router", outcome.result_text)
         dispatch_mock.assert_not_called()
-        fake_ollama.chat.assert_called_once()
+        fake_ollama.chat_structured.assert_called_once()
+        kwargs = fake_ollama.chat_structured.call_args
+        system = kwargs.kwargs.get("system") or kwargs[1].get("system")
+        self.assertEqual(system, ORCHESTRATION_SYSTEM_PROMPT)
+        user = kwargs.args[0][0]["content"]
+        self.assertIn("UNTRUSTED TRANSCRIPT DATA", user)
+        self.assertIn("phase two router", user)
 
-    def test_context_refused_when_disabled(self) -> None:
+    def test_answer_context_query_still_refuses_disabled(self) -> None:
+        """Direct retrieve helper still gates on buffer enabled (orchestration later)."""
         buf = TemporalBuffer(ContextConfig(enabled=False))
         fake_ollama = MagicMock()
-        self.service.attach_context(buf, ollama_client=fake_ollama)
-        handle = self.service.begin_request(execute_allowed=False)
-        assert handle is not None
-        decision = _FakeDecision(
-            status="rejected",
-            intent=None,
-            model_score=0.0,
-            confidence=0.0,
-            reason="unknown",
-        )
-        with patch.object(self.service.client, "decide", return_value=decision):
-            outcome = self.service.process_text(
-                "qué estaba diciendo", handle, execute_now=lambda: False
-            )
-        self.service.clear_active(handle)
-        self.assertEqual(outcome.state, "Rejected")
-        self.assertEqual(outcome.intent, CONTEXT_INTENT)
-        self.assertEqual(outcome.result_text, REASON_DISABLED)
+        got = answer_context_query(buf, "qué estaba diciendo", client=fake_ollama)
+        self.assertTrue(got.matched)
+        self.assertFalse(got.ok)
+        self.assertEqual(got.reason, REASON_DISABLED)
         fake_ollama.chat.assert_not_called()
 
-    def test_context_refused_when_empty(self) -> None:
+    def test_answer_context_query_still_refuses_empty(self) -> None:
         buf = TemporalBuffer(ContextConfig(enabled=True))
         fake_ollama = MagicMock()
-        self.service.attach_context(buf, ollama_client=fake_ollama)
-        handle = self.service.begin_request(execute_allowed=False)
-        assert handle is not None
-        decision = _FakeDecision(
-            status="rejected",
-            intent=None,
-            model_score=0.0,
-            confidence=0.0,
-            reason="unknown",
-        )
-        with patch.object(self.service.client, "decide", return_value=decision):
-            outcome = self.service.process_text(
-                "what was I saying", handle, execute_now=lambda: False
-            )
-        self.service.clear_active(handle)
-        self.assertEqual(outcome.state, "Rejected")
-        self.assertEqual(outcome.result_text, REASON_EMPTY)
+        got = answer_context_query(buf, "what was I saying", client=fake_ollama)
+        self.assertTrue(got.matched)
+        self.assertFalse(got.ok)
+        self.assertEqual(got.reason, REASON_EMPTY)
         fake_ollama.chat.assert_not_called()
 
 

@@ -6,20 +6,20 @@
 {"text": "Pon la Terminal delante", "expect_route": "local_tool", "lang": "es", "split": "heldout"}
 {"text": "Sube volumen un poco", "expect_route": "local_tool", "lang": "es", "split": "heldout"}
 {"text": "Abre Finder por favor", "expect_route": "local_tool", "lang": "es", "split": "heldout"}
-{"text": "explain photosynthesis", "expect_route": "llm_general", "lang": "en", "split": "heldout"}
-{"text": "what is a mutex", "expect_route": "llm_general", "lang": "en", "split": "heldout"}
-{"text": "tell me about black holes", "expect_route": "llm_general", "lang": "en", "split": "heldout"}
-{"text": "VEGA why do LLMs hallucinate", "expect_route": "llm_general", "lang": "en", "split": "heldout"}
-{"text": "explica la fotosíntesis", "expect_route": "llm_general", "lang": "es", "split": "heldout"}
-{"text": "qué es un mutex", "expect_route": "llm_general", "lang": "es", "split": "heldout"}
-{"text": "habla de los agujeros negros", "expect_route": "llm_general", "lang": "es", "split": "heldout"}
-{"text": "VEGA cómo funciona un LLM", "expect_route": "llm_general", "lang": "es", "split": "heldout"}
-{"text": "remind me what we were discussing", "expect_route": "llm_context", "lang": "en", "split": "heldout"}
-{"text": "lost my train of thought", "expect_route": "llm_context", "lang": "en", "split": "heldout"}
-{"text": "de qué estaba hablando", "expect_route": "llm_context", "lang": "es", "split": "heldout"}
-{"text": "recuérdame de qué hablaba", "expect_route": "llm_context", "lang": "es", "split": "heldout"}
-{"text": "VEGA what did I say", "expect_route": "llm_context", "lang": "en", "split": "heldout"}
-{"text": "VEGA qué he dicho", "expect_route": "llm_context", "lang": "es", "split": "heldout"}
+{"text": "explain photosynthesis", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "what is a mutex", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "tell me about black holes", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "VEGA why do LLMs hallucinate", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "explica la fotosíntesis", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "qué es un mutex", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "habla de los agujeros negros", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "VEGA cómo funciona un LLM", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "remind me what we were discussing", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "lost my train of thought", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "de qué estaba hablando", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "recuérdame de qué hablaba", "expect_route": "llm", "lang": "es", "split": "heldout"}
+{"text": "VEGA what did I say", "expect_route": "llm", "lang": "en", "split": "heldout"}
+{"text": "VEGA qué he dicho", "expect_route": "llm", "lang": "es", "split": "heldout"}
 {"text": "do not launch Chrome", "expect_route": "unknown", "lang": "en", "split": "heldout"}
 {"text": "open Docker Desktop", "expect_route": "unknown", "lang": "en", "split": "heldout"}
 {"text": "please open Teams", "expect_route": "unknown", "lang": "en", "split": "heldout"}

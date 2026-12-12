@@ -1,4 +1,4 @@
-"""Typed Run must require VEGA wake; buffer notes feed llm_context."""
+"""Typed Run must require VEGA wake; buffer notes feed temporal context."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from context.buffer import ContextConfig, TemporalBuffer
-from context.intent_route import ROUTE_LLM_GENERAL, classify_top_level_route
+from context.intent_route import ROUTE_LLM, classify_top_level_route
 from context.router import is_context_query
 from listen.wake import extract_command
 from main import CommandService, load_config
@@ -37,7 +37,7 @@ class WakeTypedTests(unittest.TestCase):
             laya_accepted=False,
             laya_reason="unknown",
         )
-        self.assertEqual(top.route, ROUTE_LLM_GENERAL)
+        self.assertEqual(top.route, ROUTE_LLM)
 
     def test_empty_buffer_panel_not_qwen_failed(self) -> None:
         view = build_response_panel(

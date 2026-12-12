@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline eval for top-level Laya intent routes (FEAT 2401).
+"""Offline eval for top-level Laya intent routes (FEAT 2501 binary: local_tool|llm|unknown).
 
 Does **not** call Ollaya or Ollama. For ``local_tool`` rows, simulates a Laya
 accept so the mapping accepted→local_tool is checked. All other labels use the
