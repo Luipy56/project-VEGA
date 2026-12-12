@@ -4,6 +4,15 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.64] — 2026-12-12
+
+### Fixed
+- **Ambient memory always on (bounded):** when Temporal Context is enabled, every
+  LLM pack includes a small recent hard-gap ambient window — not only phrases
+  like "qué estaba diciendo". Fixes "ROJO" → "dime qué color he dicho".
+- Phrase allowlists no longer gate whether ambient speech reaches Qwen.
+
+
 ## [0.0.63] — 2026-12-12
 
 ### Fixed

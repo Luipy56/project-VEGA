@@ -43,6 +43,7 @@ from context.retrieve import (
     retrieve_expand,
     retrieve_hybrid_initial,
     retrieve_near,
+    retrieve_recent_cluster,
 )
 from context.router import is_context_query, normalize_query
 from context.trusted_prompt import (
@@ -57,6 +58,9 @@ ORCHESTRATION_SYSTEM_PROMPT_VERSION = TRUSTED_SYSTEM_PROMPT_VERSION
 MAX_VEGA_TURNS = 8
 # How many completed turns to inject into each LLM prompt (newest).
 PROMPT_PRIOR_TURNS = 4
+# Small recent ambient window on every LLM call when Temporal Context is on.
+# Full hybrid pack still used when recall/time cues match.
+DEFAULT_ALWAYS_AMBIENT_CHARS = 1200
 _TIME_WINDOW_HALF_SECONDS = 180.0  # ±3 min around a relative target
 
 REASON_NO_CLIENT = "Ollama client is not configured"
@@ -233,7 +237,7 @@ class StructuredLlmPayload:
     prior_turns: tuple[VegaTurn, ...] = ()
     iteration: int = 1
     final_iteration: bool = False
-    selection_mode: str = "none"  # none | hybrid | near | followup
+    selection_mode: str = "none"  # none | recent | hybrid | near | followup
 
 
 @dataclass
@@ -367,35 +371,42 @@ def _dedupe_fragments(
     return out
 
 
+def _drop_current_request_fragment(
+    fragments: list[TemporalFragment],
+    query: str,
+) -> list[TemporalFragment]:
+    """Do not re-inject the active ask as ambient history."""
+    qn = normalize_query(query)
+    if not qn:
+        return fragments
+    out: list[TemporalFragment] = []
+    for frag in fragments:
+        if normalize_query(frag.text) == qn:
+            continue
+        out.append(frag)
+    return out
+
+
 def _initial_pack(
     snapshot: tuple[list[TemporalFragment], float, int, int, int] | None,
     query: str,
     *,
     now: float,
 ) -> _PackState:
-    """Select ambient history; prior VEGA turns are always eligible for the prompt.
+    """Pack prior VEGA turns + ambient for every LLM call when buffer is on.
 
-    Conversational continuity no longer depends on follow-up phrase allowlists.
-    Ambient (TemporalBuffer) stays selective: recall / time / context cues, or
-    later expansion via need_more_context. Independent general questions skip
-    ambient injection but still receive the last PROMPT_PRIOR_TURNS turns.
+    Prior turns: always (newest PROMPT_PRIOR_TURNS).
+    Ambient: always a small recent hard-gap cluster when Temporal Context is
+    enabled. Recall/time cues still upgrade to hybrid/near. Phrase allowlists
+    must not be required for simple memory like "I said ROJO".
     """
-    followup = is_followup_query(query)
-    want_history = needs_historical_context(query)
-
-    if not want_history:
-        # Skip ambient dump; always keep prior VEGA turns for natural follow-ups.
-        return _PackState(include_prior_turns=True, selection_mode="none")
-
     if snapshot is None:
-        return _PackState(
-            include_prior_turns=True,
-            selection_mode="followup" if followup else "none",
-        )
+        return _PackState(include_prior_turns=True, selection_mode="none")
 
     frags, hard_gap, min_n, target, max_chars = snapshot
     pack_cap = max(1, int(max_chars))
     offset = parse_relative_time_offset_seconds(query)
+    want_deep = needs_historical_context(query)
 
     if offset is not None:
         center = now - offset
@@ -404,7 +415,7 @@ def _initial_pack(
             center - _TIME_WINDOW_HALF_SECONDS,
             center + _TIME_WINDOW_HALF_SECONDS,
         )
-        selected = _dedupe_fragments(selected)
+        selected = _drop_current_request_fragment(_dedupe_fragments(selected), query)
         block = format_for_prompt(selected, max_chars=pack_cap)
         return _PackState(
             fragments=selected,
@@ -414,30 +425,31 @@ def _initial_pack(
             include_prior_turns=True,
         )
 
-    if followup and not is_context_query(query) and not any(
-        cue in normalize_query(query) for cue in _RECALL_CUES
-    ):
-        # Pure follow-up (“explain that better”): prior VEGA turns only.
-        return _PackState(
+    if want_deep:
+        selected = retrieve_hybrid_initial(
+            frags,
+            hard_gap_seconds=hard_gap,
+            min_fragments=min_n if min_n > 0 else DEFAULT_MIN_FRAGMENTS,
+            target_chars=target if target > 0 else DEFAULT_TARGET_CONTEXT_CHARS,
             max_chars=pack_cap,
-            selection_mode="followup",
-            include_prior_turns=True,
         )
+        mode = "hybrid"
+    else:
+        ambient_cap = max(1, min(int(DEFAULT_ALWAYS_AMBIENT_CHARS), pack_cap))
+        selected = retrieve_recent_cluster(
+            frags,
+            hard_gap_seconds=hard_gap,
+            max_chars=ambient_cap,
+        )
+        mode = "recent"
 
-    selected = retrieve_hybrid_initial(
-        frags,
-        hard_gap_seconds=hard_gap,
-        min_fragments=min_n if min_n > 0 else DEFAULT_MIN_FRAGMENTS,
-        target_chars=target if target > 0 else DEFAULT_TARGET_CONTEXT_CHARS,
-        max_chars=pack_cap,
-    )
-    selected = _dedupe_fragments(selected)
+    selected = _drop_current_request_fragment(_dedupe_fragments(selected), query)
     block = format_for_prompt(selected, max_chars=pack_cap)
     return _PackState(
         fragments=selected,
         context_block=block,
         max_chars=pack_cap,
-        selection_mode="hybrid",
+        selection_mode=mode if selected else "none",
         include_prior_turns=True,
     )
 
@@ -446,7 +458,7 @@ def _expand_pack(
     snapshot: tuple[list[TemporalFragment], float, int, int, int] | None,
     pack: _PackState,
 ) -> _PackState:
-    if snapshot is None or pack.selection_mode in {"none", "followup"}:
+    if snapshot is None or pack.selection_mode == "none":
         return pack
     if pack.selection_mode == "near":
         # Time window already fixed; nothing to expand beyond current selection.

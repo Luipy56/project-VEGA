@@ -201,7 +201,7 @@ class GeneralLlmE2E(unittest.TestCase):
     def tearDown(self) -> None:
         clear_orchestration_conversation()
 
-    def test_general_question_packs_no_historical_ambient(self) -> None:
+    def test_general_question_packs_recent_ambient(self) -> None:
         buf = _timeline_buffer()
         client = MagicMock()
         client.chat_structured.return_value = _structured(
@@ -214,9 +214,9 @@ class GeneralLlmE2E(unittest.TestCase):
         user = _user_content(client.chat_structured.call_args)
         self.assertIn("=== CURRENT_REQUEST ===", user)
         self.assertIn("explain transformers", user)
-        self.assertNotIn(DEPLOY_A, user)
+        self.assertIn(DEPLOY_A, user)  # recent ambient window
         self.assertNotIn(OLD_NOISE, user)
-        self.assertIn("No transcript fragments available", user)
+        self.assertIn("UNTRUSTED TRANSCRIPT DATA", user)
 
     def test_command_service_general_llm_route(self) -> None:
         service = CommandService(load_config(ROOT / "config.toml"))
@@ -243,7 +243,7 @@ class GeneralLlmE2E(unittest.TestCase):
         self.assertIn("transformer", outcome.result_text.casefold())
         dispatch_mock.assert_not_called()
         user = _user_content(fake.chat_structured.call_args)
-        self.assertNotIn(DEPLOY_A, user)
+        self.assertIn(DEPLOY_A, user)  # recent ambient when buffer attached
 
 
 class ContextualRecallE2E(unittest.TestCase):
@@ -423,7 +423,6 @@ class StructuredContextAmendmentE2E(unittest.TestCase):
         follow = _user_content(client.chat_structured.call_args_list[1])
         self.assertIn("PRIOR VEGA TURN", follow)
         self.assertIn(GENERAL_REPLY, follow)
-        self.assertNotIn(DEPLOY_A, follow)
 
     def test_followup_uses_prior_vega_answer_not_ambient(self) -> None:
         client = MagicMock()
@@ -439,7 +438,7 @@ class StructuredContextAmendmentE2E(unittest.TestCase):
         follow = _user_content(client.chat_structured.call_args_list[1])
         self.assertIn("PRIOR VEGA TURN", follow)
         self.assertIn(GENERAL_REPLY, follow)
-        self.assertNotIn(DEPLOY_A, follow)
+        # Ambient recent cluster may also be present; OLD_NOISE is outside hard gap.
         self.assertNotIn(OLD_NOISE, follow)
 
     def test_historical_toolish_injection_is_data_only(self) -> None:
@@ -520,7 +519,7 @@ class StructuredContextAmendmentE2E(unittest.TestCase):
         self.assertTrue(en.ok)
         es_user = _user_content(client.chat_structured.call_args_list[0])
         en_user = _user_content(client.chat_structured.call_args_list[1])
-        self.assertNotIn(DEPLOY_A, es_user)
+        self.assertIn(DEPLOY_A, es_user)  # recent ambient on general too
         self.assertIn(DEPLOY_A, en_user)
         self.assertNotIn(OLD_NOISE, en_user)
 

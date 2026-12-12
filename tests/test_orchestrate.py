@@ -178,7 +178,7 @@ class OrchestrationLoopTests(unittest.TestCase):
         self.assertEqual(client.chat_structured.call_count, 1)
         self.assertEqual(len(list_vega_turns()), 1)
 
-    def test_general_skips_ambient_history(self) -> None:
+    def test_general_includes_small_recent_ambient(self) -> None:
         client = MagicMock()
         client.chat_structured.return_value = _structured(
             STATUS_COMPLETE, "Transformers attend over sequences."
@@ -193,8 +193,8 @@ class OrchestrationLoopTests(unittest.TestCase):
         got = orchestrate_llm_query(buf, "explain transformers", client=client)
         self.assertTrue(got.ok)
         user = client.chat_structured.call_args.args[0][0]["content"]
-        self.assertNotIn("secret ambient gossip", user)
-        self.assertIn("No transcript fragments available", user)
+        self.assertIn("secret ambient gossip", user)  # recent ambient always packed
+        self.assertIn("UNTRUSTED TRANSCRIPT DATA", user)
         self.assertIn("=== CURRENT_REQUEST ===", user)
         self.assertIn("explain transformers", user)
 
@@ -237,7 +237,7 @@ class OrchestrationLoopTests(unittest.TestCase):
         follow_user = client.chat_structured.call_args_list[1].args[0][0]["content"]
         self.assertIn("PRIOR VEGA TURN", follow_user)
         self.assertIn("A transformer is a neural net block.", follow_user)
-        self.assertNotIn("unrelated ambient", follow_user)
+        self.assertIn("unrelated ambient", follow_user)  # recent ambient always packed
 
 
     def test_arbitrary_followup_includes_prior_without_phrase(self) -> None:
@@ -261,11 +261,8 @@ class OrchestrationLoopTests(unittest.TestCase):
         follow_user = client.chat_structured.call_args_list[1].args[0][0]["content"]
         self.assertIn("PRIOR VEGA TURN", follow_user)
         self.assertIn("Docker packages an app with its deps.", follow_user)
-        # Independent general ask still may include prior turns (bounded), but
-        # must not dump unrelated ambient when none was stored as recall.
-        self.assertNotIn("UNTRUSTED TRANSCRIPT DATA", follow_user)
 
-    def test_independent_question_skips_ambient_but_keeps_prior(self) -> None:
+    def test_independent_question_keeps_prior_and_small_ambient(self) -> None:
         client = MagicMock()
         client.chat_structured.side_effect = [
             _structured(STATUS_COMPLETE, "Paris is the capital of France."),
@@ -283,7 +280,31 @@ class OrchestrationLoopTests(unittest.TestCase):
         second_user = client.chat_structured.call_args_list[1].args[0][0]["content"]
         self.assertIn("PRIOR VEGA TURN", second_user)
         self.assertIn("Paris is the capital of France.", second_user)
-        self.assertNotIn("secret ambient topic", second_user)
+        # Small recent ambient is always available when Temporal Context is on.
+        self.assertIn("secret ambient topic", second_user)
+
+    def test_ambient_color_recall_without_phrase_allowlist(self) -> None:
+        """Say ROJO (no wake / buffered), then ask what color — must reach Qwen."""
+        client = MagicMock()
+        client.chat_structured.return_value = _structured(
+            STATUS_COMPLETE, "Dijiste el color rojo."
+        )
+        clock = {"t": 200.0}
+
+        def now() -> float:
+            return clock["t"]
+
+        buf = TemporalBuffer(ContextConfig(enabled=True), clock=now)
+        buf.append("ROJO", engine="apple")
+        clock["t"] = 205.0
+        got = orchestrate_llm_query(
+            buf, "dime qué color he dicho", client=client
+        )
+        self.assertTrue(got.ok)
+        user = client.chat_structured.call_args.args[0][0]["content"]
+        self.assertIn("ROJO", user)
+        self.assertIn("UNTRUSTED TRANSCRIPT DATA", user)
+        self.assertIn("dime qué color he dicho", user)
 
     def test_clear_drops_prior_turns(self) -> None:
         record_vega_turn("q", "a")
