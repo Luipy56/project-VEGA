@@ -38,7 +38,6 @@ from context.ollama_client import StructuredChatResult  # noqa: E402
 from context.orchestrate import (  # noqa: E402
     FINAL_ITERATION_INSTRUCTION,
     MAX_LLM_ITERATIONS,
-    ORCHESTRATION_SYSTEM_PROMPT,
     SAFE_FALLBACK_ANSWER,
     clear_orchestration_conversation,
     orchestrate_llm_query,
@@ -527,8 +526,10 @@ class SystemPromptContractE2E(unittest.TestCase):
             self.assertEqual(outcome.state, "Completed")
             kwargs = fake.chat_structured.call_args
             system = kwargs.kwargs.get("system") or kwargs[1].get("system")
-            self.assertEqual(system, ORCHESTRATION_SYSTEM_PROMPT)
-            self.assertIn("VEGA_LLM_SYSTEM_PROMPT v1", system)
+            self.assertIn("VEGA_TRUSTED_SYSTEM_PROMPT v2", system)
+            self.assertIn("VEGA identity", system)
+            self.assertIn("Live capability facts", system)
+            self.assertEqual(outcome.orch_prompt_version, "v2")
         finally:
             clear_orchestration_conversation()
 

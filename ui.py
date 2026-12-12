@@ -434,6 +434,7 @@ class VegaApi:
             final_status=getattr(outcome, "orch_status", None),
             phases=getattr(outcome, "orch_phases", ()) or (),
             reason=getattr(outcome, "orch_reason", None),
+            prompt_version=getattr(outcome, "orch_prompt_version", None),
         )
         details = {
             "confidence": outcome.confidence,

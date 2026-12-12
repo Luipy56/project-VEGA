@@ -177,6 +177,7 @@ class OrchDiagnosticsTests(unittest.TestCase):
             final_status="complete",
             phases=("thinking", "retrieving", "finalizing"),
             reason="ok",
+            prompt_version="v2",
         )
         blob = json.dumps(diag)
         self.assertNotIn("prompt_context", blob)
@@ -189,6 +190,7 @@ class OrchDiagnosticsTests(unittest.TestCase):
         self.assertEqual(diag["orch_latency_ms"], 42.5)
         self.assertEqual(diag["orch_model"], "qwen3.5:9b")
         self.assertEqual(diag["orch_route"], "llm")
+        self.assertEqual(diag["orch_prompt_version"], "v2")
 
     def test_estimate_tokens(self) -> None:
         self.assertEqual(estimate_tokens(0), 0)

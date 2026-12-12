@@ -101,5 +101,5 @@
 ## VEGA identity 2026-12-12
 
 - FEATs 2501–2507 CLOSED (binary Laya → orchestration → structured context).
-- FEAT 2508 queued: speak as VEGA; split identity/behavior/orchestration prompts; config-injected model/Maestro facts; no VEMA claims.
+- FEAT 2508 (v0.0.49): `load_trusted_system_prompt` assembles `identity`/`behavior`/`orchestration` + live capability facts; `orch_prompt_version=v2`; monolith v1 archived.
 

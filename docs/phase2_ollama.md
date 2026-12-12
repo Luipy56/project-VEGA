@@ -80,17 +80,19 @@ r = OllamaClient().chat_structured(
 # r.ok and r.response.status / r.response.answer
 ```
 
-### Bounded orchestration (FEAT 2504 / 2507)
+### Bounded orchestration (FEAT 2504 / 2507 / 2508)
 
 Wake `llm` route calls `context.orchestrate.orchestrate_llm_query`: selective
 history (general skips ambient; recall uses hybrid; time-target uses
 `retrieve_near`; follow-up packs prior VEGA turns) → `chat_structured` with
-versioned system prompt `vega_llm_system_v1.txt` → on `need_more_context`
-expand within `hard_gap` → hard cap **3** calls. Iteration 3 injects a trusted
-`FINAL ITERATION` instruction. Intermediate `need_more_context` is never
-shown in the UI. Disabled/empty buffer → no invented transcript (general
-knowledge still allowed). Never dispatches tools. No `already_sent_to_llm`
-tracking — rebuild relevant context each call within budgets.
+assembled trusted system prompt `v2` (`identity` / `behavior` / `orchestration`
++ live capability facts via `load_trusted_system_prompt`) → on
+`need_more_context` expand within `hard_gap` → hard cap **3** calls. Iteration 3
+injects a trusted `FINAL ITERATION` instruction. Intermediate
+`need_more_context` is never shown in the UI. Disabled/empty buffer → no
+invented transcript (general knowledge still allowed). Never dispatches tools.
+No `already_sent_to_llm` tracking — rebuild relevant context each call within
+budgets. Details exposes `orch_prompt_version`.
 
 ```python
 from context.orchestrate import orchestrate_llm_query

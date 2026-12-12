@@ -172,6 +172,7 @@ def build_orch_diagnostics(
     final_status: str | None = None,
     phases: tuple[str, ...] | list[str] | None = None,
     reason: str | None = None,
+    prompt_version: str | None = None,
 ) -> dict[str, Any]:
     """Details-safe orchestration diagnostics (no buffer / prompt text)."""
     out: dict[str, Any] = {
@@ -184,6 +185,7 @@ def build_orch_diagnostics(
         "orch_final_status": final_status,
         "orch_phases": list(phases) if phases else [],
         "orch_reason": (reason or "").strip() or None,
+        "orch_prompt_version": (prompt_version or "").strip() or None,
     }
     return out
 

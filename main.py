@@ -84,13 +84,14 @@ class CommandOutcome:
     route: str | None = None
     route_confidence: float | None = None
     route_reason: str = ""
-    # Orchestration diagnostics (FEAT 2505) — never include buffer/prompt text.
+    # Orchestration diagnostics (FEAT 2505/2508) — never include buffer/prompt text.
     orch_iterations: int | None = None
     orch_status: str | None = None
     orch_phases: tuple[str, ...] = ()
     orch_context_chars: int | None = None
     orch_estimated_tokens: int | None = None
     orch_reason: str | None = None
+    orch_prompt_version: str | None = None
 
 
 @dataclass
@@ -263,6 +264,7 @@ class CommandService:
             "orch_context_chars": ctx_chars,
             "orch_estimated_tokens": estimate_tokens(ctx_chars, chars_per_token=cpt),
             "orch_reason": getattr(routed, "reason", None),
+            "orch_prompt_version": getattr(routed, "prompt_version", None),
         }
 
     def _general_outcome(
@@ -288,6 +290,7 @@ class CommandService:
                 text,
                 client=self._ollama(),
                 on_phase=_on_phase,
+                prompt_config=getattr(self.config, "raw", None),
             )
         finally:
             self.clear_orch_progress()

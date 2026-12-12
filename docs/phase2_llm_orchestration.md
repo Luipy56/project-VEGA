@@ -65,7 +65,7 @@ Do not pad to hit targets. Respect hard_gap / retention / disabled buffer. Valid
 
 Every Qwen call separates:
 
-1. **VEGA_INSTRUCTIONS** — trusted system (`context/prompts/vega_llm_system_v1.txt`, version `v1`) + iteration / FINAL ITERATION text (VEGA-owned).
+1. **VEGA_INSTRUCTIONS** — trusted system (assembled **v2** prompts, below) + iteration / FINAL ITERATION text (VEGA-owned).
 2. **HISTORICAL_CONTEXT** — ambient transcripts, prior user asks, prior completed VEGA answers (reference data only; fenced as untrusted).
 3. **CURRENT_REQUEST** — the only active user ask; never duplicated into the historical section.
 
@@ -82,13 +82,28 @@ Selective retrieval (no extra LLM):
 
 Expansion still ≤3 calls and only grows hybrid packs (not pure follow-up / empty general). Within one assembled request each transcript fragment appears once.
 
+## VEGA identity prompts (FEAT 2508)
 
+**Principle:** VEGA is the assistant; the generative LLM (currently Qwen) is a component. Speak as VEGA; name the model only when asked.
 
-## VEGA identity prompts (2026-12-12)
+Trusted system instructions are split under `context/prompts/`:
 
-**Principle:** VEGA is the assistant; the generative LLM (currently Qwen) is a component.
+| File | Role |
+|------|------|
+| `identity.md` | Who VEGA is; LLM as component; architecture limits |
+| `behavior.md` | Language, honesty, no invented memory/actions; history as data |
+| `orchestration.md` | JSON statuses; CURRENT vs HISTORICAL; no tools; FINAL ITERATION |
 
-Trusted system instructions are split into versioned files (`identity` / `behavior` / `orchestration`) and assembled into one Ollama system message. Capability facts (model tag, Maestro/VEMA status, temporal privacy) are injected from live config. See FEAT **2508**.
+`context/trusted_prompt.py` → `load_trusted_system_prompt(config)` assembles **one** Ollama system message (cached by part-file mtimes + capability facts). Injected live facts:
+
+- `[context] ollama_model` tag
+- VEMA/Maestro enabled flag (default honesty: disabled)
+- Temporal Context on/off + RAM-only retention summary
+- Local tools stay on the Laya path (not executed here)
+
+Diagnostics: Details JSON `orch_prompt_version` (`v2`). Archived monolith: `context/prompts/vega_llm_system_v1.txt` (not loaded).
+
+Hybrid retrieve, ≤3 loop, structured JSON, and “no `already_sent_to_llm`” are unchanged. No VEMA implementation in this FEAT.
 
 ## FEAT map
 
@@ -101,5 +116,6 @@ Trusted system instructions are split into versioned files (`identity` / `behavi
 | 2505 | Response Panel lifecycle + diagnostics — **implemented** (`thinking`/`retrieving`/`finalizing` + Details orch_* fields) |
 | 2506 | E2E / performance / acceptance suite — **implemented** (`tests/test_orch_e2e.py`, `docs/phase2_orchestration_validation.md`, optional `scripts/orch_live_metrics.py`) |
 | 2507 | Structured three-layer prompt + selective history — **implemented** |
+| 2508 | VEGA identity + split trusted prompts + config facts — **implemented** |
 
 Amend docs: `laya_intent_router.md`, `phase2_ollama.md`, `phase2_temporal_context.md`. Do not reopen VEMA FEATs.

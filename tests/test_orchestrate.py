@@ -109,11 +109,12 @@ class StructuredContextSelectorTests(unittest.TestCase):
         self.assertTrue(needs_historical_context("what did I say ten minutes ago"))
 
     def test_system_prompt_is_versioned_with_critical_rules(self) -> None:
-        self.assertEqual(ORCHESTRATION_SYSTEM_PROMPT_VERSION, "v1")
-        self.assertIn("VEGA_LLM_SYSTEM_PROMPT v1", ORCHESTRATION_SYSTEM_PROMPT)
-        self.assertIn("CRITICAL RULES", ORCHESTRATION_SYSTEM_PROMPT)
+        self.assertEqual(ORCHESTRATION_SYSTEM_PROMPT_VERSION, "v2")
+        self.assertIn("VEGA_TRUSTED_SYSTEM_PROMPT v2", ORCHESTRATION_SYSTEM_PROMPT)
+        self.assertIn("VEGA identity", ORCHESTRATION_SYSTEM_PROMPT)
         self.assertIn("HISTORICAL_CONTEXT", ORCHESTRATION_SYSTEM_PROMPT)
         self.assertIn("CURRENT_REQUEST", ORCHESTRATION_SYSTEM_PROMPT)
+        self.assertIn("Live capability facts", ORCHESTRATION_SYSTEM_PROMPT)
         self.assertNotIn("already_sent_to_llm", ORCHESTRATION_SYSTEM_PROMPT)
 
 
