@@ -90,9 +90,10 @@
 - FEAT 2503 (v0.0.45): LLM response schema `complete`/`need_more_context`/`insufficient_context` + `chat_structured`.
 - FEAT 2504 (v0.0.46): `orchestrate_llm_query` ≤3 structured calls + `retrieve_expand`; wake `llm` wired; FINAL ITERATION + safe fallback; no tools from orch.
 - FEAT 2505 (v0.0.47): Response Panel orch phases (thinking/retrieving/finalizing) + Details `orch_*` diagnostics; progress poll API; intermediate drafts never shown; tools stay idle.
+- FEAT 2506 (v0.0.48): orch e2e `tests/test_orch_e2e.py` + `docs/phase2_orchestration_validation.md` + optional `scripts/orch_live_metrics.py`.
 
 ## Structured context prompt 2026-12-12
 
 - Amendment to orchestration: three layers (instructions / historical / current request).
 - Explicitly reject already_sent_to_llm tracking.
-- FEAT 2507 queued after 2504–2506 drain; amend 2506 tests.
+- FEAT 2507 UNTESTED: `vega_llm_system_v1.txt`; selective pack (general skip ambient; recall hybrid; time near; follow-up prior turns); `clear_orchestration_conversation` on context clear; 2506 e2e covers amendment probes.

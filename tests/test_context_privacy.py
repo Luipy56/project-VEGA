@@ -85,12 +85,22 @@ class ContextPrivacyApiTests(unittest.TestCase):
         self.assertEqual(snap["fragment_count"], 0)
 
     def test_clear_empties_buffer(self) -> None:
+        from context.orchestrate import (  # noqa: WPS433
+            clear_orchestration_conversation,
+            list_vega_turns,
+            record_vega_turn,
+        )
+
+        clear_orchestration_conversation()
         self.buf.configure(ContextConfig(enabled=True, retention_seconds=1800.0))
         self.assertIsNotNone(self.buf.append("hello room", engine="test"))
         self.assertEqual(len(self.buf), 1)
+        record_vega_turn("prior ask", "prior answer")
+        self.assertEqual(len(list_vega_turns()), 1)
         out = self.api.clear_context()
         self.assertEqual(len(self.buf), 0)
         self.assertEqual(out["fragment_count"], 0)
+        self.assertEqual(list_vega_turns(), [])
 
     def test_disable_clears_immediately(self) -> None:
         self.api.set_context_enabled(True)

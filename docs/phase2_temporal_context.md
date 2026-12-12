@@ -97,6 +97,8 @@ This is **short-lived conversational context**, not a knowledge base.
 - FEAT 2501: Laya top-level routes are binary (`local_tool` / `llm` / `unknown`); reminder phrasing no longer gets a separate Laya `llm_context` route — hybrid retrieve returns via orchestration (2502/2504). See `docs/laya_intent_router.md`.
 - FEAT 2502: `retrieve_hybrid_initial` grows toward ~3200 chars (cap 5600) with min 5 fragments inside `hard_gap`; `[context]` knobs + `answer_context_query` wired.
 - FEAT 2504: `orchestrate_llm_query` (≤3 structured calls) + `retrieve_expand`; wake `llm` path uses hybrid pack when buffer enabled.
+- FEAT 2507: three-layer prompt (instructions / historical / current); selective history; RAM prior-VEGA turns cleared with context clear.
+- FEAT 2506: orchestration acceptance e2e (`tests/test_orch_e2e.py`) + [`docs/phase2_orchestration_validation.md`](phase2_orchestration_validation.md); optional `scripts/orch_live_metrics.py`.
 - Settings UI: **Maestro (VEMA)** section (enable, dry-run, model field, transport display); persists `[vema]` via `config_io`.
 - Stub wiring FEATs 2101-2106 (AutoAgents). Offline e2e + checklist: `tests/test_vema_e2e.py`, [`docs/vema_validation.md`](vema_validation.md). Live transport + model choice remain open (later FEAT).
 - Turn contextual requests into structured tasks for Maestro; keep lightweight local references only.
@@ -111,7 +113,7 @@ This is **short-lived conversational context**, not a knowledge base.
 | Default | Prefer **off** or **on with clear Settings copy** until product decides; do not silently enable. |
 | Storage | RAM-only for v1; no disk spill unless a later brief requires encrypted local spill with the same retention. |
 | Logs | Do not write buffer contents to `logs/` by default; existing `VEGA_LOG_TRANSCRIPTS` must not become a backdoor archive. |
-| Clear | Menu / Settings: “Clear context now”; auto-clear on quit optional. |
+| Clear | Menu / Settings: “Clear context now” clears buffer **and** derived orchestration state (prior VEGA turns); auto-clear on quit optional. |
 | TCC | Mic + Speech permissions already required; retention is an additional product promise, not a new OS permission. |
 | Multi-user | Single Mac user assumed; no cross-account buffer. |
 

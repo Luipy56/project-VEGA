@@ -32,6 +32,7 @@ from context import (
     ContextConfig,
     TemporalBuffer,
     VemaConfig,
+    clear_orchestration_conversation,
     minutes_to_seconds,
     seconds_to_minutes,
     update_context_toml,
@@ -570,6 +571,7 @@ class VegaApi:
         self.context.configure(new_cfg)
         if not want:
             self.context.clear()
+            clear_orchestration_conversation()
         try:
             update_context_toml(self._config_path, enabled=want)
         except Exception as exc:  # noqa: BLE001
@@ -598,6 +600,7 @@ class VegaApi:
 
     def clear_context(self) -> dict[str, Any]:
         self.context.clear()
+        clear_orchestration_conversation()
         return self.get_context_settings()
 
     def get_vema_settings(self) -> dict[str, Any]:

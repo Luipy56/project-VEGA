@@ -80,20 +80,30 @@ r = OllamaClient().chat_structured(
 # r.ok and r.response.status / r.response.answer
 ```
 
-### Bounded orchestration (FEAT 2504)
+### Bounded orchestration (FEAT 2504 / 2507)
 
-Wake `llm` route calls `context.orchestrate.orchestrate_llm_query`: hybrid
-initial pack → `chat_structured` → on `need_more_context` expand within
-`hard_gap` → hard cap **3** calls. Iteration 3 injects a trusted
+Wake `llm` route calls `context.orchestrate.orchestrate_llm_query`: selective
+history (general skips ambient; recall uses hybrid; time-target uses
+`retrieve_near`; follow-up packs prior VEGA turns) → `chat_structured` with
+versioned system prompt `vega_llm_system_v1.txt` → on `need_more_context`
+expand within `hard_gap` → hard cap **3** calls. Iteration 3 injects a trusted
 `FINAL ITERATION` instruction. Intermediate `need_more_context` is never
 shown in the UI. Disabled/empty buffer → no invented transcript (general
-knowledge still allowed). Never dispatches tools.
+knowledge still allowed). Never dispatches tools. No `already_sent_to_llm`
+tracking — rebuild relevant context each call within budgets.
 
 ```python
 from context.orchestrate import orchestrate_llm_query
 
 r = orchestrate_llm_query(buffer, "what was I saying?", client=OllamaClient())
 # r.ok, r.text, r.iterations (<= 3)
+```
+
+Acceptance / metrics (FEAT 2506): offline `tests/test_orch_e2e.py` + checklist
+`docs/phase2_orchestration_validation.md`. Optional live homemac probe:
+
+```bash
+.venv/bin/python scripts/orch_live_metrics.py
 ```
 
 Optional one-shot smoke (Ollama must be running):

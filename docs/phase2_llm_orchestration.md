@@ -42,7 +42,7 @@ ESTIMATED_CHARS_PER_TOKEN = 4
 MAX_LLM_ITERATIONS = 3
 ```
 
-Do not pad to hit targets. Respect hard_gap / retention / disabled buffer. Validate char/token ratio vs Ollama metrics in FEAT 2506.
+Do not pad to hit targets. Respect hard_gap / retention / disabled buffer. Validate char/token ratio vs Ollama metrics with optional `scripts/orch_live_metrics.py` (FEAT 2506) — measure on homemac; do not invent targets.
 
 ## Orchestration loop (hard cap 3)
 
@@ -59,17 +59,28 @@ Do not pad to hit targets. Respect hard_gap / retention / disabled buffer. Valid
 
 
 
-## Structured context layers (2026-12-12 amendment)
+## Structured context layers (FEAT 2507)
 
 **Rejected:** global `already_sent_to_llm` fragment flags. Ollama is stateless across VEGA calls; rebuild relevant context each time within budgets. Do not permanently exclude previously transmitted fragments.
 
 Every Qwen call separates:
 
-1. **VEGA_INSTRUCTIONS** — trusted system + iteration/finalization text (VEGA-owned).
-2. **HISTORICAL_CONTEXT** — ambient transcripts, prior user requests, prior completed VEGA answers, temporal metadata (reference data only).
-3. **CURRENT_REQUEST** — the only active user ask; never duplicated into history.
+1. **VEGA_INSTRUCTIONS** — trusted system (`context/prompts/vega_llm_system_v1.txt`, version `v1`) + iteration / FINAL ITERATION text (VEGA-owned).
+2. **HISTORICAL_CONTEXT** — ambient transcripts, prior user asks, prior completed VEGA answers (reference data only; fenced as untrusted).
+3. **CURRENT_REQUEST** — the only active user ask; never duplicated into the historical section.
 
-Selective retrieval (no extra LLM): general knowledge may omit ambient history; recall/follow-up uses hybrid retrieve; time-targeted asks use `retrieve_near`. Expansion still ≤3 calls. See FEAT **2507**.
+Implementation: `build_structured_llm_payload` / `serialize_structured_payload` / `needs_historical_context` / `is_followup_query` in `context/orchestrate.py`. Prior VEGA turns live in a RAM ring (`record_vega_turn`); cleared with Temporal Context clear / disable via `clear_orchestration_conversation`.
+
+Selective retrieval (no extra LLM):
+
+| Query class | Ambient pack | Prior VEGA turns |
+|-------------|--------------|------------------|
+| General knowledge (e.g. “explain transformers”) | omit | omit |
+| Recall (“what was I saying?”) | `retrieve_hybrid_initial` | include |
+| Time-targeted (“ten minutes ago”) | `retrieve_near` window | include |
+| Follow-up (“explain that better”) | omit ambient | include last turns |
+
+Expansion still ≤3 calls and only grows hybrid packs (not pure follow-up / empty general). Within one assembled request each transcript fragment appears once.
 
 ## FEAT map
 
@@ -80,6 +91,7 @@ Selective retrieval (no extra LLM): general knowledge may omit ambient history; 
 | 2503 | Structured Qwen JSON schema + client validation — **implemented** |
 | 2504 | Bounded orchestration loop (≤3) — **implemented** (`orchestrate_llm_query`) |
 | 2505 | Response Panel lifecycle + diagnostics — **implemented** (`thinking`/`retrieving`/`finalizing` + Details orch_* fields) |
-| 2506 | E2E / performance / acceptance suite |
+| 2506 | E2E / performance / acceptance suite — **implemented** (`tests/test_orch_e2e.py`, `docs/phase2_orchestration_validation.md`, optional `scripts/orch_live_metrics.py`) |
+| 2507 | Structured three-layer prompt + selective history — **implemented** |
 
 Amend docs: `laya_intent_router.md`, `phase2_ollama.md`, `phase2_temporal_context.md`. Do not reopen VEMA FEATs.

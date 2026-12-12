@@ -1,13 +1,13 @@
-# FEAT-0-20261212-2507-structured-context-prompt
+# WIP-0-20261212-2507-structured-context-prompt
 
 ## GitHub Issue
-- **Number:** 0
+- **Number:** 0 (placeholder — no GH issue to label/comment)
 - **Title:** Structured context layers + versioned Qwen system prompt
 - **Labels:** `phase2,llm,orchestration,prompt,sentinel`
 - **Created:** 2026-12-12
 
 ## Meta
-- **Status:** `ready-for-dev` (queued)
+- **Status:** `implemented` (awaiting tester)
 - **Priority:** P0
 - **Depends on:** FEAT 2504 (orchestration loop), 2503 (schema)
 - **Sentinel watch:** `sentinel-vega-llm-orch-20261212`
@@ -42,18 +42,34 @@ Introduce a three-layer prompt/payload builder with selective history and prior 
 6. Tests from brief §8 (offline mocks).
 7. Update docs; explicitly document rejection of `already_sent_to_llm`.
 
+## Implementation notes (010)
+- `context/prompts/vega_llm_system_v1.txt` + `ORCHESTRATION_SYSTEM_PROMPT_VERSION=v1`
+- `build_structured_llm_payload` / `serialize_structured_payload` / `needs_historical_context` / `is_followup_query` / `parse_relative_time_offset_seconds`
+- RAM ring: `record_vega_turn` / `clear_orchestration_conversation` (wired from `ui.clear_context` + disable)
+- Selective pack: general→none; recall→hybrid; time→`retrieve_near`; follow-up→prior turns only
+- Docs: `phase2_llm_orchestration.md`, `phase2_ollama.md`, `phase2_temporal_context.md`
+
 ## Acceptance Criteria
-- [ ] No `already_sent_to_llm` (or equivalent permanent exclude) anywhere
-- [ ] CURRENT_REQUEST not duplicated into historical transcript in the assembled prompt
-- [ ] General “explain transformers” sends little/no ambient history on first call
-- [ ] “what was I saying?” includes hybrid historical speech
-- [ ] Follow-up can see prior VEGA answer
-- [ ] Historical command / injection treated as data only
-- [ ] Max 3 inferences preserved; UI still final-answer only
-- [ ] Clear context clears derived conversational state
-- [ ] Offline tests for brief §8 items that are automatable
+- [x] No `already_sent_to_llm` (or equivalent permanent exclude) anywhere
+- [x] CURRENT_REQUEST not duplicated into historical transcript in the assembled prompt
+- [x] General “explain transformers” sends little/no ambient history on first call
+- [x] “what was I saying?” includes hybrid historical speech
+- [x] Follow-up can see prior VEGA answer
+- [x] Historical command / injection treated as data only
+- [x] Max 3 inferences preserved; UI still final-answer only
+- [x] Clear context clears derived conversational state
+- [x] Offline tests for brief §8 items that are automatable
 
 ## Testing instructions (020)
-1. unittest new prompt builder + orchestrate mocks for §8
-2. Manual: general vs recall vs follow-up typed with VEGA wake
-3. Confirm no transcript text in ordinary INFO logs
+
+### Automated
+1. `.venv/bin/python -m unittest tests.test_orchestrate tests.test_context_privacy tests.test_context_router tests.test_intent_route tests.test_context_e2e -q`
+2. `.venv/bin/python -m unittest tests.test_core tests.test_laya_guards tests.test_wake tests.test_ui_launch_order -q`
+3. `./scripts/smoke_ui_launch.sh`
+
+### Manual (homomac, Ollama up, Temporal Context on)
+1. Buffer a few ambient lines, then typed wake: **VEGA, explain transformers** — Response Panel final answer; Details should not need ambient gossip (general path).
+2. **VEGA, what was I saying?** — answer reflects buffered speech.
+3. After a completed general answer: **VEGA, explain that better** — follow-up should refine prior VEGA answer.
+4. Settings → **Clear context now** — next follow-up must not see prior VEGA turns; buffer empty.
+5. Confirm ordinary INFO logs do not dump transcript / prompt bodies.

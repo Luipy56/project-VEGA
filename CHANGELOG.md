@@ -4,15 +4,10 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
-### Changed
-
-- Response Panel orchestration lifecycle (FEAT 2505): Thinking / Retrieving context / Finalizing placeholders (poll via `get_response_progress`); only final answer shown; Details gains orch diagnostics (route, model, iterations, chars/tokens, latency, status) without buffer text.
-- Wake `llm` route uses bounded orchestration (≤3 structured Qwen calls + hybrid retrieve/expand) instead of the single-shot free-text stub (FEAT 2504).
-- Laya top-level routes collapsed to binary `local_tool` / `llm` / `unknown` (FEAT 2501); wake path no longer branches on context vs general phrase allowlists; eval labels + docs updated.
-
 ### Added
 
-- FEAT 2507 queued: three-layer Qwen prompt (instructions / historical / current); reject already_sent_to_llm.
+- Orchestration acceptance e2e + validation checklist (FEAT 2506): `tests/test_orch_e2e.py` (tool / negation / general / recall / expand / empty / 2507 prompt probes); `docs/phase2_orchestration_validation.md`; optional homemac `scripts/orch_live_metrics.py` (latency / tokens / first-pass complete — measured only).
+- Structured three-layer Qwen prompt (FEAT 2507): versioned `vega_llm_system_v1.txt`; selective history (general skips ambient; recall hybrid; time `retrieve_near`; follow-up prior VEGA turns); clear context drops conversation ring; reject `already_sent_to_llm`.
 - Bounded VEGA LLM orchestration loop (FEAT 2504): `context/orchestrate.py` (`MAX_LLM_ITERATIONS=3`, FINAL ITERATION instruction, safe fallback); `retrieve_expand`; wake path wires `orchestrate_llm_query`; unit tests assert call caps and privacy (disabled/empty buffer).
 - Structured Qwen JSON response contract (FEAT 2503): `context/llm_response_schema.json` + `llm_response.py` validator; `OllamaClient.chat_structured` with schema `format` + local validation (`think=false`); invalid JSON never treated as panel success.
 - Hybrid initial context retrieve (`retrieve_hybrid_initial`, FEAT 2502): min 5 fragments + ~3200/5600 char budgets within hard_gap; `[context]` knobs; `answer_context_query` uses hybrid pack.
@@ -45,3 +40,9 @@ All notable changes to Project VEGA are documented here.
 - Sentinel Phase 2 FEATs (hold) + `docs/phase2_sentinel_plan.md`.
 - Phase 2 Temporal Context Engine **plan** in `docs/phase2_temporal_context.md` (documentation only; not implemented).
 - autoagents factory under `agents/` (molded for VEGA stack and `main` integration branch).
+
+### Changed
+
+- Response Panel orchestration lifecycle (FEAT 2505): Thinking / Retrieving context / Finalizing placeholders (poll via `get_response_progress`); only final answer shown; Details gains orch diagnostics (route, model, iterations, chars/tokens, latency, status) without buffer text.
+- Wake `llm` route uses bounded orchestration (≤3 structured Qwen calls + hybrid retrieve/expand) instead of the single-shot free-text stub (FEAT 2504).
+- Laya top-level routes collapsed to binary `local_tool` / `llm` / `unknown` (FEAT 2501); wake path no longer branches on context vs general phrase allowlists; eval labels + docs updated.
