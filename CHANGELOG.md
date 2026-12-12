@@ -4,6 +4,14 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.65] — 2026-12-12
+
+### Changed
+- **Default window taller** (≈580px) so Response + Last action fit without clipping.
+- Main shell scrolls when content exceeds the window.
+- **Settings** reorganized into Listen / Context / Maestro / Input tabs.
+
+
 ## [0.0.64] — 2026-12-12
 
 ### Fixed

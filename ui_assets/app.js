@@ -606,12 +606,27 @@
     focusCommand();
   }
 
+
+  function setSettingsPane(pane) {
+    const name = String(pane || "listen");
+    document.querySelectorAll(".settings-tab").forEach((btn) => {
+      const on = btn.getAttribute("data-pane") === name;
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll(".settings-pane").forEach((el) => {
+      const id = el.id || "";
+      const match = id === `settings-pane-${name}`;
+      el.hidden = !match;
+    });
+  }
+
   function setSettingsOpen(open) {
     settingsOpen = open;
     els.settingsPanel.hidden = !open;
     els.settingsBackdrop.hidden = !open;
     els.settingsBtn.setAttribute("aria-pressed", open ? "true" : "false");
     // Settings is an overlay — never resize the main window for it.
+    if (open) setSettingsPane("listen");
   }
 
   function setDetailsOpen(open) {
@@ -1123,6 +1138,13 @@
       /* ignore */
     }
   }
+
+
+  document.querySelectorAll(".settings-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setSettingsPane(btn.getAttribute("data-pane") || "listen");
+    });
+  });
 
   els.settingsBtn.addEventListener("click", () => {
     if (settingsOpen) setSettingsOpen(false);

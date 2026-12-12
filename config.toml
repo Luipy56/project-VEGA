@@ -14,9 +14,9 @@ score_temperature = 0.7
 step_percent = 10
 
 [ui]
-window_width = 460
-window_height = 400
-window_height_details = 520
+window_width = 480
+window_height = 580
+window_height_details = 700
 # Optional floating utility behavior (off by default).
 always_on_top = false
 

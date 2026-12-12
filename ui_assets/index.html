@@ -155,133 +155,154 @@
     </section>
   </div>
 
-<!-- Settings popover: overlays content; does not grow the main window. -->
+<!-- Settings: tabbed overlay; does not grow the main window. -->
   <div class="settings-backdrop" id="settings-backdrop" hidden></div>
   <aside class="settings-popover" id="settings-panel" hidden role="dialog" aria-label="Settings">
     <div class="settings-head">
-      <h2>Settings</h2>
-      <p class="settings-version" id="settings-version"></p>
+      <div class="settings-head-text">
+        <h2>Settings</h2>
+        <p class="settings-version" id="settings-version"></p>
+      </div>
       <button type="button" class="icon-btn tight" id="settings-close" aria-label="Close settings">
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
           <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
         </svg>
       </button>
     </div>
-    <h3 class="settings-section">Always Listening</h3>
-    <label class="toggle settings-toggle" title="Wake word VEGA via on-device Apple Speech">
-      <input type="checkbox" id="always-listen" />
-      <span class="toggle-track" aria-hidden="true"></span>
-      <span class="toggle-text">Listen for “VEGA”</span>
-    </label>
-    <p class="settings-hint" id="always-listen-hint">Off by default. Works in background via menu bar.</p>
-    <div class="settings-field" role="radiogroup" aria-label="Always Listening recognition engine">
-      <span class="settings-field-label">Recognition engine</span>
-      <label class="speech-option tight">
-        <input type="radio" name="always-engine" value="apple" id="always-engine-apple" checked />
-        <span class="speech-card">
-          <span class="speech-title">Apple Speech</span>
-          <span class="speech-desc">Default. SFSpeechRecognizer helper.</span>
-        </span>
-      </label>
-      <label class="speech-option tight">
-        <input type="radio" name="always-engine" value="whisper" id="always-engine-whisper" />
-        <span class="speech-card">
-          <span class="speech-title">MLX Whisper + VAD</span>
-          <span class="speech-desc">Local Whisper on speech segments. Loads model only while listening.</span>
-        </span>
-      </label>
-    </div>
-    <label class="settings-field" for="always-locale">
-      <span class="settings-field-label">Listen language</span>
-      <select id="always-locale" class="settings-select">
-        <option value="es_ES">Español</option>
-        <option value="en_US">English</option>
-      </select>
-    </label>
-    <label class="toggle settings-toggle" title="Off = Apple enhanced recognition (closer to the mic button). On = on-device only.">
-      <input type="checkbox" id="always-on-device" />
-      <span class="toggle-track" aria-hidden="true"></span>
-      <span class="toggle-text">On-device only (private; less accurate)</span>
-    </label>
-    <p class="settings-hint">The mic button uses macOS Dictation (usually better). Always Listening uses Apple Speech; pick Español and leave on-device off for best Spanish.</p>
 
-    <h3 class="settings-section">Temporal Context</h3>
-    <label class="toggle settings-toggle" title="Retain recent non-wake speech briefly in RAM">
-      <input type="checkbox" id="context-enabled" />
-      <span class="toggle-track" aria-hidden="true"></span>
-      <span class="toggle-text" id="context-enabled-label">Keep short-lived speech context</span>
-    </label>
-    <p class="settings-hint" id="context-privacy-hint"
-       data-en="Off by default. When on, recent speech may be kept in RAM for a few minutes (including other people in the room). Not saved to disk. Clear anytime."
-       data-es="Desactivado por defecto. Si lo activas, el habla reciente puede guardarse en RAM unos minutos (incluida la de otras personas en la habitación). No se guarda en disco. Bórralo cuando quieras.">
-      Off by default. When on, recent speech may be kept in RAM for a few minutes (including other people in the room). Not saved to disk. Clear anytime.
-    </p>
-    <label class="settings-field" for="context-retention">
-      <span class="settings-field-label" id="context-retention-label">Retention</span>
-      <select id="context-retention" class="settings-select">
-        <option value="5">5 min</option>
-        <option value="15">15 min</option>
-        <option value="30" selected>30 min</option>
-        <option value="60">60 min</option>
-      </select>
-    </label>
-    <div class="settings-actions">
-      <button type="button" class="btn ghost compact" id="context-clear-btn">Clear context now</button>
-      <span class="settings-hint inline" id="context-clear-status" hidden></span>
+    <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" class="settings-tab" role="tab" id="settings-tab-listen" aria-selected="true" aria-controls="settings-pane-listen" data-pane="listen">Listen</button>
+      <button type="button" class="settings-tab" role="tab" id="settings-tab-context" aria-selected="false" aria-controls="settings-pane-context" data-pane="context">Context</button>
+      <button type="button" class="settings-tab" role="tab" id="settings-tab-maestro" aria-selected="false" aria-controls="settings-pane-maestro" data-pane="maestro">Maestro</button>
+      <button type="button" class="settings-tab" role="tab" id="settings-tab-input" aria-selected="false" aria-controls="settings-pane-input" data-pane="input">Input</button>
     </div>
 
-    <h3 class="settings-section" id="vema-section-title">Maestro (VEMA)</h3>
-    <label class="toggle settings-toggle" title="Opt-in structured handoff to Maestro">
-      <input type="checkbox" id="vema-enabled" />
-      <span class="toggle-track" aria-hidden="true"></span>
-      <span class="toggle-text" id="vema-enabled-label">Allow Maestro task handoff</span>
-    </label>
-    <p class="settings-hint" id="vema-privacy-hint"
-       data-en="Off by default. When on, wake phrases like “ask Maestro…” / “dile a Maestro…” can queue a structured stub task. Does not run local tools from context."
-       data-es="Desactivado por defecto. Si lo activas, frases como “dile a Maestro…” / “ask Maestro…” pueden encolar una tarea estructurada (stub). No ejecuta herramientas locales desde el contexto.">
-      Off by default. When on, wake phrases like “ask Maestro…” / “dile a Maestro…” can queue a structured stub task. Does not run local tools from context.
-    </p>
-    <label class="toggle settings-toggle" title="Validate / log without treating as live work">
-      <input type="checkbox" id="vema-dry-run" />
-      <span class="toggle-track" aria-hidden="true"></span>
-      <span class="toggle-text" id="vema-dry-run-label">Dry-run (validate only)</span>
-    </label>
-    <label class="settings-field" for="vema-ollama-model">
-      <span class="settings-field-label" id="vema-model-label">Sanitize model (Ollama)</span>
-      <input type="text" id="vema-ollama-model" class="settings-text" spellcheck="false"
-             placeholder="(empty = context model)" autocomplete="off" />
-    </label>
-    <p class="settings-hint" id="vema-model-hint"
-       data-en="Leave empty to use the Temporal Context Ollama model. Evaluate models separately."
-       data-es="Déjalo vacío para usar el modelo Ollama del Contexto temporal. Evalúa modelos por separado.">
-      Leave empty to use the Temporal Context Ollama model. Evaluate models separately.
-    </p>
-    <div class="settings-field" id="vema-transport-field">
-      <span class="settings-field-label" id="vema-transport-label">Transport</span>
-      <span class="settings-readonly" id="vema-transport-value">stub</span>
-    </div>
+    <div class="settings-body">
+      <div class="settings-pane" id="settings-pane-listen" role="tabpanel" aria-labelledby="settings-tab-listen">
+        <label class="toggle settings-toggle" title="Wake word VEGA / JARVIS">
+          <input type="checkbox" id="always-listen" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">Always Listening (VEGA / JARVIS)</span>
+        </label>
+        <p class="settings-hint" id="always-listen-hint">Same as the toolbar switch. Menu bar works in background.</p>
 
-    <h3 class="settings-section">Manual Speech Input</h3>
-    <div class="speech-options" role="radiogroup" aria-label="Speech input mode">
-      <label class="speech-option">
-        <input type="radio" name="speech-mode" value="macos_dictation" id="mode-dictation" checked />
-        <span class="speech-card">
-          <span class="speech-title">macOS Dictation</span>
-          <span class="speech-badge">Default</span>
-          <span class="speech-desc">Built-in dictation shortcut. No voice model.</span>
-        </span>
-      </label>
-      <label class="speech-option">
-        <input type="radio" name="speech-mode" value="mlx_whisper" id="mode-whisper" />
-        <span class="speech-card">
-          <span class="speech-title">MLX Whisper</span>
-          <span class="speech-badge subtle">Local</span>
-          <span class="speech-desc">Isolated on-demand recognition process.</span>
-          <span class="speech-deps" id="whisper-deps">Checking…</span>
-        </span>
-      </label>
+        <div class="settings-field" role="radiogroup" aria-label="Always Listening recognition engine">
+          <span class="settings-field-label">Engine</span>
+          <label class="speech-option tight">
+            <input type="radio" name="always-engine" value="apple" id="always-engine-apple" checked />
+            <span class="speech-card">
+              <span class="speech-title">Apple Speech</span>
+              <span class="speech-desc">Default. On-device or enhanced.</span>
+            </span>
+          </label>
+          <label class="speech-option tight">
+            <input type="radio" name="always-engine" value="whisper" id="always-engine-whisper" />
+            <span class="speech-card">
+              <span class="speech-title">MLX Whisper + VAD</span>
+              <span class="speech-desc">Local model while listening.</span>
+            </span>
+          </label>
+        </div>
+
+        <label class="settings-field" for="always-locale">
+          <span class="settings-field-label">Language</span>
+          <select id="always-locale" class="settings-select">
+            <option value="es_ES">Español</option>
+            <option value="en_US">English</option>
+          </select>
+        </label>
+
+        <label class="toggle settings-toggle" title="On-device only is more private, usually less accurate.">
+          <input type="checkbox" id="always-on-device" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">On-device only</span>
+        </label>
+        <p class="settings-hint">Leave off for better Spanish (Apple enhanced).</p>
+      </div>
+
+      <div class="settings-pane" id="settings-pane-context" role="tabpanel" aria-labelledby="settings-tab-context" hidden>
+        <label class="toggle settings-toggle" title="Retain recent non-wake speech briefly in RAM">
+          <input type="checkbox" id="context-enabled" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text" id="context-enabled-label">Temporal Context</span>
+        </label>
+        <p class="settings-hint" id="context-privacy-hint"
+           data-en="RAM only. Recent speech (including others in the room) may be kept for a few minutes. Not written to disk."
+           data-es="Solo RAM. El habla reciente (incluida la de otras personas) puede guardarse unos minutos. No se escribe en disco.">
+          RAM only. Recent speech (including others in the room) may be kept for a few minutes. Not written to disk.
+        </p>
+        <label class="settings-field" for="context-retention">
+          <span class="settings-field-label" id="context-retention-label">Retention</span>
+          <select id="context-retention" class="settings-select">
+            <option value="5">5 min</option>
+            <option value="15">15 min</option>
+            <option value="30" selected>30 min</option>
+            <option value="60">60 min</option>
+          </select>
+        </label>
+        <div class="settings-actions">
+          <button type="button" class="btn ghost compact" id="context-clear-btn">Clear now</button>
+          <span class="settings-hint inline" id="context-clear-status" hidden></span>
+        </div>
+      </div>
+
+      <div class="settings-pane" id="settings-pane-maestro" role="tabpanel" aria-labelledby="settings-tab-maestro" hidden>
+        <label class="toggle settings-toggle" title="Opt-in structured handoff to Maestro">
+          <input type="checkbox" id="vema-enabled" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text" id="vema-enabled-label">Allow Maestro handoff</span>
+        </label>
+        <p class="settings-hint" id="vema-privacy-hint"
+           data-en="When on, Qwen may request Maestro via VEMA. Needs live transport (config)."
+           data-es="Si está activo, Qwen puede pedir Maestro vía VEMA. Hace falta transporte live (config).">
+          When on, Qwen may request Maestro via VEMA. Needs live transport (config).
+        </p>
+        <label class="toggle settings-toggle" title="Validate / log without treating as live work">
+          <input type="checkbox" id="vema-dry-run" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text" id="vema-dry-run-label">Dry-run</span>
+        </label>
+        <label class="settings-field" for="vema-ollama-model">
+          <span class="settings-field-label" id="vema-model-label">Sanitize model</span>
+          <input type="text" id="vema-ollama-model" class="settings-text" spellcheck="false"
+                 placeholder="(empty = context model)" autocomplete="off" />
+        </label>
+        <p class="settings-hint" id="vema-model-hint"
+           data-en="Empty = Temporal Context Ollama model."
+           data-es="Vacío = modelo Ollama del Contexto temporal.">
+          Empty = Temporal Context Ollama model.
+        </p>
+        <div class="settings-field" id="vema-transport-field">
+          <span class="settings-field-label" id="vema-transport-label">Transport</span>
+          <span class="settings-readonly" id="vema-transport-value">stub</span>
+        </div>
+      </div>
+
+      <div class="settings-pane" id="settings-pane-input" role="tabpanel" aria-labelledby="settings-tab-input" hidden>
+        <p class="settings-hint">Manual mic button only (not Always Listening).</p>
+        <div class="speech-options" role="radiogroup" aria-label="Speech input mode">
+          <label class="speech-option">
+            <input type="radio" name="speech-mode" value="macos_dictation" id="mode-dictation" checked />
+            <span class="speech-card">
+              <span class="speech-title">macOS Dictation</span>
+              <span class="speech-badge">Default</span>
+              <span class="speech-desc">Built-in dictation. No local Whisper load.</span>
+            </span>
+          </label>
+          <label class="speech-option">
+            <input type="radio" name="speech-mode" value="mlx_whisper" id="mode-whisper" />
+            <span class="speech-card">
+              <span class="speech-title">MLX Whisper</span>
+              <span class="speech-badge subtle">Local</span>
+              <span class="speech-desc">Isolated recognition process.</span>
+              <span class="speech-deps" id="whisper-deps">Checking…</span>
+            </span>
+          </label>
+        </div>
+      </div>
     </div>
   </aside>
+
 
   <script src="app.js"></script>
 </body>

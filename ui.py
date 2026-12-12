@@ -141,9 +141,9 @@ class VegaApi:
         self._execute_pref = False
         self._active_handle = None
         self._lock = threading.Lock()
-        self._compact_height = int(service.config.ui.get("window_height", 320))
-        self._details_height = int(service.config.ui.get("window_height_details", 420))
-        self._width = int(service.config.ui.get("window_width", 460))
+        self._compact_height = int(service.config.ui.get("window_height", 580))
+        self._details_height = int(service.config.ui.get("window_height_details", 700))
+        self._width = int(service.config.ui.get("window_width", 480))
 
     def bootstrap(self) -> dict[str, Any]:
         ok, msg = self.service.client.reachable()
@@ -830,8 +830,8 @@ def run_app(service: CommandService) -> int:
     )
     atexit.register(always.shutdown)
 
-    width = int(service.config.ui.get("window_width", 460))
-    height = int(service.config.ui.get("window_height", 320))
+    width = int(service.config.ui.get("window_width", 480))
+    height = int(service.config.ui.get("window_height", 580))
     on_top = bool(service.config.ui.get("always_on_top", False))
 
     api = VegaApi(
@@ -852,7 +852,7 @@ def run_app(service: CommandService) -> int:
         js_api=api,
         width=width,
         height=height,
-        min_size=(400, 300),
+        min_size=(420, 480),
         resizable=True,
         on_top=on_top,
         text_select=True,
