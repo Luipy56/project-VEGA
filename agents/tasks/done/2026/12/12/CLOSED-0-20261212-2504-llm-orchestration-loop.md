@@ -1,3 +1,13 @@
+---
+## Closing summary (TOP)
+
+- **What happened:** FEAT 2504 delivered a bounded ≤3-call LLM orchestration loop for general/context answers with expand/finalize/fallback.
+- **What was done:** Added `context/orchestrate.py` wired into `_general_outcome`/`_context_outcome`, with `retrieve_expand`, hard cap of 3, FINAL iteration instruction, privacy for empty/disabled buffer, and docs/version notes.
+- **What was tested:** 120 unit tests OK (including 23 orchestrate cases) and `smoke_ui_launch` SMOKE OK; optional live buffered-speech path skipped.
+- **Why closed:** All acceptance criteria and tester checklist items passed (optional live path explicitly skipped).
+- **Closed at (UTC):** 2026-12-12 00:16
+---
+
 # FEAT-0-20261212-2504-llm-orchestration-loop
 
 ## GitHub Issue
@@ -66,3 +76,32 @@ Tester checklist:
 3. Confirm intermediate `need_more_context` never becomes `CommandOutcome.result_text` success content (only final answer / fallback)
 4. Smoke UI launch
 5. Optional live: Temporal Context on + buffered speech → “VEGA, what was I saying?” (Ollama up) — Response Panel shows one final answer
+
+## Test report
+
+1. **Date/time (UTC):** start 2026-12-12 00:16:14 UTC; end 2026-12-12 00:16:31 UTC. Log window: `logs/vega.log` smoke `app.started` at 01:16:19 local (+01:00).
+2. **Environment:** local macOS VEGA Pre-PoC; branch `main` @ `09202f8`; app version `0.0.48`; venv `.venv`; Ollaya `http://127.0.0.1:11435` (`laya:multilingual` up, HTTP 200); no Docker / no `BASE_URL`.
+3. **What was tested:** FEAT 2504 bounded LLM orchestration (≤3 calls, expand/finalize/fallback, no tool dispatch, privacy empty/disabled); wake/context regressions; smoke UI launch. Optional live buffered-speech path not run (optional).
+4. **Results:**
+   - unittest `tests.test_orchestrate` (checklist 1) — **PASS** — 23/23 OK including `test_complete_stops_after_one_call`, `test_max_three_calls_when_always_need_more` (FINAL + `SAFE_FALLBACK_ANSWER`), `test_need_more_then_complete_is_two_calls`, disabled/empty transcript guards, `test_hard_cap_cannot_exceed_three_even_if_arg_higher`, `CommandService` `chat_structured` + `dispatch` not called
+   - wake/context regressions (`test_intent_route`, `test_context_router`, `test_context_e2e`, plus retrieve/llm_response/core/guards/wake/ui) — **PASS** — combined suite **Ran 120 tests in 0.033s** → OK
+   - intermediate `need_more_context` never surfaces as success `result_text` — **PASS** — forced need-more×3 yields `got.text == SAFE_FALLBACK_ANSWER`; llm route outcome uses final answer only (`test_llm_route_uses_chat_structured_not_free_chat`)
+   - `./scripts/smoke_ui_launch.sh` — **PASS** — `SMOKE OK: UI launched without Cocoa abort (exit=0)`
+   - optional live “what was I saying?” — **SKIP** — optional; offline orchestration coverage sufficient
+5. **Overall:** **PASS**
+6. **Product owner feedback:** Orchestration hard-caps at 3 Ollama structured calls, expands then completes in two, and falls back safely when still needing context—without inventing transcript or calling tools. Ready for 2505 panel phase UI and remaining UNTESTED siblings.
+7. **URLs tested:** N/A — no browser
+8. **Relevant log excerpts:**
+```text
+# unittest
+Ran 120 tests in 0.033s
+OK
+
+# smoke
+SMOKE OK: UI launched without Cocoa abort (exit=0)
+
+# logs/vega.log (smoke window)
+{"ts": "2026-12-12T01:16:19.834+01:00", "level": "INFO", "component": "ui", "event": "app.started", "pid": 825, "version": "0.0.48"}
+```
+
+**GitHub:** Issue #0 is a local sentinel placeholder — no GH comment/labels updated.
