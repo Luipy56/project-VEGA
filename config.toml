@@ -78,7 +78,7 @@ ollama_timeout_seconds = 60
 [vema]
 base_url = "http://127.0.0.1:18765"
 token = ""
-enabled = false
+enabled = true
 transport = "http"
 dry_run = false
 # Sanitize/structure model for title+prompt JSON (context/vema_sanitize.py).
