@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Always Listening preempts a stuck in-flight request on a new wake so the UI does not go silent until a toggle restart.
 - Fix Always Listening UI: apply each wake result once (stop clearing the input every poll) and show feedback when a wake arrives while busy.
 - Always Listening default recognition engine is Apple Speech (config.toml).
 - VEGA identity + split trusted system prompts (FEAT 2508): `identity` / `behavior` / `orchestration` under `context/prompts/`; `load_trusted_system_prompt` with config-injected model/VEMA/temporal facts; `orch_prompt_version` in Details; monolith v1 archived.

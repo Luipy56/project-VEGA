@@ -417,6 +417,9 @@ class CommandService:
         with self._lock:
             if self._active is not None and not self._active.cancelled:
                 return None
+            # Drop a cancelled leftover so voice/typed wakes are not blocked forever.
+            if self._active is not None and self._active.cancelled:
+                self._active = None
             handle = RequestHandle(request_id=self._next_id, execute_allowed=execute_allowed)
             self._next_id += 1
             self._active = handle

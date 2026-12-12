@@ -724,33 +724,63 @@ def run_app(service: CommandService) -> int:
         execute_allowed = bool(getattr(api_obj, "_execute_pref", False))
         handle = service.begin_request(execute_allowed=execute_allowed)
         if handle is None:
+            # A hung LLM / prior wake can leave service._active stuck. Voice
+            # should preempt: cancel, clear, then take the new command.
             log_event(
                 "ui",
                 "always.command_busy",
                 level="WARNING",
                 command_len=len(command or ""),
             )
-            _store_always_result(
-                {
-                    "state": "Rejected",
-                    "transcript": command,
-                    "intent": None,
-                    "model_score": None,
-                    "result_text": "VEGA is still answering the previous request. Say VEGA again in a moment.",
-                    "decide_ms": 0.0,
-                    "tool_ms": 0.0,
-                    "details_json": "—",
-                    "response_phase": "idle",
-                    "response_source": "none",
-                    "response_text": "",
-                    "response_label": "",
-                    "response_show_answer": False,
-                    "route": "unknown",
-                    "route_reason": "busy",
-                    "from_always_listen": True,
-                }
+            try:
+                service.cancel()
+                if api_obj is not None:
+                    with api_obj._lock:
+                        stuck = api_obj._active_handle
+                        if stuck is not None:
+                            service.clear_active(stuck)
+                            api_obj._active_handle = None
+                else:
+                    # Best-effort: cancel marks the handle; force clear via cancel path.
+                    service.cancel()
+            except Exception as exc:  # noqa: BLE001
+                log_event(
+                    "ui",
+                    "always.preempt_failed",
+                    level="ERROR",
+                    error=str(exc),
+                )
+            handle = service.begin_request(execute_allowed=execute_allowed)
+            if handle is None:
+                # Still blocked — surface feedback instead of silent drop.
+                _store_always_result(
+                    {
+                        "state": "Rejected",
+                        "transcript": command,
+                        "intent": None,
+                        "model_score": None,
+                        "result_text": "VEGA is still answering the previous request. Say VEGA again in a moment.",
+                        "decide_ms": 0.0,
+                        "tool_ms": 0.0,
+                        "details_json": "—",
+                        "response_phase": "idle",
+                        "response_source": "none",
+                        "response_text": "",
+                        "response_label": "",
+                        "response_show_answer": False,
+                        "route": "unknown",
+                        "route_reason": "busy",
+                        "from_always_listen": True,
+                    }
+                )
+                return
+            log_event(
+                "ui",
+                "always.command_preempted",
+                level="INFO",
+                command_len=len(command or ""),
+                request_id=handle.request_id,
             )
-            return
         try:
             outcome = service.process_text(
                 command,
@@ -762,7 +792,7 @@ def run_app(service: CommandService) -> int:
                 if api_obj
                 else None
             )
-            if payload is not None:
+            if payload is not None and not handle.cancelled:
                 payload["from_always_listen"] = True
                 _store_always_result(payload)
                 log_event(
