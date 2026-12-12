@@ -4,9 +4,10 @@
 
 - **VEGA**: macOS local assistant PoC (not a cloud chatbot).
 - Decision model: **Ollaya** `laya:multilingual` at `http://127.0.0.1:11435`.
-- Wake word: **VEGA** (whole word anywhere); stripped before `/api/decide`.
+- Wake words: **VEGA** + **JARVIS** (`listen.wake.WAKE_WORDS`); whole-word strip; no ASR aliases (`pega`).
+- Routing (FEAT 1302): internal controls → Laya tools (conservative) → Qwen default (`route_request`). Soft miss/negation → LLM, never tools. Manual Run: wake optional; Always Listening: wake required.
 - Supported actions: chrome/terminal/finder open + new window (preview-only), volume up/down/mute.
-- Reject labels: `unsupported_app`, `meta_or_negation`, `unknown` + lexical guards.
+- Reject labels: `unsupported_app`, `meta_or_negation`, `unknown` + lexical guards (Laya); top-level `unknown` is empty-only.
 
 ## Hard lessons
 
@@ -76,7 +77,15 @@
 ## Wake gate hotfix 2026-12-11 (FEAT 2402)
 
 - Operator: typed Run answered without VEGA (Hola → Qwen); context ask empty with AL off.
-- Fix: ui.submit requires extract_command wake; note_user_utterance fills buffer for typed wakes; context phrases + System panel for empty buffer.
+- Fix (then): ui.submit required extract_command wake; note_user_utterance for typed wakes.
+- **Superseded 2026-12-12 (FEAT 1302):** Manual Run wake optional again (LLM-first); Always Listening still requires wake. `WAKE_WORDS=(vega,jarvis)`.
+
+## LLM-first router + JARVIS 2026-12-12 (FEAT 1302)
+
+- `route_request`: local_tool | llm (default) | unknown(empty only). No phrase allowlists.
+- Soft Laya miss / negation / unsupported → Qwen, never tools. Eval 158/158 + heldout 32/32.
+- Manual Run optional wake; AL wake gate unchanged. Docs `laya_intent_router.md`. v0.0.62.
+- **Tester 2026-12-12: PASS** → `CLOSED-0-20261212-1302-router-llm-first-cleanup` (55+31 unit, eval 158/158+32/32, smoke) and `CLOSED-0-20261212-1302-wake-jarvis-central` (27 wake + 25 extended + rebuild + smoke; live mic optional).
 
 ## Sentinel LLM orchestration 2026-12-12
 

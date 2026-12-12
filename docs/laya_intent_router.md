@@ -1,40 +1,48 @@
-# Laya binary intent router (FEAT 2501; amends 2401)
+# Laya / LLM-first intent router (FEAT 1302; amends 2501 / 2401)
 
 **Status:** Implemented. Top-level routes sit **around** the existing Laya tool catalogue — they do **not** replace it and do **not** lower Ollaya acceptance thresholds.
 
-Laya only decides: **authorized local tool** vs **delegate to LLM** (plus safe `unknown`). It does **not** classify general vs context vs chat; temporal retrieve belongs to VEGA orchestration (FEAT 2502+).
+Authoritative pipeline after internal Extended Voice controls:
+
+1. **Laya** — supported local macOS tools only (conservative thresholds)
+2. **Qwen** — default for every other non-empty request (bounded orchestration)
+
+There are **no** conversational / follow-up phrase allowlists deciding whether the LLM runs. Temporal retrieve heuristics remain inside orchestration for **packing**, not for routing.
 
 ## Routes
 
 | Route | Meaning | Execution |
 |-------|---------|-----------|
 | `local_tool` | Laya accepted a catalogue macOS intent | Existing Preview/Execute tool pipeline |
-| `llm` | Tool miss + conversational / knowledge / reminder phrasing | Bounded orchestration (`orchestrate_llm_query`, ≤3 structured Qwen calls + hybrid retrieve); no tools → Response Panel |
-| `unknown` | Negation, unsupported app, unsafe, ambiguous | No execution, no LLM side effects |
+| `llm` | Soft Laya miss (incl. negation, unsupported, unsafe shapes) | Bounded orchestration (`orchestrate_llm_query`, ≤3 structured Qwen calls + hybrid retrieve); **no tools** → Response Panel |
+| `unknown` | Empty input only | No execution, no LLM call |
 
-**VEMA / Maestro** stays a **separate** allowlist path after Laya miss (not folded into the three as “executed”).
+**VEMA / Maestro** stays a **separate** allowlist path after Laya miss (checked in `CommandService` before the LLM path; not folded into tool execution).
 
 Deprecated labels `llm_general` / `llm_context` collapse to `llm` (aliases kept in code for imports).
 
 ## Flow
 
 ```text
-wake text
+internal Extended Voice controls (if any)
   → Laya /api/decide (thresholds unchanged)
        ├─ accepted → route=local_tool → tools / preview
-       └─ rejected → classify_top_level_route (heuristics)
-              ├─ VEMA allowlist → sanitize → stub Maestro (separate)
-              ├─ llm → orchestrate_llm_query (≤3 structured calls + hybrid retrieve)
-              └─ unknown → Rejected
+       └─ rejected → route_request
+              ├─ empty → unknown
+              ├─ VEMA allowlist → sanitize → Maestro (separate)
+              └─ llm → orchestrate_llm_query (≤3 structured calls + hybrid retrieve)
 ```
+
+**Manual Run:** wake word optional (strip VEGA/JARVIS when present; otherwise route the full line).
+
+**Always Listening:** still requires a wake word before dispatch; non-wake finals may fill the temporal buffer.
 
 ## Calibration approach
 
 1. Keep Laya catalogue + `acceptance_threshold` / `score_temperature` as today.
-2. Labelled ES/EN dataset (`tests/eval_laya_routes.jsonl`, ≥100 rows) with independent held-out (`tests/eval_laya_routes_heldout.jsonl`) using `local_tool` | `llm` | `unknown`.
-3. Post-reject routing is **criteria / lexical heuristics** (`context/intent_route.py`), not ONNX fine-tuning.
-4. Adding examples to the route dataset ≠ fine-tuning Laya weights.
-5. Offline harness: `scripts/eval_laya_routes.py` (no Ollaya/Ollama required).
+2. Labelled ES/EN dataset (`tests/eval_laya_routes.jsonl`, ≥100 rows) with independent held-out (`tests/eval_laya_routes_heldout.jsonl`) using `local_tool` | `llm` (empty → `unknown` only in live code).
+3. Post-reject routing is **LLM-first** (`context/intent_route.route_request`) — no phrase allowlists.
+4. Offline harness: `scripts/eval_laya_routes.py` (no Ollaya/Ollama required).
 
 ## Diagnostics
 
@@ -42,10 +50,11 @@ wake text
 
 ## Files
 
-- `context/intent_route.py` — route enum + classifier
-- `context/router.py` — context phrase helpers + `answer_general_query` / `answer_context_query`
+- `context/intent_route.py` — `route_request` (+ `classify_top_level_route` alias)
+- `context/router.py` — context phrase helpers for packing + `answer_general_query` / `answer_context_query`
 - `context/orchestrate.py` — bounded LLM loop (`on_phase` → panel progress)
-- `main.py` — wake wiring (binary llm → orchestration)
+- `main.py` — wake / Manual wiring (llm → orchestration)
+- `ui.py` — Manual Run optional wake; Always Listening keeps wake gate
 - `response_panel.py` — `llm` → Qwen source; Thinking / Retrieving / Finalizing phases
 - `tests/eval_laya_routes.jsonl` / `tests/eval_laya_routes_heldout.jsonl`
 - `tests/test_intent_route.py`

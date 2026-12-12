@@ -14,7 +14,7 @@
 
 | Today | Target |
 |------|--------|
-| Top routes: `local_tool` / `llm` / `unknown` (**2501 done**; was `llm_general`/`llm_context`) | Keep binary Laya; hard reject / negation of tools stay `unknown` |
+| Top routes: `local_tool` / `llm` / `unknown` (**1302 LLM-first**; was heuristic `unknown` gates) | Keep binary Laya; soft miss / negation → `llm` (no tools); `unknown` = empty only |
 | `llm` → general Qwen stub (no retrieve on wake path yet) | One orchestration loop — **2504 done** (`context/orchestrate.py`); context prepared when buffer usable |
 | Free-text Qwen replies | JSON Schema: `complete` \| `need_more_context` \| `insufficient_context` — **2503 done** |
 | Single-shot retrieve (`retrieve_recent_cluster`) | Hybrid: `retrieve_hybrid_initial` + `retrieve_expand` — **2502/2504 done** |

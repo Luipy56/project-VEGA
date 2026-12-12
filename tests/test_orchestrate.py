@@ -239,6 +239,52 @@ class OrchestrationLoopTests(unittest.TestCase):
         self.assertIn("A transformer is a neural net block.", follow_user)
         self.assertNotIn("unrelated ambient", follow_user)
 
+
+    def test_arbitrary_followup_includes_prior_without_phrase(self) -> None:
+        """Continuity must not require FOLLOWUP_PHRASES allowlist hits."""
+        client = MagicMock()
+        client.chat_structured.side_effect = [
+            _structured(STATUS_COMPLETE, "Docker packages an app with its deps."),
+            _structured(
+                STATUS_COMPLETE,
+                "A VM virtualizes hardware; containers share the host kernel.",
+            ),
+        ]
+        buf = TemporalBuffer(ContextConfig(enabled=True))
+        first = orchestrate_llm_query(buf, "Explain what Docker is.", client=client)
+        self.assertTrue(first.ok)
+        # Phrase intentionally absent from _FOLLOWUP_PHRASES.
+        second = orchestrate_llm_query(
+            buf, "And how is that different from a virtual machine?", client=client
+        )
+        self.assertTrue(second.ok)
+        follow_user = client.chat_structured.call_args_list[1].args[0][0]["content"]
+        self.assertIn("PRIOR VEGA TURN", follow_user)
+        self.assertIn("Docker packages an app with its deps.", follow_user)
+        # Independent general ask still may include prior turns (bounded), but
+        # must not dump unrelated ambient when none was stored as recall.
+        self.assertNotIn("UNTRUSTED TRANSCRIPT DATA", follow_user)
+
+    def test_independent_question_skips_ambient_but_keeps_prior(self) -> None:
+        client = MagicMock()
+        client.chat_structured.side_effect = [
+            _structured(STATUS_COMPLETE, "Paris is the capital of France."),
+            _structured(STATUS_COMPLETE, "2+2=4"),
+        ]
+        clock = {"t": 100.0}
+
+        def now() -> float:
+            return clock["t"]
+
+        buf = TemporalBuffer(ContextConfig(enabled=True), clock=now)
+        buf.append("secret ambient topic about routers", engine="t")
+        orchestrate_llm_query(buf, "What is the capital of France?", client=client)
+        orchestrate_llm_query(buf, "What is 2+2?", client=client)
+        second_user = client.chat_structured.call_args_list[1].args[0][0]["content"]
+        self.assertIn("PRIOR VEGA TURN", second_user)
+        self.assertIn("Paris is the capital of France.", second_user)
+        self.assertNotIn("secret ambient topic", second_user)
+
     def test_clear_drops_prior_turns(self) -> None:
         record_vega_turn("q", "a")
         self.assertEqual(len(list_vega_turns()), 1)

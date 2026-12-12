@@ -406,6 +406,25 @@ class StructuredContextAmendmentE2E(unittest.TestCase):
     def tearDown(self) -> None:
         clear_orchestration_conversation()
 
+
+    def test_arbitrary_followup_without_phrase_list(self) -> None:
+        client = MagicMock()
+        client.chat_structured.side_effect = [
+            _structured(STATUS_COMPLETE, GENERAL_REPLY),
+            _structured(STATUS_COMPLETE, FOLLOWUP_REPLY),
+        ]
+        buf = _timeline_buffer()
+        first = orchestrate_llm_query(buf, "explain transformers", client=client)
+        second = orchestrate_llm_query(
+            buf, "Would that also work on Linux?", client=client
+        )
+        self.assertTrue(first.ok)
+        self.assertTrue(second.ok)
+        follow = _user_content(client.chat_structured.call_args_list[1])
+        self.assertIn("PRIOR VEGA TURN", follow)
+        self.assertIn(GENERAL_REPLY, follow)
+        self.assertNotIn(DEPLOY_A, follow)
+
     def test_followup_uses_prior_vega_answer_not_ambient(self) -> None:
         client = MagicMock()
         client.chat_structured.side_effect = [

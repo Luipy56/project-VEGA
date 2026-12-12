@@ -55,6 +55,8 @@ logger = logging.getLogger(__name__)
 MAX_LLM_ITERATIONS = 3
 ORCHESTRATION_SYSTEM_PROMPT_VERSION = TRUSTED_SYSTEM_PROMPT_VERSION
 MAX_VEGA_TURNS = 8
+# How many completed turns to inject into each LLM prompt (newest).
+PROMPT_PRIOR_TURNS = 4
 _TIME_WINDOW_HALF_SECONDS = 180.0  # ±3 min around a relative target
 
 REASON_NO_CLIENT = "Ollama client is not configured"
@@ -304,7 +306,10 @@ def parse_relative_time_offset_seconds(text: str) -> float | None:
 
 
 def needs_historical_context(query: str) -> bool:
-    """Deterministic: recall / follow-up / time-target → True; general knowledge → False."""
+    """Whether ambient TemporalBuffer should be packed into the first LLM call.
+
+    Prior VEGA conversation turns are packed separately and are not gated here.
+    """
     if is_context_query(query):
         return True
     if is_followup_query(query):
@@ -368,13 +373,19 @@ def _initial_pack(
     *,
     now: float,
 ) -> _PackState:
-    """Select ambient history based on query heuristics (no second LLM)."""
+    """Select ambient history; prior VEGA turns are always eligible for the prompt.
+
+    Conversational continuity no longer depends on follow-up phrase allowlists.
+    Ambient (TemporalBuffer) stays selective: recall / time / context cues, or
+    later expansion via need_more_context. Independent general questions skip
+    ambient injection but still receive the last PROMPT_PRIOR_TURNS turns.
+    """
     followup = is_followup_query(query)
     want_history = needs_historical_context(query)
 
     if not want_history:
-        # General knowledge: skip ambient; prior turns only if follow-up (handled above).
-        return _PackState(include_prior_turns=followup, selection_mode="none")
+        # Skip ambient dump; always keep prior VEGA turns for natural follow-ups.
+        return _PackState(include_prior_turns=True, selection_mode="none")
 
     if snapshot is None:
         return _PackState(
@@ -725,14 +736,32 @@ def orchestrate_llm_query(
     cap = max(1, min(int(max_iterations), MAX_LLM_ITERATIONS))
     snapshot = _buffer_snapshot(buffer)
     pack = _initial_pack(snapshot, cleaned, now=_clock_now(buffer))
+    prior_available = list_vega_turns()
+    prior_selected = (
+        prior_available[-max(1, int(PROMPT_PRIOR_TURNS)) :]
+        if pack.include_prior_turns and prior_available
+        else []
+    )
+    buffer_available = 0 if snapshot is None else len(snapshot[0])
+    hist_range = None
+    if pack.fragments:
+        hist_range = {
+            "oldest_age_s": round(_clock_now(buffer) - float(pack.fragments[0].ts), 3),
+            "newest_age_s": round(_clock_now(buffer) - float(pack.fragments[-1].ts), 3),
+        }
     log_event(
         "orch",
         "orch.pack",
         level="INFO",
         selection_mode=pack.selection_mode,
         want_history=needs_historical_context(cleaned),
+        include_prior_turns=pack.include_prior_turns,
+        prior_turns_available=len(prior_available),
+        prior_turns_selected=len(prior_selected),
+        buffer_fragments_available=buffer_available,
         context_chars=len(pack.context_block or ""),
         fragment_count=len(pack.fragments),
+        hist_range=hist_range,
         query_len=len(cleaned),
     )
     phases: list[str] = []
@@ -751,7 +780,11 @@ def orchestrate_llm_query(
     def _prior_for_prompt() -> tuple[VegaTurn, ...]:
         if not pack.include_prior_turns:
             return ()
-        return tuple(list_vega_turns())
+        turns = list_vega_turns()
+        if not turns:
+            return ()
+        n = max(1, int(PROMPT_PRIOR_TURNS))
+        return tuple(turns[-n:])
 
     def _result(**kwargs: Any) -> OrchestrationResult:
         kwargs.setdefault("prompt_version", prompt_version)

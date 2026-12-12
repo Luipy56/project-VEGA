@@ -28,7 +28,7 @@ Optional route catalogue sanity:
 | Probe | Expect |
 |-------|--------|
 | Tool regression | Accepted `chrome_open` → `local_tool` Preview; no `chat_structured` |
-| Negation | `don't open Chrome` → Rejected / `unknown`; no tools; no LLM |
+| Negation | `don't open Chrome` → `llm` (Completed); no tools; Qwen answers without execution |
 | General LLM | Ambient transcript **not** packed; `CURRENT_REQUEST` present |
 | Contextual recall | Hybrid window includes recent talk; pre–`hard_gap` noise absent |
 | Short initial / boundaries | Hybrid pack ≤ `max_chars`; min fragments honored |
@@ -70,7 +70,7 @@ fabricated metrics.
 1. Settings → Temporal Context **on**.
 2. Speak / type ambient lines, then wake: **“VEGA, what was I saying?”** → panel answer, not a tool Preview.
 3. Wake: **“VEGA, explain transformers”** → general answer; Details show orch diagnostics without dumping buffer text.
-4. Wake: **“VEGA, don't open Chrome”** → Rejected (no tool, no Qwen answer).
+4. Wake: **“VEGA, don't open Chrome”** → Response Panel via Qwen (no tool execution).
 5. Wake: **“VEGA, open Chrome”** → Preview / Execute on Laya path.
 6. Disable Temporal Context → recall wakes fail closed with a clear reason.
 

@@ -122,6 +122,24 @@ class DispatchBoundaryTests(unittest.TestCase):
         self.service.clear_active(handle)
 
     def test_rejected_never_dispatches(self) -> None:
+        """Soft Laya miss → LLM path; tools still never dispatch."""
+        from context.llm_response import STATUS_COMPLETE, LlmResponse
+        from context.ollama_client import StructuredChatResult
+
+        fake_ollama = mock.MagicMock()
+        fake_ollama.chat_structured.return_value = StructuredChatResult(
+            ok=True,
+            response=LlmResponse(
+                status=STATUS_COMPLETE,
+                answer="Safari is not in VEGA's local tool catalogue.",
+            ),
+            reason="ok",
+            text="Safari is not in VEGA's local tool catalogue.",
+            raw={},
+            elapsed_ms=1.0,
+            parse=None,
+        )
+        self.service.attach_context(None, ollama_client=fake_ollama)
         handle = self.service.begin_request(execute_allowed=True)
         assert handle is not None
         rejected = DecisionResult(
@@ -138,7 +156,8 @@ class DispatchBoundaryTests(unittest.TestCase):
             with mock.patch.object(tools_mod, "dispatch") as disp:
                 outcome = self.service.process_text("Open Safari", handle, execute_now=lambda: True)
                 disp.assert_not_called()
-        self.assertEqual(outcome.state, "Rejected")
+        self.assertEqual(outcome.route, "llm")
+        self.assertFalse(outcome.executed)
         self.service.clear_active(handle)
 
     def test_cancel_before_dispatch(self) -> None:

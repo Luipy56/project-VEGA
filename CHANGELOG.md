@@ -4,12 +4,24 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.63] — 2026-12-12
+
+### Fixed
+- **Conversation continuity:** every LLM pack includes the last few completed
+  VEGA turns by default. Follow-up phrase allowlists no longer gate prior-turn
+  injection (`want_history` only controls ambient TemporalBuffer packing).
+- Richer privacy-safe `orch.pack` diagnostics (prior/buffer counts, hist range).
+
+
 ## [0.0.62] — 2026-12-12
 
 ### Changed
-- **LLM-first routing:** after wake / manual submit, Laya only decides supported
-  local tools; every other non-empty request goes to Qwen (no conversational
-  phrase allowlists in `intent_route`).
+- **LLM-first routing:** after internal controls, Laya only decides supported
+  local tools; every other non-empty request goes to Qwen via `route_request`
+  (no conversational phrase allowlists). Soft misses / negation / unsupported
+  shapes never execute tools.
+- **Manual Run:** wake word optional; Always Listening still requires wake
+  before dispatch (non-wake finals may fill Temporal Context).
 - **Wake words:** centralized `WAKE_WORDS = (vega, jarvis)`; both names behave
   identically for Always Listening and Extended Voice. No `pega` / ASR aliases.
 - Apple Speech `contextualStrings` include Vega + Jarvis hints.
