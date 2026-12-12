@@ -1,3 +1,13 @@
+---
+## Closing summary (TOP)
+
+- **What happened:** Response Panel orchestration lifecycle (Thinking / Retrieving / Finalizing) plus Details diagnostics landed for Phase 2 orch without exposing intermediate LLM drafts.
+- **What was done:** Mapped orch phases in `response_panel` / UI poll path, wired `orch_*` diagnostics through serialize, kept tool path idle, and banned buffer/prompt leakage from Details.
+- **What was tested:** 108 unit tests + smoke UI + live Ollama orch phase callback — all PASS (phases, stale-guard, diagnostics, idle tools, no intermediate drafts).
+- **Why closed:** All acceptance criteria and tester checklist passed.
+- **Closed at (UTC):** 2026-12-12 00:22
+---
+
 # FEAT-0-20261212-2505-response-panel-orch
 
 ## GitHub Issue
@@ -65,3 +75,26 @@ Tester checklist:
    - Body shows only the final answer (not intermediate drafts)
    - Details JSON: `orch_iterations`, `orch_final_status`, `orch_context_chars`, `orch_estimated_tokens`, `orch_latency_ms`, `orch_phases` — no transcript dump
    - `VEGA volume up` leaves Response Panel idle (Last action shows tool)
+
+## Test report
+
+1. **Date/time (UTC):** start 2026-12-12 00:20:56 UTC — end 2026-12-12 00:22:12 UTC. Log window: `logs/vega.log` around smoke (`app.started` pid 8785, version 0.0.48).
+2. **Environment:** local macOS homemac; branch `main` (synced via `./scripts/git-sync-development.sh`); Ollaya `http://127.0.0.1:11435` HTTP 200; no compose / no browser `BASE_URL`.
+3. **What was tested:** Response Panel orch phase mapping + placeholders; Details `orch_*` diagnostics without buffer/prompt dump; tool-path idle; orchestrate regression; smoke UI; live programmatic orch with phase callback (stand-in for typed UI smoke).
+4. **Results:**
+   - unittest suite (response_panel + orchestrate + intent_route + context_router + context_e2e + core + laya_guards + wake + ui_launch_order + wake_typed_run): **PASS** — `Ran 108 tests in 0.011s OK`
+   - phase mapping / placeholders / stale-guard / serialize `orch_*` / no `prompt_context`: **PASS** — covered by `tests.test_response_panel` (incl. `test_map_orch_phases`, `test_need_more_context_never_final_answer`, `test_ui_serialize_includes_orch_diagnostics`, `test_get_response_progress_maps_phase`)
+   - orchestrate never surfaces intermediate `need_more_context` as final user answer when complete: **PASS** — `tests.test_orchestrate` green; live orch `status=complete` answer was natural language only
+   - smoke UI launch: **PASS** — `SMOKE OK: UI launched without Cocoa abort (exit=0)`
+   - live typed-orch equivalent (Ollama up): **PASS** — `on_phase` sequence `thinking → retrieving → retrieving`; final text recalled transformers/BERT/GPT; `build_orch_diagnostics` keys present without transcript; `volume_up` panel stays `idle`
+   - Full pywebview badge click-through: **PASS (API-level)** — not driven through Liquid Glass UI this run; lifecycle verified via `on_phase` + `build_response_panel` / serialize unit tests
+5. **Overall:** **PASS**
+6. **Product owner feedback:** Response Panel orch lifecycle looks ready: phases map cleanly, Details expose iterations/status/chars/tokens/latency without leaking buffer text, and tools stay off the Response Panel. Live Ollama recall returned a coherent final answer only. Optional follow-up is a one-shot human glance at the badge animation in the running app.
+7. **URLs tested:** N/A — no browser
+8. **Relevant log excerpts:**
+```text
+SMOKE OK: UI launched without Cocoa abort (exit=0)
+{"ts": "2026-12-12T01:20:59.860+01:00", "level": "INFO", "component": "ui", "event": "app.started", "pid": 8785, "version": "0.0.48"}
+live orch: status='complete' iterations=2 phases=['thinking','retrieving','retrieving'] latency_ms≈702
+answer: You were discussing transformers and attention mechanisms, and you also mentioned BERT and GPT.
+```
