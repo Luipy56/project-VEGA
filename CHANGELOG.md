@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Fix Always Listening UI: apply each wake result once (stop clearing the input every poll) and show feedback when a wake arrives while busy.
 - Always Listening default recognition engine is Apple Speech (config.toml).
 - VEGA identity + split trusted system prompts (FEAT 2508): `identity` / `behavior` / `orchestration` under `context/prompts/`; `load_trusted_system_prompt` with config-injected model/VEMA/temporal facts; `orch_prompt_version` in Details; monolith v1 archived.
 - Orchestration acceptance e2e + validation checklist (FEAT 2506): `tests/test_orch_e2e.py` (tool / negation / general / recall / expand / empty / 2507 prompt probes); `docs/phase2_orchestration_validation.md`; optional homemac `scripts/orch_live_metrics.py` (latency / tokens / first-pass complete — measured only).

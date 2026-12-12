@@ -165,6 +165,8 @@
   /** Monotonic token so stale async outcomes cannot overwrite a newer reply. */
   let responseGeneration = 0;
   let lastAppliedGeneration = 0;
+  /** Apply each Always Listening outcome once (poll otherwise re-clears the input). */
+  let lastAlwaysResultSeq = 0;
   /** Poll orchestration phase while submit() is in flight (no evaluate_js). */
   let responseProgressTimer = null;
 
@@ -457,7 +459,12 @@
 
     applyResponseFromOutcome(outcome, token);
 
-    if (["Preview", "Completed", "Rejected"].includes(state)) {
+    // Typed Run clears the box. Always Listening must keep live partials visible.
+    if (
+      ["Preview", "Completed", "Rejected"].includes(state) &&
+      !outcome.from_always_listen &&
+      !(els.alwaysListen && els.alwaysListen.checked)
+    ) {
       els.command.value = "";
     }
   }
@@ -745,10 +752,22 @@
     if (enabled && heard && els.command && document.activeElement !== els.command) {
       els.command.value = heard;
     }
-    if (enabled && heard && els.resultDetail && (phase === "speech" || phase === "listening" || phase === "wake")) {
+    if (
+      enabled &&
+      heard &&
+      els.resultDetail &&
+      (phase === "speech" || phase === "listening" || phase === "wake" || phase === "processing")
+    ) {
       els.resultDetail.textContent = heard;
       if (els.resultBadge) els.resultBadge.textContent = phase;
-      if (els.resultAction) els.resultAction.textContent = phase === "wake" ? "Wake detected" : "Listening";
+      if (els.resultAction) {
+        els.resultAction.textContent =
+          phase === "wake"
+            ? "Wake detected"
+            : phase === "processing"
+              ? "Answering…"
+              : "Listening";
+      }
     }
   }
 
@@ -823,9 +842,12 @@
 
   window.vegaAlwaysResult = function (payload) {
     if (!payload) return;
+    const seq = Number(payload.always_result_seq || 0);
+    if (seq && seq === lastAlwaysResultSeq) return;
+    if (seq) lastAlwaysResultSeq = seq;
     const gen = beginResponseGeneration();
     lastAppliedGeneration = gen;
-    applyOutcome(payload, gen);
+    applyOutcome({ ...payload, from_always_listen: true }, gen);
   };
 
 
@@ -975,7 +997,10 @@
         const info = await window.pywebview.api.get_always_listen();
         applyAlwaysListen(info);
         if (info && info.last_result && window.vegaAlwaysResult) {
-          window.vegaAlwaysResult(info.last_result);
+          const seq = Number(info.always_result_seq || info.last_result.always_result_seq || 0);
+          if (!seq || seq !== lastAlwaysResultSeq) {
+            window.vegaAlwaysResult(info.last_result);
+          }
         }
         if (info && info.enabled === false && info.phase === "error") {
           stopAlwaysPoll();

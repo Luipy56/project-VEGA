@@ -505,6 +505,9 @@ class VegaApi:
         result = self._window_holder.get("always_result")
         if result is not None:
             out["last_result"] = result
+            out["always_result_seq"] = int(
+                self._window_holder.get("always_result_seq") or 0
+            )
         return out
 
     def set_always_listen_locale(self, locale: str) -> dict[str, Any]:
@@ -705,14 +708,48 @@ def run_app(service: CommandService) -> int:
     context_cfg = ContextConfig.from_mapping(service.config.raw.get("context", {}) or {})
     context_buffer = TemporalBuffer(context_cfg)
     service.attach_context(context_buffer)
-    holder: dict[str, Any] = {"context_buffer": context_buffer}
+    holder: dict[str, Any] = {"context_buffer": context_buffer, "always_result_seq": 0}
     api_holder: dict[str, Any] = {}
 
+    def _store_always_result(payload: dict[str, Any]) -> None:
+        holder["always_result_seq"] = int(holder.get("always_result_seq") or 0) + 1
+        payload = dict(payload)
+        payload["always_result_seq"] = holder["always_result_seq"]
+        holder["always_result"] = payload
+
     def _on_always_command(command: str) -> None:
+        from listen.logging_util import log_event
+
         api_obj = api_holder.get("api")
         execute_allowed = bool(getattr(api_obj, "_execute_pref", False))
         handle = service.begin_request(execute_allowed=execute_allowed)
         if handle is None:
+            log_event(
+                "ui",
+                "always.command_busy",
+                level="WARNING",
+                command_len=len(command or ""),
+            )
+            _store_always_result(
+                {
+                    "state": "Rejected",
+                    "transcript": command,
+                    "intent": None,
+                    "model_score": None,
+                    "result_text": "VEGA is still answering the previous request. Say VEGA again in a moment.",
+                    "decide_ms": 0.0,
+                    "tool_ms": 0.0,
+                    "details_json": "—",
+                    "response_phase": "idle",
+                    "response_source": "none",
+                    "response_text": "",
+                    "response_label": "",
+                    "response_show_answer": False,
+                    "route": "unknown",
+                    "route_reason": "busy",
+                    "from_always_listen": True,
+                }
+            )
             return
         try:
             outcome = service.process_text(
@@ -726,9 +763,27 @@ def run_app(service: CommandService) -> int:
                 else None
             )
             if payload is not None:
-                holder["always_result"] = payload
+                payload["from_always_listen"] = True
+                _store_always_result(payload)
+                log_event(
+                    "ui",
+                    "always.command_done",
+                    level="INFO",
+                    state=str(payload.get("state") or ""),
+                    intent=payload.get("intent"),
+                    route=payload.get("route"),
+                    request_id=handle.request_id,
+                    always_result_seq=holder.get("always_result_seq"),
+                )
         except Exception as exc:  # noqa: BLE001
             print(f"Always Listening command failed: {exc}", file=sys.stderr)
+            log_event(
+                "ui",
+                "always.command_failed",
+                level="ERROR",
+                error=str(exc),
+                command_len=len(command or ""),
+            )
         finally:
             service.clear_active(handle)
 
