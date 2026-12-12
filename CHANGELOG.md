@@ -4,8 +4,18 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Response Panel orchestration lifecycle (FEAT 2505): Thinking / Retrieving context / Finalizing placeholders (poll via `get_response_progress`); only final answer shown; Details gains orch diagnostics (route, model, iterations, chars/tokens, latency, status) without buffer text.
+- Wake `llm` route uses bounded orchestration (≤3 structured Qwen calls + hybrid retrieve/expand) instead of the single-shot free-text stub (FEAT 2504).
+- Laya top-level routes collapsed to binary `local_tool` / `llm` / `unknown` (FEAT 2501); wake path no longer branches on context vs general phrase allowlists; eval labels + docs updated.
+
 ### Added
 
+- FEAT 2507 queued: three-layer Qwen prompt (instructions / historical / current); reject already_sent_to_llm.
+- Bounded VEGA LLM orchestration loop (FEAT 2504): `context/orchestrate.py` (`MAX_LLM_ITERATIONS=3`, FINAL ITERATION instruction, safe fallback); `retrieve_expand`; wake path wires `orchestrate_llm_query`; unit tests assert call caps and privacy (disabled/empty buffer).
+- Structured Qwen JSON response contract (FEAT 2503): `context/llm_response_schema.json` + `llm_response.py` validator; `OllamaClient.chat_structured` with schema `format` + local validation (`think=false`); invalid JSON never treated as panel success.
+- Hybrid initial context retrieve (`retrieve_hybrid_initial`, FEAT 2502): min 5 fragments + ~3200/5600 char budgets within hard_gap; `[context]` knobs; `answer_context_query` uses hybrid pack.
 - Sentinel plan + AutoAgents queue FEAT 2501–2506 (Laya binary router + VEGA LLM orchestration).
 - Typed lines without VEGA buffer into Temporal Context (no Qwen); wake still required for tools/LLM asks.
 - Log typed Run wake/route/buffer to vega.log (submit.rejected_wake / submit.done).

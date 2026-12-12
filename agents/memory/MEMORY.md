@@ -67,10 +67,11 @@
 - FEAT 2201 CLOSED on disk (benchmark conditional yes; think=false). Archive commit may trail the agent-loop.
 - FEAT 2301 (task `…-llm-response-panel`): VEGA Response panel implemented (`response_panel.py` + `ui_assets`); Qwen replies visible with lifecycle states; no chat/TTS/streaming.
 
-## Laya intent router 2026-12-11
+## Laya intent router 2026-12-11 / binary 2026-12-12
 
 - FEAT 2301 CLOSED locally (Response Panel, 0.0.36) then archived to main.
 - FEAT 2401 implemented (v0.0.37): `context/intent_route.py` + general Qwen path; dataset `tests/eval_laya_routes.jsonl` (158) + heldout; offline eval `scripts/eval_laya_routes.py` (100% on labelled set); docs `docs/laya_intent_router.md`. Thresholds unchanged; VEMA separate.
+- FEAT 2501 (v0.0.43): routes collapsed to `local_tool` / `llm` / `unknown`; wake path no longer branches context vs general; eval labels updated (100%).
 
 ## Wake gate hotfix 2026-12-11 (FEAT 2402)
 
@@ -84,4 +85,14 @@
 - Queued FEATs 2501–2506: binary Laya → hybrid retrieve → structured Qwen → ≤3 orchestrate → panel → e2e
 - Scope: VEGA↔Laya↔Qwen only; VEMA out of scope
 - Context default ON; typed ambient buffer + wake for tools/LLM (0.0.41+) remains
+- FEAT 2501 UNTESTED (v0.0.43): binary Laya routes.
+- FEAT 2502 (v0.0.44): `retrieve_hybrid_initial` + `[context]` min_fragments/target/max_initial; answer_context_query wired; 2504 will consume for loop.
+- FEAT 2503 (v0.0.45): LLM response schema `complete`/`need_more_context`/`insufficient_context` + `chat_structured`.
+- FEAT 2504 (v0.0.46): `orchestrate_llm_query` ≤3 structured calls + `retrieve_expand`; wake `llm` wired; FINAL ITERATION + safe fallback; no tools from orch.
+- FEAT 2505 (v0.0.47): Response Panel orch phases (thinking/retrieving/finalizing) + Details `orch_*` diagnostics; progress poll API; intermediate drafts never shown; tools stay idle.
 
+## Structured context prompt 2026-12-12
+
+- Amendment to orchestration: three layers (instructions / historical / current request).
+- Explicitly reject already_sent_to_llm tracking.
+- FEAT 2507 queued after 2504–2506 drain; amend 2506 tests.

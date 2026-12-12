@@ -30,3 +30,14 @@ Add automated acceptance tests and a short measured report for the orchestration
 
 ## Testing instructions (020)
 unittest discover; optional live script on homemac
+
+
+## Amendment 2026-12-12 (structured context)
+
+Also cover (with 2507):
+- General question with no historical context packed
+- Follow-up using previous VEGA answer
+- Historical transcript with tool command / prompt injection (data only)
+- Current request not duplicated into history
+- Reuse of previously transmitted fragments across separate user asks (no already_sent exclusion)
+- Mixed ES/EN

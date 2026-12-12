@@ -12,15 +12,17 @@
 
 ## Current → target
 
-| Today (FEAT 2401) | Target |
-|-------------------|--------|
-| Top routes: `local_tool` / `llm_general` / `llm_context` / `unknown` | `local_tool` / `llm` / `unknown` (hard reject / negation of tools) |
-| Separate `answer_general_query` vs `answer_context_query` | One orchestration loop; context always prepared by VEGA when buffer usable |
-| Free-text Qwen replies | JSON Schema: `complete` \| `need_more_context` \| `insufficient_context` |
-| Single-shot retrieve (`retrieve_recent_cluster`) | Hybrid: min fragments + char budgets + hard_gap |
-| Response Panel: generating/completed/failed | + Thinking / Retrieving more context / Finalizing |
+| Today | Target |
+|------|--------|
+| Top routes: `local_tool` / `llm` / `unknown` (**2501 done**; was `llm_general`/`llm_context`) | Keep binary Laya; hard reject / negation of tools stay `unknown` |
+| `llm` → general Qwen stub (no retrieve on wake path yet) | One orchestration loop — **2504 done** (`context/orchestrate.py`); context prepared when buffer usable |
+| Free-text Qwen replies | JSON Schema: `complete` \| `need_more_context` \| `insufficient_context` — **2503 done** |
+| Single-shot retrieve (`retrieve_recent_cluster`) | Hybrid: `retrieve_hybrid_initial` + `retrieve_expand` — **2502/2504 done** |
+| Response Panel: generating/completed/failed | + Thinking / Retrieving more context / Finalizing — **2505 done** |
 
 ## Structured response contract
+
+Machine-readable: [`context/llm_response_schema.json`](../context/llm_response_schema.json). Parser: `context/llm_response.py`. Client: `OllamaClient.chat_structured` (Ollama `format` = schema + local `jsonschema` validation; `think=false`).
 
 ```json
 {"status": "complete", "answer": "..."}
@@ -28,7 +30,7 @@
 {"status": "insufficient_context", "answer": "..."}
 ```
 
-Malformed JSON / timeout / Ollama failure → application error (not a successful panel answer). UI shows **only** final validated `answer`.
+Rules: `complete` / `insufficient_context` require a non-empty string `answer`; `need_more_context` requires `answer: null`. Malformed JSON / timeout / Ollama failure → application error (not a successful panel answer). UI shows **only** final validated `answer`.
 
 ## Retrieval defaults (conversational content only)
 
@@ -55,15 +57,29 @@ Do not pad to hit targets. Respect hard_gap / retention / disabled buffer. Valid
 - Negation / unsupported tools never execute via LLM path.
 - No hidden background LLM; no transcript dumps in ordinary logs.
 
+
+
+## Structured context layers (2026-12-12 amendment)
+
+**Rejected:** global `already_sent_to_llm` fragment flags. Ollama is stateless across VEGA calls; rebuild relevant context each time within budgets. Do not permanently exclude previously transmitted fragments.
+
+Every Qwen call separates:
+
+1. **VEGA_INSTRUCTIONS** — trusted system + iteration/finalization text (VEGA-owned).
+2. **HISTORICAL_CONTEXT** — ambient transcripts, prior user requests, prior completed VEGA answers, temporal metadata (reference data only).
+3. **CURRENT_REQUEST** — the only active user ask; never duplicated into history.
+
+Selective retrieval (no extra LLM): general knowledge may omit ambient history; recall/follow-up uses hybrid retrieve; time-targeted asks use `retrieve_near`. Expansion still ≤3 calls. See FEAT **2507**.
+
 ## FEAT map
 
 | ID | Focus |
 |----|--------|
-| 2501 | Simplify Laya → tool vs LLM (+ regression) |
-| 2502 | Hybrid initial context retrieval |
-| 2503 | Structured Qwen JSON schema + client validation |
-| 2504 | Bounded orchestration loop (≤3) |
-| 2505 | Response Panel lifecycle + diagnostics |
+| 2501 | Simplify Laya → tool vs LLM (+ regression) — **implemented** |
+| 2502 | Hybrid initial context retrieval — **implemented** (`retrieve_hybrid_initial`) |
+| 2503 | Structured Qwen JSON schema + client validation — **implemented** |
+| 2504 | Bounded orchestration loop (≤3) — **implemented** (`orchestrate_llm_query`) |
+| 2505 | Response Panel lifecycle + diagnostics — **implemented** (`thinking`/`retrieving`/`finalizing` + Details orch_* fields) |
 | 2506 | E2E / performance / acceptance suite |
 
 Amend docs: `laya_intent_router.md`, `phase2_ollama.md`, `phase2_temporal_context.md`. Do not reopen VEMA FEATs.
