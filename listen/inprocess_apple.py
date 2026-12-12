@@ -208,6 +208,10 @@ class InProcessAppleListener:
 
         request = Speech.SFSpeechAudioBufferRecognitionRequest.alloc().init()
         request.setShouldReportPartialResults_(True)
+        try:
+            request.setContextualStrings_(["Vega", "Oye Vega", "Hey Vega"])
+        except Exception:
+            pass
         request.setRequiresOnDeviceRecognition_(True)
         try:
             request.setAddsPunctuation_(True)

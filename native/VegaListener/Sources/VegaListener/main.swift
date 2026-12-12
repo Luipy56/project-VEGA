@@ -256,6 +256,13 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
+        // Bias recognition toward the assistant name without changing wake matching.
+        // Re-applied on every beginSession() (including silence restarts).
+        request.contextualStrings = [
+            "Vega",
+            "Oye Vega",
+            "Hey Vega",
+        ]
         if onDevice {
             request.requiresOnDeviceRecognition = true
         }
@@ -263,6 +270,15 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
             request.addsPunctuation = true
         }
         self.request = request
+        logEvent(
+            "listener.contextual_strings",
+            level: "DEBUG",
+            [
+                "count": request.contextualStrings.count,
+                "on_device": onDevice,
+                "locale": localeId,
+            ]
+        )
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)

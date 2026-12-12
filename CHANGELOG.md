@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Apple Speech Always Listening: set `SFSpeechRecognitionRequest.contextualStrings` (`Vega`, `Oye Vega`, `Hey Vega`) on every recognition session (including restarts); no wake-matcher changes.
 - Always Listening: dedicated live transcript (focus-safe) and wake-arm follow-through so Apple split finals auto-dispatch without pressing Run.
 - After a Laya tool miss, soft utterances route to the LLM by default (Spanish chat/knowledge cues expanded); strong unknowns stay blocked.
 - Always Listening preempts a stuck in-flight request on a new wake so the UI does not go silent until a toggle restart.
