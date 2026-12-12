@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- After a Laya tool miss, soft utterances route to the LLM by default (Spanish chat/knowledge cues expanded); strong unknowns stay blocked.
 - Always Listening preempts a stuck in-flight request on a new wake so the UI does not go silent until a toggle restart.
 - Fix Always Listening UI: apply each wake result once (stop clearing the input every poll) and show feedback when a wake arrives while busy.
 - Always Listening default recognition engine is Apple Speech (config.toml).

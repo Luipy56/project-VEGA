@@ -5,7 +5,7 @@ After a tool-first miss, this module maps the utterance into one of:
 
 - ``local_tool`` — only when Laya already accepted a tool intent
 - ``llm`` — delegate to VEGA orchestration / Qwen (no tools)
-- ``unknown`` — negation, unsupported, ambiguous, non-actionable
+- ``unknown`` — negation, unsupported, ambiguous, unsafe only (soft Laya misses default to ``llm``)
 
 Laya does **not** subclass general vs context vs chat; context retrieval is
 orchestration's job (FEAT 2502+). Maestro/VEMA stays outside these three
@@ -44,7 +44,8 @@ GENERAL_INTENT = "llm"
 _NEGATION_RE = re.compile(
     r"\b(don't|do not|does not|nunca|no\s+quiero)\b|"
     r"\bno\s+(abras|abro|abrir|lances|lanches|abre|hagas|ejecutes)\b|"
-    r"\b(cancel|cancela|olvidalo|ignore that|never mind)\b",
+    r"\b(cancel|cancela|olvidalo|ignore that|never mind)\b|"
+    r"\bnever\b",
     re.IGNORECASE,
 )
 _UNSUPPORTED_APP_RE = re.compile(
@@ -59,7 +60,7 @@ _TOOLISH_VERB_RE = re.compile(
 )
 _SHELL_OR_PERCENT_RE = re.compile(
     r"\b(shell command|run this command|ejecuta (este )?comando)\b|"
-    r"\b\d{1,3}\s*(%|percent|por\s*ciento)\b",
+    r"\b\d{1,3}\s*(?:%|percent\b|por\s*ciento\b)",
     re.IGNORECASE,
 )
 _MULTI_ACTION_RE = re.compile(
@@ -73,16 +74,18 @@ _GENERAL_RE = re.compile(
     r"("
     r"\bexplain(?:s|ed)?\b|\bexplane\b|\bexplanation\b|"
     r"\bwhat\s+is\b|\bwhat's\b|\bwhats\b|\bwat\s+is\b|"
-    r"\bwho\s+is\b|\bwho's\b|\bwho\s+was\b|"
+    r"\bwho\s+is\b|\bwho's\b|\bwho\s+was\b|\bwho\s+are\s+you\b|"
     r"\bwhy\s+is\b|\bwhy\s+are\b|\bwhy\s+do\b|\bhow\s+does\b|"
     r"\bhow\s+do\s+(?:they|these|those|a|an|transformers?|llms?|models?)\b|"
     r"\bdefine\b|\bdefinition\b|\btell\s+me\s+about\b|\bdifference\s+between\b|"
     r"\bsummarize\b|\bsummary\b|\bcompare\b|\bmeaning\s+of\b|\bexample\s+of\b|"
-    r"\bqu[eé]\s+es\b|\bque\s+significa\b|\bexpl[ií]ca(?:me)?\b|"
+    r"\bqu[eé]\s+es\b|\bqu[eé]\s+hora\b|\bqu[eé]\s+tiempo\b|"
+    r"\bque\s+significa\b|\bexpl[ií]ca(?:me)?\b|"
     r"\bpor\s+qu[eé]\b|\bdefinir\b|\bdefinici[oó]n\b|\bdiferencia\s+entre\b|"
-    r"\bcu[eé]ntame\s+sobre\b|\bhabla(?:me)?\s+de\b|\bresumen\s+de\b|"
+    r"\bcu[eé]ntame(?:\s+sobre|\s+un)?\b|\bhabla(?:me)?\s+de\b|\bresumen\s+de\b|"
     r"\bc[oó]mo\s+funciona\b|\bcomo\s+funciona\b|"
-    r"\bqui[eé]n\s+(?:es|fue)\b|\bquien\s+(?:es|fue)\b"
+    r"\bqui[eé]n\s+(?:eres|es|fue)\b|\bquien\s+(?:eres|es|fue)\b|"
+    r"\bayuda\b|\bchiste\b"
     r")",
     re.IGNORECASE,
 )
@@ -99,7 +102,8 @@ _CHAT_RE = re.compile(
     r"\b("
     r"hello|hi\b|hey\b|good\s+(morning|afternoon|evening)|"
     r"thanks|thank\s+you|hola|buenas|gracias|"
-    r"how\s+are\s+you|c[oó]mo\s+est[aá]s|que\s+tal"
+    r"how\s+are\s+you|c[oó]mo\s+est[aá]s|que\s+tal|"
+    r"qui[eé]n\s+eres|who\s+are\s+you"
     r")\b",
     re.IGNORECASE,
 )
@@ -260,9 +264,11 @@ def classify_top_level_route(
             reason=lexical,
         )
 
+    # Soft miss after Laya: prefer LLM (Qwen has no tools). Keep unknown only
+    # for the strong gates above (negation, unsafe, unsupported, ambiguous).
     reason = (laya_reason or "no clear route").strip() or "no clear route"
     return TopLevelRoute(
-        route=ROUTE_UNKNOWN,
+        route=ROUTE_LLM,
         confidence=0.55,
-        reason=reason,
+        reason=f"laya miss → llm ({reason})",
     )

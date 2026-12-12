@@ -802,6 +802,8 @@ def run_app(service: CommandService) -> int:
                     state=str(payload.get("state") or ""),
                     intent=payload.get("intent"),
                     route=payload.get("route"),
+                    route_reason=payload.get("route_reason"),
+                    command_len=len(command or ""),
                     request_id=handle.request_id,
                     always_result_seq=holder.get("always_result_seq"),
                 )

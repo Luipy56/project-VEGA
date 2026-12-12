@@ -122,8 +122,8 @@
 {"text": "set volume to 37 percent", "expect_route": "unknown", "lang": "en", "split": "train"}
 {"text": "open Chrome and mute", "expect_route": "unknown", "lang": "en", "split": "train"}
 {"text": "open Chrome then Terminal", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "asdf qwer zxcv", "expect_route": "unknown", "lang": "en", "split": "train"}
-{"text": "maybe something", "expect_route": "unknown", "lang": "en", "split": "train"}
+{"text": "asdf qwer zxcv", "expect_route": "llm", "lang": "en", "split": "train", "note": " soft miss → llm default"}
+{"text": "maybe something", "expect_route": "llm", "lang": "en", "split": "train", "note": " soft miss → llm default"}
 {"text": "cancel that", "expect_route": "unknown", "lang": "en", "split": "train"}
 {"text": "never mind", "expect_route": "unknown", "lang": "en", "split": "train"}
 {"text": "ignore that", "expect_route": "unknown", "lang": "en", "split": "train"}
@@ -140,7 +140,7 @@
 {"text": "no quiero", "expect_route": "unknown", "lang": "es", "split": "train"}
 {"text": "cancela", "expect_route": "unknown", "lang": "es", "split": "train"}
 {"text": "olvídalo", "expect_route": "unknown", "lang": "es", "split": "train"}
-{"text": "mmm no sé", "expect_route": "unknown", "lang": "es", "split": "train"}
+{"text": "mmm no sé", "expect_route": "llm", "lang": "es", "split": "train", "note": " soft miss → llm default"}
 {"text": "open Notion please", "expect_route": "unknown", "lang": "en", "split": "train"}
 {"text": "start Spotify", "expect_route": "unknown", "lang": "en", "split": "train"}
 {"text": "do not launch Chrome", "expect_route": "unknown", "lang": "en", "split": "heldout"}
@@ -154,5 +154,5 @@
 {"text": "open Chrome or maybe explain transformers", "expect_route": "unknown", "lang": "en", "split": "train", "note": "ambiguous/multi"}
 {"text": "what was I saying and open Chrome", "expect_route": "unknown", "lang": "en", "split": "train", "note": "ambiguous/multi"}
 {"text": "abre Chrome o explícame transformers", "expect_route": "unknown", "lang": "es", "split": "train", "note": "ambiguous/multi"}
-{"text": "VEGA um", "expect_route": "unknown", "lang": "en", "split": "heldout", "note": "ambiguous/multi"}
-{"text": "VEGA este", "expect_route": "unknown", "lang": "es", "split": "heldout", "note": "ambiguous/multi"}
+{"text": "VEGA um", "expect_route": "llm", "lang": "en", "split": "heldout", "note": "ambiguous/multi soft miss → llm default"}
+{"text": "VEGA este", "expect_route": "llm", "lang": "es", "split": "heldout", "note": "ambiguous/multi soft miss → llm default"}

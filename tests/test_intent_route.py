@@ -105,6 +105,19 @@ class ClassifyRouteTests(unittest.TestCase):
         self.assertEqual(got.route, ROUTE_LLM)
         self.assertNotEqual(got.route, "llm_context")
 
+    def test_soft_laya_miss_defaults_to_llm(self) -> None:
+        got = classify_top_level_route(
+            "tal vez mañana",
+            laya_accepted=False,
+            laya_reason="Classifier selected unknown",
+        )
+        self.assertEqual(got.route, ROUTE_LLM)
+        self.assertIn("laya miss", got.reason.casefold())
+
+    def test_percent_volume_stays_unknown(self) -> None:
+        got = classify_top_level_route("volume to 12%", laya_accepted=False)
+        self.assertEqual(got.route, ROUTE_UNKNOWN)
+
     def test_vema_is_unknown_among_three(self) -> None:
         got = classify_top_level_route("ask Maestro to summarize", laya_accepted=False)
         self.assertEqual(got.route, ROUTE_UNKNOWN)
