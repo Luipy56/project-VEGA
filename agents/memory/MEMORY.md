@@ -97,3 +97,9 @@
 - Amendment to orchestration: three layers (instructions / historical / current request).
 - Explicitly reject already_sent_to_llm tracking.
 - FEAT 2507 UNTESTED: `vega_llm_system_v1.txt`; selective pack (general skip ambient; recall hybrid; time near; follow-up prior turns); `clear_orchestration_conversation` on context clear; 2506 e2e covers amendment probes.
+
+## VEGA identity 2026-12-12
+
+- FEATs 2501–2507 CLOSED (binary Laya → orchestration → structured context).
+- FEAT 2508 queued: speak as VEGA; split identity/behavior/orchestration prompts; config-injected model/Maestro facts; no VEMA claims.
+

@@ -82,6 +82,14 @@ Selective retrieval (no extra LLM):
 
 Expansion still ≤3 calls and only grows hybrid packs (not pure follow-up / empty general). Within one assembled request each transcript fragment appears once.
 
+
+
+## VEGA identity prompts (2026-12-12)
+
+**Principle:** VEGA is the assistant; the generative LLM (currently Qwen) is a component.
+
+Trusted system instructions are split into versioned files (`identity` / `behavior` / `orchestration`) and assembled into one Ollama system message. Capability facts (model tag, Maestro/VEMA status, temporal privacy) are injected from live config. See FEAT **2508**.
+
 ## FEAT map
 
 | ID | Focus |

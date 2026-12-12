@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- FEAT 2508 queued: VEGA core identity and split trusted system prompts.
 - Orchestration acceptance e2e + validation checklist (FEAT 2506): `tests/test_orch_e2e.py` (tool / negation / general / recall / expand / empty / 2507 prompt probes); `docs/phase2_orchestration_validation.md`; optional homemac `scripts/orch_live_metrics.py` (latency / tokens / first-pass complete — measured only).
 - Structured three-layer Qwen prompt (FEAT 2507): versioned `vega_llm_system_v1.txt`; selective history (general skips ambient; recall hybrid; time `retrieve_near`; follow-up prior VEGA turns); clear context drops conversation ring; reject `already_sent_to_llm`.
 - Bounded VEGA LLM orchestration loop (FEAT 2504): `context/orchestrate.py` (`MAX_LLM_ITERATIONS=3`, FINAL ITERATION instruction, safe fallback); `retrieve_expand`; wake path wires `orchestrate_llm_query`; unit tests assert call caps and privacy (disabled/empty buffer).
