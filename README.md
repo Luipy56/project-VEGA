@@ -91,7 +91,8 @@ Hands-free wake word **VEGA** using Apple on-device `SFSpeechRecognizer` (macOS 
 
 * Default **off**. Independent from **Execute**.
 * Permissions (same Python process): **Microphone** + **Speech Recognition** for Terminal/Python.
-* Live transcript appears in Settings hint / command field while listening; commands still require wake word **VEGA**.
+* Live transcript appears above the command field while listening (focus-safe); short commands still require wake word **VEGA**.
+* **Extended Voice Request Mode** (long prompts): say **“VEGA, escucha esto”** / **“Escucha, VEGA”** / **“Escúchame, VEGA”** to capture many ASR finals without mid-pause submit; finish with **“VEGA, he terminado”** (or Send) / discard with **“VEGA, cancela”** (or Cancel). Control phrases are deterministic (not Laya/Qwen). Config: `[extended_voice]` in `config.toml`.
 * Menu bar **VEGA** stays available when the window is closed.
 * Closing the window hides it; **Quit VEGA** from the menu stops the mic.
 * Swabble (MIT) inspired wake/cooldown patterns, but Swabble itself needs macOS 26 SpeechAnalyzer APIs and is not embedded.

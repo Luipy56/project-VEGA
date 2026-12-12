@@ -502,6 +502,12 @@ class VegaApi:
             "listener_pid": snap.listener_pid,
             "binary_ok": snap.binary_ok,
             "recovery_attempt": snap.recovery_attempt,
+            "extended_state": getattr(snap, "extended_state", "idle"),
+            "extended_text": getattr(snap, "extended_text", "") or "",
+            "extended_partial": getattr(snap, "extended_partial", "") or "",
+            "extended_elapsed_s": float(getattr(snap, "extended_elapsed_s", 0.0) or 0.0),
+            "extended_char_count": int(getattr(snap, "extended_char_count", 0) or 0),
+            "extended_error": getattr(snap, "extended_error", None),
         }
         result = self._window_holder.get("always_result")
         if result is not None:
@@ -510,6 +516,22 @@ class VegaApi:
                 self._window_holder.get("always_result_seq") or 0
             )
         return out
+
+    def extended_voice_finish(self) -> dict[str, Any]:
+        """UI Send — submit the assembled extended request once."""
+        try:
+            self.always.extended_finish()
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_always_listen(), "error": str(exc)}
+        return self.get_always_listen()
+
+    def extended_voice_cancel(self) -> dict[str, Any]:
+        """UI Cancel — discard extended capture with no Laya/Qwen/tools."""
+        try:
+            self.always.extended_cancel()
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_always_listen(), "error": str(exc)}
+        return self.get_always_listen()
 
     def set_always_listen_locale(self, locale: str) -> dict[str, Any]:
         try:
@@ -706,6 +728,7 @@ def run_app(service: CommandService) -> int:
     atexit.register(speech.shutdown)
 
     always_cfg = service.config.raw.get("always_listen", {})
+    extended_cfg = service.config.raw.get("extended_voice", {}) or {}
     context_cfg = ContextConfig.from_mapping(service.config.raw.get("context", {}) or {})
     context_buffer = TemporalBuffer(context_cfg)
     service.attach_context(context_buffer)
@@ -839,6 +862,9 @@ def run_app(service: CommandService) -> int:
         on_command=_on_always_command,
         on_state=_on_always_state,
         context_buffer=context_buffer,
+        extended_max_seconds=float(extended_cfg.get("max_seconds", 180.0)),
+        extended_max_chars=int(extended_cfg.get("max_chars", 8000)),
+        extended_inactivity_seconds=float(extended_cfg.get("inactivity_seconds", 45.0)),
     )
     atexit.register(always.shutdown)
 

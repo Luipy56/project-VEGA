@@ -262,6 +262,11 @@ final class Listener: NSObject, SFSpeechRecognizerDelegate {
             "Vega",
             "Oye Vega",
             "Hey Vega",
+            "escucha esto",
+            "Escúchame",
+            "Escucha Vega",
+            "he terminado",
+            "cancela",
         ]
         if onDevice {
             request.requiresOnDeviceRecognition = true

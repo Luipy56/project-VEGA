@@ -6,6 +6,7 @@ All notable changes to Project VEGA are documented here.
 
 ### Added
 
+- Extended Voice Request Mode: deterministic start/finish/cancel phrases, ActiveRequestBuffer + capture UI (Send/Cancel), single pipeline submit of assembled multi-final requests; short Always Listening wake path unchanged (`[extended_voice]` limits).
 - Orchestration: treat number/recall asks (“qué número dije”, “what number did I just say”) as needing HISTORICAL_CONTEXT so Qwen sees the temporal buffer instead of empty context.
 - Apple Speech Always Listening: set `SFSpeechRecognitionRequest.contextualStrings` (`Vega`, `Oye Vega`, `Hey Vega`) on every recognition session (including restarts); no wake-matcher changes.
 - Always Listening: dedicated live transcript (focus-safe) and wake-arm follow-through so Apple split finals auto-dispatch without pressing Run.

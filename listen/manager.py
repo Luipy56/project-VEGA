@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
+from listen.active_request import ActiveRequestBuffer
 from listen.apple_listener import AppleListenerProcess
 from listen.config_io import (
     ALLOWED_ENGINES,
@@ -16,6 +17,7 @@ from listen.config_io import (
     normalize_locale,
     update_always_listen_toml,
 )
+from listen.extended_control import classify_control
 from listen.logging_util import log_event
 from listen.wake import extract_command
 from listen.whisper_listener import WhisperAlwaysProcess
@@ -52,6 +54,12 @@ class AlwaysListenSnapshot:
     recovery_attempt: int = 0
     wake_armed: bool = False
     arm_seconds: float = 2.75
+    extended_state: str = "idle"
+    extended_text: str = ""
+    extended_partial: str = ""
+    extended_elapsed_s: float = 0.0
+    extended_char_count: int = 0
+    extended_error: str | None = None
 
 
 class AlwaysListenManager:
@@ -72,6 +80,9 @@ class AlwaysListenManager:
         on_command: Callable[[str], None] | None = None,
         on_state: Callable[[dict[str, Any]], None] | None = None,
         context_buffer: TemporalBuffer | None = None,
+        extended_max_seconds: float = 180.0,
+        extended_max_chars: int = 8000,
+        extended_inactivity_seconds: float = 45.0,
     ) -> None:
         self.locale = normalize_locale(locale)
         self.on_device = bool(on_device)
@@ -96,8 +107,14 @@ class AlwaysListenManager:
         self._recovery_attempt = 0
         self._max_recovery = 8
         self._recover_timer: threading.Timer | None = None
+        self._extended_watch: threading.Timer | None = None
         self._stopping = False
         self._generation = 0
+        self._extended = ActiveRequestBuffer(
+            max_seconds=extended_max_seconds,
+            max_chars=extended_max_chars,
+            inactivity_seconds=extended_inactivity_seconds,
+        )
         self._apple = AppleListenerProcess(
             locale=self.locale,
             silence_seconds=silence_seconds,
@@ -116,9 +133,15 @@ class AlwaysListenManager:
 
     def snapshot(self) -> AlwaysListenSnapshot:
         active = self._active()
+        ext = self._extended.snapshot()
+        phase = self.phase
+        if ext.state == "capturing" and self.enabled:
+            phase = "capturing"
+        elif ext.state == "error" and self.enabled and phase not in {"processing", "wake"}:
+            phase = "capturing"
         return AlwaysListenSnapshot(
             enabled=self.enabled,
-            phase=self.phase,
+            phase=phase,
             locale=self.locale,
             on_device=self.on_device,
             engine=self.engine,
@@ -131,6 +154,12 @@ class AlwaysListenManager:
             recovery_attempt=self._recovery_attempt,
             wake_armed=self._wake_is_armed(),
             arm_seconds=self.arm_seconds,
+            extended_state=ext.state,
+            extended_text=ext.text,
+            extended_partial=ext.partial,
+            extended_elapsed_s=ext.elapsed_s,
+            extended_char_count=ext.char_count,
+            extended_error=ext.error,
         )
 
     def set_locale(self, locale: str) -> AlwaysListenSnapshot:
@@ -217,6 +246,8 @@ class AlwaysListenManager:
     def _restart_listener(self, *, reason: str) -> None:
         self._generation += 1
         gen = self._generation
+        # Freeze/cancel extended capture so a restart cannot double-submit.
+        self._cancel_extended(reason="listener_restart")
         log_event(
             "always",
             "listener.restart_requested",
@@ -276,6 +307,8 @@ class AlwaysListenManager:
                 self.enabled = False
                 self._stopping = True
                 self.phase = "stopping"
+        if turning_off:
+            self._cancel_extended(reason="always_listen_off")
         if turning_on:
             self._cancel_recovery()
             log_event(
@@ -315,6 +348,8 @@ class AlwaysListenManager:
     def shutdown(self) -> None:
         self._stopping = True
         self._cancel_recovery()
+        self._cancel_extended_watch()
+        self._cancel_extended(reason="shutdown")
         try:
             self.set_enabled(False)
         except Exception:
@@ -465,8 +500,14 @@ class AlwaysListenManager:
             # Whisper emits finals only; Apple may emit partials for UI.
             self.last_text = text
             if et == "partial":
-                self.phase = "speech"
+                if self._extended.is_capturing():
+                    self._extended.set_partial(text)
+                    self.phase = "capturing"
+                else:
+                    self.phase = "speech"
                 self._emit_state()
+                return
+            if self._handle_extended_final(text):
                 return
             # Opt-in context: record finalized transcripts beside the wake gate.
             # Buffer.append no-ops when disabled; never logs fragment text at INFO.
@@ -511,6 +552,165 @@ class AlwaysListenManager:
             self.phase = "listening"
             self._emit_state()
 
+    def extended_finish(self) -> bool:
+        """UI Send — submit assembled request once. Returns False if nothing to send."""
+        return self._finish_extended(via="ui_send")
+
+    def extended_cancel(self) -> bool:
+        """UI Cancel — discard without Laya/Qwen/tools."""
+        return self._cancel_extended(reason="ui_cancel")
+
+    def _handle_extended_final(self, text: str) -> bool:
+        """Process a final while idle (start) or capturing. True = consumed."""
+        capturing = self._extended.is_capturing() or self._extended.state == "error"
+        if capturing:
+            # Limit surface before control so finish/cancel still work.
+            self._check_extended_limits()
+            decision = classify_control(text, capturing=True)
+            if decision.kind == "cancel":
+                self._cancel_extended(reason="voice_cancel")
+                return True
+            if decision.kind == "finish":
+                if decision.content:
+                    self._extended.append_final(decision.content)
+                    log_event(
+                        "always",
+                        "extended.append",
+                        level="INFO",
+                        text_len=len(decision.content),
+                        engine=self.engine,
+                    )
+                self._finish_extended(via="voice_finish")
+                return True
+            # Content fragment (or ignored duplicate start).
+            if decision.kind == "none" and decision.reason != "start_while_capturing":
+                if self._extended.state == "error":
+                    # Accept finish/cancel only after a limit — do not keep growing.
+                    self.phase = "capturing"
+                    self._emit_state()
+                    return True
+                self._extended.append_final(text)
+                log_event(
+                    "always",
+                    "extended.append",
+                    level="INFO",
+                    text_len=len(text),
+                    engine=self.engine,
+                )
+                self.phase = "capturing"
+                self._emit_state()
+                self._check_extended_limits()
+                return True
+            self.phase = "capturing"
+            self._emit_state()
+            return True
+
+        decision = classify_control(text, capturing=False)
+        if decision.kind == "start":
+            self._clear_wake_arm()
+            started = self._extended.start()
+            if started:
+                log_event(
+                    "always",
+                    "extended.start",
+                    level="INFO",
+                    engine=self.engine,
+                )
+                self.phase = "capturing"
+                self._schedule_extended_watch()
+                self._emit_state()
+            return True
+        return False
+
+    def _finish_extended(self, *, via: str) -> bool:
+        assembled = self._extended.begin_submit()
+        self._cancel_extended_watch()
+        if assembled is None:
+            # Empty cancel-like finish, or already submitted.
+            if self._extended.state in {"cancelled", "idle"}:
+                self._extended.reset_idle()
+            self.phase = "listening" if self.enabled else "disabled"
+            self._emit_state()
+            return False
+        log_event(
+            "always",
+            "extended.finish",
+            level="INFO",
+            text_len=len(assembled),
+            engine=self.engine,
+            via=via,
+        )
+        # Do not dump the active request into TemporalBuffer for this same turn.
+        # Bypass short-command cooldown so a finish cannot drop the assembled ask.
+        fired = self._fire_command(
+            assembled, via=f"extended:{via}", bypass_cooldown=True
+        )
+        if fired:
+            self._extended.mark_completed()
+            self._extended.reset_idle()
+            return True
+        self._extended.mark_submit_error("fire_blocked")
+        self.phase = "capturing"
+        self._emit_state()
+        return False
+
+    def _cancel_extended(self, *, reason: str) -> bool:
+        was = self._extended.cancel()
+        self._cancel_extended_watch()
+        if was:
+            log_event(
+                "always",
+                "extended.cancel",
+                level="INFO",
+                reason=reason,
+                engine=self.engine,
+            )
+        self._extended.reset_idle()
+        if self.enabled and not self._stopping:
+            self.phase = "listening"
+        self._emit_state()
+        return was
+
+    def _check_extended_limits(self) -> None:
+        reason = self._extended.check_limits()
+        if not reason:
+            return
+        log_event(
+            "always",
+            "extended.limit",
+            level="WARNING",
+            reason=reason,
+            engine=self.engine,
+            text_len=self._extended.snapshot().char_count,
+        )
+        self.phase = "capturing"
+        self._emit_state()
+
+    def _cancel_extended_watch(self) -> None:
+        t = self._extended_watch
+        self._extended_watch = None
+        if t is not None:
+            try:
+                t.cancel()
+            except Exception:
+                pass
+
+    def _schedule_extended_watch(self) -> None:
+        self._cancel_extended_watch()
+
+        def _tick() -> None:
+            if not self.enabled or self._stopping:
+                return
+            if not self._extended.is_active():
+                return
+            self._check_extended_limits()
+            if self._extended.is_capturing():
+                self._schedule_extended_watch()
+
+        t = threading.Timer(1.0, _tick)
+        t.daemon = True
+        self._extended_watch = t
+        t.start()
 
     def _wake_is_armed(self) -> bool:
         return time.monotonic() < float(self._wake_armed_until or 0.0)
@@ -532,12 +732,17 @@ class AlwaysListenManager:
     def _clear_wake_arm(self) -> None:
         self._wake_armed_until = 0.0
 
-    def _fire_command(self, command: str, *, via: str) -> None:
+    def _fire_command(
+        self, command: str, *, via: str, bypass_cooldown: bool = False
+    ) -> bool:
         now = time.monotonic()
-        if now - self._last_fire < self.cooldown_seconds:
+        if (
+            not bypass_cooldown
+            and now - self._last_fire < self.cooldown_seconds
+        ):
             self.phase = "cooldown"
             self._emit_state()
-            return
+            return False
         self._last_fire = now
         self._clear_wake_arm()
         self.last_command = command
@@ -564,6 +769,7 @@ class AlwaysListenManager:
                     self._emit_state()
 
             threading.Thread(target=_run, name="vega-always-cmd", daemon=True).start()
+        return True
 
     def _record_context_final(self, text: str) -> None:
         """Append a finalized utterance to the shared TemporalBuffer when attached.
@@ -606,6 +812,12 @@ class AlwaysListenManager:
                     "locales": snap.locales,
                     "engines": snap.engines,
                     "recovery_attempt": snap.recovery_attempt,
+                    "extended_state": snap.extended_state,
+                    "extended_text": snap.extended_text,
+                    "extended_partial": snap.extended_partial,
+                    "extended_elapsed_s": snap.extended_elapsed_s,
+                    "extended_char_count": snap.extended_char_count,
+                    "extended_error": snap.extended_error,
                 }
             )
         except Exception:

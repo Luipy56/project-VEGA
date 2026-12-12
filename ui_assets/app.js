@@ -53,6 +53,14 @@
     liveTranscript: document.getElementById("live-transcript"),
     liveTranscriptText: document.getElementById("live-transcript-text"),
     liveTranscriptKicker: document.getElementById("live-transcript-kicker"),
+    extendedCapture: document.getElementById("extended-capture"),
+    extendedPill: document.getElementById("extended-pill"),
+    extendedTimer: document.getElementById("extended-timer"),
+    extendedText: document.getElementById("extended-text"),
+    extendedPartial: document.getElementById("extended-partial"),
+    extendedError: document.getElementById("extended-error"),
+    extendedSendBtn: document.getElementById("extended-send-btn"),
+    extendedCancelBtn: document.getElementById("extended-cancel-btn"),
     runBtn: document.getElementById("run-btn"),
     cancelBtn: document.getElementById("cancel-btn"),
     execute: document.getElementById("execute"),
@@ -740,6 +748,7 @@
         recovering: "Recovering",
         processing: "Processing",
         wake: "Wake",
+        capturing: "Capturing",
         error: "Error",
         cooldown: "Cooldown",
       };
@@ -755,40 +764,137 @@
         els.alwaysHint.textContent = info.error;
       } else if (info.always_listen_binary_ok === false) {
         els.alwaysHint.textContent = "Listener binary missing — build native/VegaListener.";
+      } else if (enabled && (info.extended_state === "capturing" || info.extended_state === "error")) {
+        els.alwaysHint.textContent =
+          "Extended capture — say “VEGA, he terminado” or use Send. “VEGA, cancela” discards.";
       } else if (enabled && heard) {
         els.alwaysHint.textContent = `Heard: ${heard}`;
       } else if (enabled) {
-        els.alwaysHint.textContent = "Listening for “VEGA …”. Language from the selector below. Grant Mic + Speech to VegaListener if prompted.";
+        els.alwaysHint.textContent =
+          "Listening for “VEGA …”. Long prompts: “VEGA, escucha esto” then “VEGA, he terminado”.";
       } else {
         els.alwaysHint.textContent = "Off by default. Works in background via menu bar.";
       }
     }
     if (info.locale) applyContextLocaleCopy(info.locale);
-    // Live transcript is independent of the editable command field / focus.
-    updateLiveTranscript(enabled, phase, heard, info.last_command || info.always_listen_last_command || "");
+    // Live transcript / extended capture are independent of #command focus.
+    updateExtendedCapture(info);
+    updateLiveTranscript(
+      enabled,
+      phase,
+      heard,
+      info.last_command || info.always_listen_last_command || "",
+      info
+    );
     if (
       enabled &&
       heard &&
       els.resultDetail &&
-      (phase === "speech" || phase === "wake" || phase === "processing")
+      (phase === "speech" || phase === "wake" || phase === "processing" || phase === "capturing")
     ) {
       if (els.resultBadge) els.resultBadge.textContent = phase;
       if (els.resultAction) {
         els.resultAction.textContent =
-          phase === "wake"
-            ? "Wake detected"
-            : phase === "processing"
-              ? "Answering…"
-              : "Listening";
+          phase === "capturing"
+            ? "Capturing request"
+            : phase === "wake"
+              ? "Wake detected"
+              : phase === "processing"
+                ? "Answering…"
+                : "Listening";
       }
     }
   }
 
-  function updateLiveTranscript(enabled, phase, heard, lastCommand) {
+  function formatCaptureTimer(seconds) {
+    const s = Math.max(0, Math.floor(Number(seconds) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, "0")}`;
+  }
+
+  function extendedErrorLabel(code) {
+    const key = String(code || "");
+    if (key.includes("max_duration")) return "Time limit reached — Send or Cancel.";
+    if (key.includes("max_chars")) return "Length limit reached — Send or Cancel.";
+    if (key.includes("inactivity")) return "Paused too long — Send or Cancel.";
+    if (key) return `Capture limit (${key}) — Send or Cancel.`;
+    return "";
+  }
+
+  function updateExtendedCapture(info) {
+    if (!els.extendedCapture) return;
+    const state = String((info && info.extended_state) || "idle");
+    const active = state === "capturing" || state === "error" || state === "submitting";
+    els.extendedCapture.hidden = !active;
+    if (!active) {
+      if (els.extendedText) els.extendedText.textContent = "";
+      if (els.extendedPartial) {
+        els.extendedPartial.textContent = "";
+        els.extendedPartial.hidden = true;
+      }
+      if (els.extendedError) {
+        els.extendedError.textContent = "";
+        els.extendedError.hidden = true;
+      }
+      return;
+    }
+    if (els.extendedPill) {
+      els.extendedPill.textContent = state === "error" ? "Limit" : "Capturing";
+    }
+    if (els.extendedTimer) {
+      els.extendedTimer.textContent = formatCaptureTimer(info.extended_elapsed_s);
+    }
+    if (els.extendedText) {
+      els.extendedText.textContent = info.extended_text || "";
+    }
+    const partial = (info.extended_partial || "").trim();
+    if (els.extendedPartial) {
+      els.extendedPartial.textContent = partial;
+      els.extendedPartial.hidden = !partial;
+    }
+    const err = extendedErrorLabel(info.extended_error);
+    if (els.extendedError) {
+      els.extendedError.textContent = err;
+      els.extendedError.hidden = !err;
+    }
+  }
+
+  async function extendedVoiceSend() {
+    if (!window.pywebview || !window.pywebview.api) return;
+    try {
+      const snap = await window.pywebview.api.extended_voice_finish();
+      applyAlwaysListen(snap || {});
+    } catch (err) {
+      if (els.resultDetail) {
+        els.resultDetail.textContent = String(err && err.message ? err.message : err);
+      }
+    }
+  }
+
+  async function extendedVoiceCancel() {
+    if (!window.pywebview || !window.pywebview.api) return;
+    try {
+      const snap = await window.pywebview.api.extended_voice_cancel();
+      applyAlwaysListen(snap || {});
+    } catch (err) {
+      if (els.resultDetail) {
+        els.resultDetail.textContent = String(err && err.message ? err.message : err);
+      }
+    }
+  }
+
+  function updateLiveTranscript(enabled, phase, heard, lastCommand, info) {
     if (!els.liveTranscript || !els.liveTranscriptText) return;
     if (!enabled) {
       els.liveTranscript.hidden = true;
       els.liveTranscriptText.textContent = "";
+      return;
+    }
+    const extState = info && info.extended_state;
+    if (extState === "capturing" || extState === "error" || extState === "submitting") {
+      // Extended chrome owns the capture UI; keep a compact hearing line optional.
+      els.liveTranscript.hidden = true;
       return;
     }
     const kickers = {
@@ -796,6 +902,7 @@
       listening: "Heard",
       wake: "Wake",
       processing: "Running",
+      capturing: "Capturing",
       cooldown: "Wait",
       recovering: "Recovering",
       transcribing: "Transcribing",
@@ -972,6 +1079,17 @@
   els.cancelBtn.addEventListener("click", () => {
     cancel();
   });
+
+  if (els.extendedSendBtn) {
+    els.extendedSendBtn.addEventListener("click", () => {
+      extendedVoiceSend();
+    });
+  }
+  if (els.extendedCancelBtn) {
+    els.extendedCancelBtn.addEventListener("click", () => {
+      extendedVoiceCancel();
+    });
+  }
 
   els.micBtn.addEventListener("click", () => {
     toggleMic();

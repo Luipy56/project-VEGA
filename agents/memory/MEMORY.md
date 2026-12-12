@@ -103,3 +103,9 @@
 - FEATs 2501–2507 CLOSED (binary Laya → orchestration → structured context).
 - FEAT 2508 (v0.0.49): `load_trusted_system_prompt` assembles `identity`/`behavior`/`orchestration` + live capability facts; `orch_prompt_version=v2`; monolith v1 archived.
 
+## Extended Voice Request 2026-12-12
+
+- FEAT `…-0255-extended-voice-request` (v0.0.58): `classify_control` + `ActiveRequestBuffer`; start `VEGA, escucha esto` / `Escucha, VEGA` / `Escúchame, VEGA`; finish/cancel; capture UI; no Temporal dump during capture; short wake unchanged.
+- Config `[extended_voice]`; Apple contextualStrings hints rebuilt.
+- **Tester 2026-12-12:** offline 70 unit + smoke **PASS**; live mic checklist **FAIL** (not run) → `WIP-0-20261212-0255-…`. Re-queue UNTESTED after homemac Apple Speech walk.
+

@@ -38,6 +38,19 @@
         <span class="live-transcript-kicker" id="live-transcript-kicker">Hearing</span>
         <span class="live-transcript-text" id="live-transcript-text"></span>
       </div>
+      <div class="extended-capture" id="extended-capture" hidden aria-live="polite">
+        <div class="extended-capture-top">
+          <span class="extended-pill" id="extended-pill">Capturing</span>
+          <span class="extended-timer" id="extended-timer">0:00</span>
+        </div>
+        <p class="extended-text" id="extended-text"></p>
+        <p class="extended-partial" id="extended-partial" hidden></p>
+        <p class="extended-error" id="extended-error" hidden></p>
+        <div class="extended-actions">
+          <button type="button" class="btn ghost" id="extended-cancel-btn">Cancel</button>
+          <button type="button" class="btn primary" id="extended-send-btn">Send</button>
+        </div>
+      </div>
       <label class="sr-only" for="command">Command</label>
       <div class="composer-row">
         <textarea

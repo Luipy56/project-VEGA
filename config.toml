@@ -44,6 +44,12 @@ cooldown_seconds = 1.25
 min_chars = 2
 max_utterance_seconds = 12.0
 
+# Extended Voice Request Mode — multi-fragment long prompts (control phrases).
+[extended_voice]
+max_seconds = 180
+max_chars = 8000
+inactivity_seconds = 45
+
 # Phase 2 temporal context — RAM-only; Settings privacy; listen wire; wake router.
 [context]
 # Default on (operator preference: rebuild must not lose Temporal Context).

@@ -1194,6 +1194,109 @@ body {
   background: rgba(61, 214, 140, 0.08);
 }
 
+.live-transcript[data-phase="capturing"] {
+  border-color: rgba(90, 170, 255, 0.32);
+  background: rgba(90, 170, 255, 0.08);
+}
+
+.extended-capture {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(90, 170, 255, 0.28);
+  background: rgba(90, 170, 255, 0.07);
+}
+
+.extended-capture[hidden] {
+  display: none !important;
+}
+
+.extended-capture-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.extended-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(160, 210, 255, 0.95);
+}
+
+.extended-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(90, 170, 255, 0.95);
+  box-shadow: 0 0 0 3px rgba(90, 170, 255, 0.18);
+  animation: extended-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes extended-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.extended-timer {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-tertiary, rgba(255, 255, 255, 0.45));
+}
+
+.extended-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--fg-primary, var(--fg));
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 4.6em;
+  overflow: auto;
+}
+
+.extended-partial {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--fg-secondary);
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.extended-partial[hidden],
+.extended-error[hidden] {
+  display: none !important;
+}
+
+.extended-error {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(255, 170, 120, 0.95);
+}
+
+.extended-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.extended-actions .btn {
+  min-height: 28px;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
 .composer-row {
   position: relative;
 }

@@ -1,0 +1,96 @@
+"""Deterministic Extended Voice Request control phrases (not Laya / not Qwen).
+
+Detect start / finish / cancel on normalized ASR finals. Content mid-sentence is
+never treated as start; finish may trail content on the last fragment.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from typing import Literal
+
+ControlKind = Literal["start", "finish", "cancel", "none"]
+
+
+@dataclass(frozen=True)
+class ControlDecision:
+    kind: ControlKind
+    """Remainder before a trailing finish phrase (original casing); empty if none."""
+    content: str = ""
+    reason: str = ""
+
+
+def _fold(text: str) -> str:
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+    nfd = unicodedata.normalize("NFD", raw.casefold())
+    return "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+
+
+def _collapse(text: str) -> str:
+    folded = _fold(text)
+    folded = folded.replace("¿", "").replace("¡", "")
+    folded = re.sub(r"[\"'«»]", "", folded)
+    folded = re.sub(r"\s+", " ", folded).strip()
+    return folded
+
+
+_START = (
+    re.compile(r"^vega\s*[,:]?\s*escucha\s+esto\s*[.!?]*$"),
+    re.compile(r"^escucha\s*[,:]?\s*vega\s*[.!?]*$"),
+    re.compile(r"^escuchame\s*[,:]?\s*vega\s*[.!?]*$"),
+    re.compile(r"^escucha\s+esto\s*[,:]?\s*vega\s*[.!?]*$"),
+)
+
+_CANCEL = re.compile(r"^vega\s*[,:]?\s*cancela(?:r)?\s*[.!?]*$")
+_FINISH_FULL = re.compile(r"^vega\s*[,:]?\s*he\s+terminado\s*[.!?]*$")
+_FINISH_TRAIL_VEGA_ORIG = re.compile(
+    r"^(?P<body>.+?)\s+vega\s*[,:]?\s*he\s+terminado\s*[.!?]*$",
+    re.IGNORECASE,
+)
+_FINISH_TRAIL_ORIG = re.compile(
+    r"^(?P<body>.+?)\s+he\s+terminado\s*[.!?]*$",
+    re.IGNORECASE,
+)
+
+
+def classify_control(text: str, *, capturing: bool = False) -> ControlDecision:
+    """Classify a finalized ASR utterance for Extended Voice control.
+
+    When ``capturing`` is False, only start phrases match.
+    When ``capturing`` is True, finish / cancel match; a start phrase is ignored
+    (``none`` / ``start_while_capturing``) so it is not appended as content.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return ControlDecision("none", reason="empty")
+    norm = _collapse(raw)
+    if not norm:
+        return ControlDecision("none", reason="empty")
+
+    if capturing:
+        if _CANCEL.match(norm):
+            return ControlDecision("cancel", reason="cancel")
+        if _FINISH_FULL.match(norm):
+            return ControlDecision("finish", content="", reason="finish")
+        m = _FINISH_TRAIL_VEGA_ORIG.match(raw)
+        if m:
+            body = (m.group("body") or "").strip(" \t,.;:!?-\"'«»¿¡")
+            return ControlDecision("finish", content=body, reason="finish_trail")
+        m = _FINISH_TRAIL_ORIG.match(raw)
+        if m:
+            body = (m.group("body") or "").strip(" \t,.;:!?-\"'«»¿¡")
+            if body and _collapse(body) != "vega":
+                return ControlDecision("finish", content=body, reason="finish_trail")
+        for pat in _START:
+            if pat.match(norm):
+                return ControlDecision("none", reason="start_while_capturing")
+        return ControlDecision("none", reason="content")
+
+    for pat in _START:
+        if pat.match(norm):
+            return ControlDecision("start", reason="start")
+    return ControlDecision("none", reason="not_control")
