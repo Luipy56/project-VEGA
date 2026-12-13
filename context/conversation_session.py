@@ -231,6 +231,53 @@ def messages_of(conv: Any) -> list[Any]:
     return list(getattr(conv, "messages", []) or [])
 
 
+def _plain_text(msg: Any) -> str:
+    if _toolish(msg):
+        return ""
+    chunks: list[str] = []
+    for part in getattr(msg, "parts", None) or []:
+        if isinstance(part, str):
+            chunks.append(part)
+            continue
+        content = getattr(part, "content", None)
+        if isinstance(content, str):
+            chunks.append(content)
+    extra = getattr(msg, "text", None)
+    if isinstance(extra, str):
+        chunks.append(extra)
+    return " ".join(chunks).strip()
+
+
+def _is_user_turn(msg: Any) -> bool:
+    if _toolish(msg):
+        return False
+    blob = f"{type(msg).__name__} {getattr(msg, 'kind', '')}".casefold()
+    if "response" in blob:
+        return False
+    return True
+
+
+def dropped_user_facts(dropped: list[Any], *, limit: int = 8) -> str:
+    """Verbatim user lines from dropped turns. Not a source of request ids."""
+    lines: list[str] = []
+    for msg in dropped:
+        if not _is_user_turn(msg):
+            continue
+        text = _plain_text(msg)
+        if not text or text.startswith("Older turns compressed"):
+            continue
+        if len(text) > 220:
+            text = text[:220].rstrip() + "..."
+        if text not in lines:
+            lines.append(text)
+    tail = lines[-limit:]
+    if not tail:
+        return ""
+    return "User statements kept from older turns:\n" + "\n".join(
+        f"- {line}" for line in tail
+    )
+
+
 def _protected_tool_runs(messages: list[Any], protect_ids: list[str]) -> list[Any]:
     """Keep tool-call/result runs that mention a verified request id."""
     ids = [i for i in protect_ids if i]
@@ -300,12 +347,17 @@ def maybe_compact(
         kept = prefix + kept
 
     dropped = [m for m in msgs if id(m) not in {id(x) for x in kept}]
+    facts = dropped_user_facts(dropped)
     summary = get_session().summary
+    if facts and facts not in (summary or ""):
+        summary = facts if not summary else f"{facts}\n{summary}"
     if dropped and summarizer is not None:
         try:
             sketch = "\n".join(str(m)[:200] for m in dropped[:40])
             # Never treat summary as source of request ids.
-            summary = summarizer(sketch)[:800]
+            model_sum = summarizer(sketch)[:400]
+            if model_sum:
+                summary = f"{facts}\n{model_sum}".strip() if facts else model_sum
         except Exception as exc:  # noqa: BLE001
             log_event(
                 "conversation",
@@ -315,8 +367,10 @@ def maybe_compact(
                 error_type=type(exc).__name__,
                 elapsed_ms=round((time.perf_counter() - started) * 1000.0, 1),
             )
-            return conv
+            if not facts:
+                return conv
 
+    summary = (summary or "")[:800]
     if summary:
         try:
             from pydantic_ai.messages import ModelRequest, UserPromptPart
@@ -379,6 +433,7 @@ def local_ollama_summarizer(text: str, *, model: str = "qwen3.5:9b") -> str:
             "stream": False,
             "prompt": (
                 "Summarize this older VEGA conversation in at most 8 short bullets. "
+                "Keep user-stated facts, names, and codes verbatim. "
                 "Do not invent request ids or project findings.\n\n"
                 + text[:4000]
             ),

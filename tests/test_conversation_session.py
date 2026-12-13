@@ -145,7 +145,9 @@ class SessionTests(unittest.TestCase):
             raise RuntimeError("summarizer down")
 
         out = maybe_compact(conv, cfg=cfg, summarizer=boom)
-        self.assertEqual(len(out.messages), len(msgs))
+        from context.conversation_session import get_session
+        self.assertLess(len(out.messages), len(msgs))
+        self.assertIn("keep", get_session().summary)
 
 
 if __name__ == "__main__":

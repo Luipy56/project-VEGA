@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 import uuid
@@ -507,6 +508,29 @@ def _unsupported_local_result(query: str) -> OrchestrationResult | None:
     )
 
 
+_STATUS_WORD = re.compile(
+    r"\b(status|finished|finish|done|complete|completed)\b",
+    re.IGNORECASE,
+)
+_STATUS_TOPIC = re.compile(
+    r"\b(investigation|request|maestro|project|status)\b",
+    re.IGNORECASE,
+)
+_REQ_IN_TEXT = re.compile(r"\breq_[A-Za-z0-9_]{2,80}\b")
+
+
+def work_status_question(text: str) -> bool:
+    raw = text or ""
+    return bool(_STATUS_WORD.search(raw) and _STATUS_TOPIC.search(raw))
+
+
+def _status_reply(payload: dict[str, Any], rid: str) -> str:
+    if payload.get("ok") is not True:
+        return "I cannot verify the current state of that request."
+    state = str(payload.get("state") or "").strip() or "unknown"
+    return f"Maestro reports {rid} is {state}."
+
+
 def orchestrate_pydantic_ai_query(
     buffer: Any,
     query: str,
@@ -615,6 +639,54 @@ def orchestrate_pydantic_ai_query(
         ledger=ledger_for(cid),
         conversation_id=cid,
     )
+    if work_status_question(cleaned):
+        explicit = _REQ_IN_TEXT.search(cleaned)
+        rid = explicit.group(0) if explicit else ""
+        if not rid and deps.ledger is not None:
+            rid = deps.ledger.match_label(cleaned)
+        if not rid or request_id_error(rid):
+            finish_turn(epoch=epoch, ok=True)
+            msg = (
+                "I don't have a request id for that in this conversation. "
+                "Name the project to investigate, or give the request id."
+            )
+            record_vega_turn(cleaned, msg)
+            return OrchestrationResult(
+                ok=True,
+                text=msg,
+                reason="status_needs_id",
+                status="status_needs_id",
+                iterations=0,
+                elapsed_ms=(time.perf_counter() - started) * 1000.0,
+                phases=tuple(phases),
+                prompt_version="pydantic_ai",
+                raw={"tool_log": []},
+            )
+        out = _dispatch_tool(
+            deps, "maestro_request_status", {"request_id": rid}
+        )
+        try:
+            payload = json.loads(out)
+        except json.JSONDecodeError:
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        text = _status_reply(payload, rid)
+        with _lock:
+            _last_tool_log = list(deps.tool_log)
+        finish_turn(epoch=epoch, ok=True)
+        record_vega_turn(cleaned, text)
+        return OrchestrationResult(
+            ok=True,
+            text=text,
+            reason="host_status",
+            status="host_status",
+            iterations=1,
+            elapsed_ms=(time.perf_counter() - started) * 1000.0,
+            phases=tuple(phases),
+            prompt_version="pydantic_ai",
+            raw={"tool_log": deps.tool_log, "conversation_id": cid},
+        )
     limits = UsageLimits(
         request_limit=cfg.max_requests,
         tool_calls_limit=cfg.max_tool_calls,

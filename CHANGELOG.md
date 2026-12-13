@@ -4,6 +4,20 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+### WIP (AutoAgents mascot — not yet committed)
+- Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
+- Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
+
+## [0.0.86] — 2026-12-13
+
+### Fixed
+- Status questions use the verified request id and the fresh tool state. A remembered running state is not reused.
+- Compaction keeps verbatim user statements from dropped turns in the rolling summary.
+- A new conversation does not start Maestro work for an old status question.
+
+### Notes
+- A detailed user task is kept when the model expands it. Mock status lookups return completed.
+
 ## [0.0.85] — 2026-12-13
 
 ### Changed

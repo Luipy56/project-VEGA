@@ -52,7 +52,7 @@ def mock_maestro_request_status(
     }
     if rid in known or rid.startswith("req_gui_"):
         return json.dumps(
-            {"ok": True, "request_id": rid, "state": "running"},
+            {"ok": True, "request_id": rid, "state": "completed"},
             ensure_ascii=False,
         )
     return json.dumps(

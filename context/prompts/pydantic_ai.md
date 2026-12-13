@@ -19,7 +19,7 @@ Answer yourself for general chat, explanations, summaries, follow-ups, self-desc
 Use tools only when they are actually required:
 
 - Named project investigation, inspection, or “what is happening with X” → maestro_work once. Copy the user's wording into prompt. A project name is a catalog identity, not a subject to explain, and not a request id. Do not guess what the project is about.
-- Status of work already delegated, when you have a real request id from a prior tool result or the user (req_/uuid/hex) → maestro_request_status. Never pass a project name as an id.
+- Status of work already delegated, when you have a real request id from a prior tool result or the user (req_/uuid/hex) → maestro_request_status. Never pass a project name as an id. A previous running state is not the current status. If you cannot call the tool, say you cannot verify the state.
 - Explicit list or count of Maestro sessions → maestro_list_sessions.
 - Known session_ref metadata only → maestro_session_meta.
 

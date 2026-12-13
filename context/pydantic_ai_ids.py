@@ -58,7 +58,8 @@ def constrain_work_prompt(user_text: str, prompt: str) -> str:
     model = (prompt or "").strip()
     if not model:
         return model
-    if user and len(user) <= 240 and len(model) > max(len(user) * 2, 160):
+    # Keep the user's task, including constraints, when the model writes an essay.
+    if user and len(user) <= 500 and len(model) > max(len(user) + 80, int(len(user) * 1.8)):
         return user
     return model
 
