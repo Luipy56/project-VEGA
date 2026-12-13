@@ -112,9 +112,9 @@ else
 fi
 cd "$ROOT"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
-LOG_DIR="$ROOT/logs"
+LOG_DIR="$ROOT/logs/$(date +%Y-%m-%d)"
 mkdir -p "$LOG_DIR"
-exec >>"$LOG_DIR/vega-app-launch.log" 2>&1
+exec >>"$LOG_DIR/launcher.log" 2>&1
 echo "$(date '+%Y-%m-%d %H:%M:%S') launch ROOT=$ROOT"
 if [[ ! -x "$ROOT/run.sh" ]]; then
   osascript -e 'display alert "VEGA" message "No encuentro project-VEGA/run.sh." as critical' || true

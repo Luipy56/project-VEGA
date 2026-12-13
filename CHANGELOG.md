@@ -4,6 +4,19 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.83] — 2026-12-13
+
+### Changed
+- Logs go under @logs/YYYY-MM-DD/@ by component (@app@, @ui@, @voice@, @routing@, @agent@, @vema@).
+- Defaults: 10 MiB segments, 14-day retention, 500 MiB tree budget.
+
+### Added
+- Diagnostic export: @python scripts/collect_logs.py --last 30m@.
+- Isolated test log trees when @VEGA_TEST_MODE=1@ (unless @VEGA_LOG_DIR@ is set).
+
+### Notes
+- Legacy @logs/vega.log@ files are not deleted. New events are not duplicated there.
+
 ## [0.0.82] — 2026-12-13
 
 ### Changed

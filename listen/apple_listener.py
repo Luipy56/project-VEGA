@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from listen.logging_util import enforce_dir_budget, log_dir, log_event, rotate_file
+from listen.logging_util import enforce_dir_budget, listener_text_log_path, log_event, rotate_file
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BIN = ROOT / "bin" / "VegaListener.app" / "Contents" / "MacOS" / "vega-listener"
@@ -64,7 +64,7 @@ class AppleListenerProcess:
                 raise FileNotFoundError(
                     f"vega-listener missing at {self.binary}. Build native/VegaListener."
                 )
-            log_path = log_dir() / "vega-listener.log"
+            log_path = listener_text_log_path()
             env = os.environ.copy()
             env["VEGA_LISTENER_LOG"] = str(log_path)
             self._proc = subprocess.Popen(
@@ -171,7 +171,7 @@ class AppleListenerProcess:
         proc = self._proc
         if not proc or not proc.stderr:
             return
-        log_path = log_dir() / "vega-listener.log"
+        log_path = listener_text_log_path()
         lines = 0
         for line in proc.stderr:
             line = line.rstrip()

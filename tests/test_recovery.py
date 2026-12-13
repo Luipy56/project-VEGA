@@ -80,10 +80,10 @@ class RecoveryTests(unittest.TestCase):
 class LoggingUtilTests(unittest.TestCase):
     def test_log_event_writes_jsonl(self):
         import json
-        from listen.logging_util import log_dir, log_event
+        from listen.logging_util import day_dir, log_event
 
         log_event("test", "unit.probe", level="DEBUG", probe=True)
-        path = log_dir() / "vega.log"
+        path = day_dir() / "app.jsonl"
         self.assertTrue(path.is_file())
         last = path.read_text(encoding="utf-8").strip().splitlines()[-1]
         obj = json.loads(last)
