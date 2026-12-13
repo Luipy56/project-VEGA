@@ -396,6 +396,24 @@ def dispatch_orchestrate(
     cancel_event: Any | None = None,
 ) -> OrchestrationResult:
     """Choose Agent Local, Pydantic AI, or legacy structured Ollama orchestration."""
+    from context.local_capability import (
+        is_unsupported_local_command,
+        unsupported_local_user_message,
+    )
+
+    if is_unsupported_local_command(query):
+        msg = unsupported_local_user_message(query)
+        record_vega_turn(query, msg)
+        return OrchestrationResult(
+            ok=True,
+            text=msg,
+            reason="unsupported_local",
+            status="unsupported_local",
+            iterations=0,
+            elapsed_ms=0.0,
+            phases=("unsupported_local",),
+            prompt_version="local_capability",
+        )
     backend = agent_backend_name(prompt_config)
     if backend == "agent_local":
         return orchestrate_agent_local_query(

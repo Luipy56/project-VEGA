@@ -188,9 +188,17 @@ def user_message_for_resolution(res: MaestroWorkResolution, *, es: bool = False)
         return (
             f"Maestro accepted and queued ({action}) — not complete yet. {msg}"
         ).strip()[:800]
-    # accepted / running / unknown — never imply completion
+    # accepted / running / unknown — request state, never project findings
     if es:
-        base = f"Maestro ({action}) → estado `{phase}` (no es el resultado final)."
+        base = (
+            f"Maestro aceptó el trabajo ({action}). "
+            f"Estado de la solicitud: `{phase}`. "
+            "Esto describe la solicitud, no el estado verificado del proyecto."
+        )
         return f"{base} {msg}".strip()[:800]
-    base = f"Maestro ({action}) → state `{phase}` (not the final result)."
+    base = (
+        f"Maestro accepted the work request ({action}). "
+        f"Request state: `{phase}`. "
+        "This describes the request, not verified project findings."
+    )
     return f"{base} {msg}".strip()[:800]

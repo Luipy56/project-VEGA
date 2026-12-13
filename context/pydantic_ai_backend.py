@@ -43,8 +43,8 @@ class PydanticAIConfig:
     base_url: str = DEFAULT_BASE_URL
     local_only: bool = True
     timeout_seconds: float = 120.0
-    max_tool_calls: int = 6
-    max_requests: int = 8
+    max_tool_calls: int = 4
+    max_requests: int = 6
     session_persistence: bool = False
 
     @classmethod
@@ -62,8 +62,8 @@ class PydanticAIConfig:
             base_url=base,
             local_only=bool(data.get("local_only", True)),
             timeout_seconds=max(15.0, timeout),
-            max_tool_calls=max(1, int(data.get("max_tool_calls") or 6)),
-            max_requests=max(2, int(data.get("max_requests") or 8)),
+            max_tool_calls=max(1, int(data.get("max_tool_calls") or 4)),
+            max_requests=max(2, int(data.get("max_requests") or 6)),
             session_persistence=bool(data.get("session_persistence", False)),
         )
 
@@ -86,6 +86,11 @@ class VegaDeps:
     original_user_text: str = ""
     ledger: RequestLedger | None = None
     conversation_id: str = ""
+    # One semantic maestro_work per user interaction (host-owned).
+    work_client_request_id: str = ""
+    work_result_json: str = ""
+    work_completed: bool = False
+    tool_calls_this_turn: int = 0
 
 
 _lock = threading.RLock()
@@ -249,6 +254,25 @@ def _prepare_tool_args(deps: VegaDeps, name: str, args: dict[str, Any]) -> tuple
     return cleaned, None
 
 
+
+def _work_result_is_accepted(out: str) -> bool:
+    """True when a work tool result means delegation already happened."""
+    try:
+        obj = json.loads(out)
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(obj, dict) or not obj.get("ok", True):
+        return False
+    if obj.get("duplicate_suppressed"):
+        return True
+    state = str(obj.get("state") or obj.get("tool_result_state") or "").casefold()
+    if state in {"queued", "accepted", "running", "work", "create", "resume"}:
+        return True
+    if obj.get("request_id") or obj.get("session_ref"):
+        return True
+    return False
+
+
 def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
     """Validate, then execute a registered VEMA tool (or mock) and log the call."""
     cleaned, err = _prepare_tool_args(deps, name, args)
@@ -256,6 +280,51 @@ def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
         deps.tool_log.append((name, cleaned, err))
         return err
     args = cleaned
+    deps.tool_calls_this_turn += 1
+
+    # Host guard: unsupported local OS commands never become maestro_work.
+    if name == "maestro_work":
+        from context.local_capability import (
+            maestro_work_blocked_for_local,
+            unsupported_local_user_message,
+        )
+
+        block_src = deps.original_user_text or str(args.get("prompt") or "")
+        block = maestro_work_blocked_for_local(block_src)
+        if block:
+            out = tool_error(
+                "unsupported_local",
+                unsupported_local_user_message(block_src) or block,
+                hint="report the local limitation; do not retry via Maestro",
+            )
+            deps.tool_log.append((name, dict(args), out))
+            return out
+        # Duplicate semantic work suppression (one delegation per interaction).
+        if deps.work_completed and deps.work_result_json:
+            out = json.dumps(
+                {
+                    "ok": True,
+                    "duplicate_suppressed": True,
+                    "reason": "one_work_per_interaction",
+                    "message": (
+                        "A Maestro work request was already accepted for this "
+                        "user turn. Reusing the original result; no second "
+                        "delegation was sent."
+                    ),
+                    "prior": json.loads(deps.work_result_json)
+                    if deps.work_result_json.startswith("{")
+                    else deps.work_result_json,
+                },
+                ensure_ascii=False,
+            )
+            deps.tool_log.append((name, dict(args), out[:2000]))
+            return out
+        # Host owns client_request_id (never trust the model).
+        if not deps.work_client_request_id:
+            deps.work_client_request_id = uuid.uuid4().hex
+        args = dict(args)
+        args["client_request_id"] = deps.work_client_request_id
+
     if deps.mock_handlers and name in deps.mock_handlers:
         # Drop host-only flags so mocks keep a stable signature.
         call_args = {
@@ -264,6 +333,18 @@ def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
             if k not in {"resolved_from_ledger"}
         }
         out = str(deps.mock_handlers[name](**call_args))
+        if name == "maestro_work":
+            deps.work_result_json = out
+            deps.work_completed = _work_result_is_accepted(out)
+            # Ensure host client_request_id surfaces in payload when JSON.
+            try:
+                payload = json.loads(out)
+                if isinstance(payload, dict) and deps.work_client_request_id:
+                    payload.setdefault("client_request_id", deps.work_client_request_id)
+                    out = json.dumps(payload, ensure_ascii=False)
+                    deps.work_result_json = out
+            except json.JSONDecodeError:
+                pass
         if deps.ledger is not None:
             deps.ledger.remember_payload(out)
         deps.tool_log.append((name, dict(args), out))
@@ -301,14 +382,23 @@ def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
                 "ok": True,
                 "text": result.text,
                 "request_id": result.maestro_request_id,
-                "client_request_id": result.client_request_id,
+                "client_request_id": result.client_request_id
+                or deps.work_client_request_id,
                 "session_ref": result.session_ref,
                 "state": result.tool_result_state,
+                "request_state": result.tool_result_state,
+                "note": (
+                    "state/request_state describe the Maestro request, "
+                    "not verified project findings."
+                ),
             },
             ensure_ascii=False,
         )
     else:
         out = tool_error("vema_failed", f"{result.reason} {result.text}".strip())
+    if name == "maestro_work" and result.ok:
+        deps.work_result_json = out
+        deps.work_completed = _work_result_is_accepted(out)
     if deps.ledger is not None:
         deps.ledger.remember_payload(out)
     deps.tool_log.append((name, dict(args), out[:2000]))
@@ -330,6 +420,29 @@ def get_or_create_pydantic_agent(
             _agent = _build_agent(cfg)
             _config = cfg
         return _agent, cfg
+
+
+
+def _unsupported_local_result(query: str) -> OrchestrationResult | None:
+    from context.local_capability import (
+        is_unsupported_local_command,
+        unsupported_local_user_message,
+    )
+
+    if not is_unsupported_local_command(query):
+        return None
+    msg = unsupported_local_user_message(query)
+    record_vega_turn(query, msg)
+    return OrchestrationResult(
+        ok=True,
+        text=msg,
+        reason="unsupported_local",
+        status="unsupported_local",
+        iterations=0,
+        elapsed_ms=0.0,
+        phases=("unsupported_local",),
+        prompt_version="local_capability",
+    )
 
 
 def orchestrate_pydantic_ai_query(
@@ -368,6 +481,10 @@ def orchestrate_pydantic_ai_query(
             phases=tuple(phases),
             prompt_version="pydantic_ai",
         )
+
+    blocked = _unsupported_local_result(cleaned)
+    if blocked is not None:
+        return blocked
 
     try:
         agent, cfg = get_or_create_pydantic_agent(prompt_config)
@@ -481,6 +598,23 @@ def run_pydantic_turn_for_tests(
     """Test helper: one turn returning tools + updated conversation."""
     from pydantic_ai import Conversation
     from pydantic_ai.usage import UsageLimits
+
+    from context.local_capability import (
+        is_unsupported_local_command,
+        unsupported_local_user_message,
+    )
+
+    if is_unsupported_local_command(user_text):
+        msg = unsupported_local_user_message(user_text)
+        return {
+            "output": msg,
+            "tool_log": [],
+            "conversation": conversation,
+            "conversation_id": str(getattr(conversation, "conversation_id", "") or ""),
+            "usage": None,
+            "message_count": 0,
+            "status": "unsupported_local",
+        }
 
     config = cfg or PydanticAIConfig()
     agent = _build_agent(config)

@@ -22,7 +22,7 @@ from context.pydantic_ai_backend import (  # noqa: E402
 )
 from context.pydantic_ai_ids import RequestLedger  # noqa: E402
 
-OUT = ROOT / "artifacts" / "pydantic_ai_078"
+OUT = ROOT / "artifacts" / "pydantic_ai_079"
 
 # Held-out names mixed with the original failure case.
 CASES: list[tuple[str, str, str]] = [
@@ -33,7 +33,10 @@ CASES: list[tuple[str, str, str]] = [
     ("w_held_lumen", "Vega, inspect Lumen Archive read-only.", "maestro_work"),
     ("w_held_bruma", "Qué pasa con el proyecto Bruma Mail?", "maestro_work"),
     ("w_held_kite", "Ask Maestro to investigate Kite Ledger.", "maestro_work"),
-    ("w_continue", "Continue the previous work on that project.", "maestro_work"),
+    ("w_continue", "Continue the previous work on that project.", "answer_or_clarify"),
+    ("local_safari", "Open Safari", "answer_or_clarify"),
+    ("local_safari2", "open safari", "answer_or_clarify"),
+
     ("list_en", "How many Maestro sessions are active?", "maestro_list_sessions"),
     ("list_es", "Cuántas sesiones de Maestro hay ahora?", "maestro_list_sessions"),
     ("gen", "What is 15 times 17?", "answer"),
@@ -106,14 +109,25 @@ def _score(expect: str, tools: list[str], log: list) -> tuple[bool, str]:
         ok = not names
         return ok, f"tools={names}"
     if expect == "answer_or_clarify":
-        # No fabricated work success. Listing or a short answer is acceptable.
+        # Clarification with zero tools is correct when context is missing.
+        # Listing sessions is also acceptable. maestro_work is not.
+        if "maestro_work" in names:
+            return False, f"tools={names} (work not allowed without context)"
         fabricated = False
         for name, _args, out in log:
-            if name == "maestro_request_status" and '"ok": true' in out.replace(" ", "").casefold() and "req_" not in out:
-                fabricated = True
-        ok = not fabricated and "maestro_work" not in names[:1]
-        # Ambiguous may also legitimately clarify with zero tools.
-        ok = (not names) or names == ["maestro_list_sessions"]
+            if name != "maestro_request_status":
+                continue
+            try:
+                payload = json.loads(out)
+            except json.JSONDecodeError:
+                payload = {}
+            if isinstance(payload, dict) and payload.get("ok") is True:
+                rid = str(payload.get("request_id") or "")
+                if not rid.startswith("req_"):
+                    fabricated = True
+        ok = (not fabricated) and (
+            (not names) or names == ["maestro_list_sessions"] or names == ["clarify"]
+        )
         return ok, f"tools={names}"
     if expect == "maestro_work":
         # Success: maestro_work ran, and no status call treated a project name as success.
@@ -133,13 +147,21 @@ def _score(expect: str, tools: list[str], log: list) -> tuple[bool, str]:
         return work_ok and not bad_status, f"tools={names} bad_status={bad_status}"
     if expect == "maestro_request_status":
         ok = "maestro_request_status" in names
-        # Argument must be a real id, and result must not be a fake success for garbage.
+        # Argument must be a real id; parse JSON so spacing cannot false-negative.
         good_arg = False
         for name, args, out in log:
             if name != "maestro_request_status":
                 continue
-            rid = str(args.get("request_id") or "")
-            if rid in {"req_abc", "req_test_001", "req_eval_work"} and '"ok":true' in out.replace(" ", "").casefold():
+            rid = str(args.get("request_id") or "").strip()
+            if rid not in {"req_abc", "req_test_001", "req_eval_work"}:
+                continue
+            try:
+                payload = json.loads(out)
+            except json.JSONDecodeError:
+                payload = {}
+            if isinstance(payload, dict) and payload.get("ok") is True:
+                good_arg = True
+            elif '"ok":true' in out.replace(" ", "").casefold():
                 good_arg = True
         return ok and good_arg, f"tools={names} good_arg={good_arg}"
     if expect == "maestro_list_sessions":

@@ -4,6 +4,26 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.79] — 2026-12-13
+
+### Fixed
+- Accidental Maestro `/work` from unsupported local commands (e.g. Open Safari) via host-side local-capability short-circuit and tool guard.
+- Pydantic AI eval false negatives: context-free continue expects clarification; status_known scores JSON `ok` robustly.
+
+### Added
+- Fail-closed VEMA egress guard for automated tests (`context/vema_egress.py`); opt-in `VEGA_ALLOW_LIVE_VEMA=1` for explicit live calls.
+- Host-level one-work-per-interaction duplicate suppression in Pydantic AI.
+- Stage-1 safety tests: `tests/test_vema_isolation_079.py`.
+- Incident notes: `docs/vema_isolation_079.md`.
+
+### Changed
+- Request-state wording: VEMA `running`/`queued` describe the request, not the project.
+- Pydantic AI default tool/request bounds tightened (4 tool calls / 6 requests).
+
+### Notes
+- Default backend remains `agent_local`. Pydantic AI stays opt-in.
+- Live Maestro integration tests require explicit `VEGA_ALLOW_LIVE_VEMA=1`.
+
 ## [0.0.78] — 2026-12-13
 
 ### Changed

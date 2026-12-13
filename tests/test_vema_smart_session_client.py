@@ -23,6 +23,7 @@ from context.vema_session_cache import (
 
 
 class CacheTests(unittest.TestCase):
+
     def setUp(self) -> None:
         reset_maestro_session_cache_for_tests()
 
@@ -111,7 +112,11 @@ class CompatTests(unittest.TestCase):
         self.assertEqual(res.action, "create")
         self.assertEqual(res.phase, "running")
         msg = user_message_for_resolution(res)
-        self.assertIn("not the final result", msg.casefold())
+        self.assertTrue(
+            "not the final result" in msg.casefold()
+            or "not verified project findings" in msg.casefold()
+            or "request state" in msg.casefold()
+        )
 
     def test_clarify(self) -> None:
         res = parse_maestro_work_response(
@@ -154,6 +159,19 @@ class ConfigFlagTests(unittest.TestCase):
 
 
 class HttpWorkSessionRefTests(unittest.TestCase):
+
+    def setUp(self) -> None:
+        import os
+        self._prev_allow_live_vema = os.environ.get("VEGA_ALLOW_LIVE_VEMA")
+        os.environ["VEGA_ALLOW_LIVE_VEMA"] = "1"  # mocked urllib only
+
+    def tearDown(self) -> None:
+        import os
+        if getattr(self, "_prev_allow_live_vema", None) is None:
+            os.environ.pop("VEGA_ALLOW_LIVE_VEMA", None)
+        else:
+            os.environ["VEGA_ALLOW_LIVE_VEMA"] = self._prev_allow_live_vema
+
     def test_work_includes_session_ref_hint(self) -> None:
         cfg = VemaConfig(
             enabled=True,

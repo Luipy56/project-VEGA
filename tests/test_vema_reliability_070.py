@@ -11,6 +11,7 @@ from context.interaction import (
     finish_semantic_work,
     reset_interaction_state_for_tests,
 )
+from context.vema_egress import allow_vema_http_client_path
 from context.maestro_client import HttpMaestroClient, MaestroClientError, VemaConfig
 from context.orchestrate import (
     build_orchestration_user_prompt,
@@ -24,6 +25,7 @@ from context.vema_session_cache import clear_maestro_session_cache, get_maestro_
 
 
 class InteractionGuardTests(unittest.TestCase):
+
     def setUp(self) -> None:
         reset_interaction_state_for_tests()
 
@@ -126,9 +128,10 @@ class TimeoutClassifyTests(unittest.TestCase):
         def boom(*_a, **_k):  # noqa: ANN001
             raise TimeoutError("timed out")
 
-        with mock.patch("urllib.request.urlopen", side_effect=boom):
-            with self.assertRaises(MaestroClientError) as ctx:
-                client.work(prompt="x", client_request_id="c1")
+        with allow_vema_http_client_path():
+            with mock.patch("urllib.request.urlopen", side_effect=boom):
+                with self.assertRaises(MaestroClientError) as ctx:
+                    client.work(prompt="x", client_request_id="c1")
         self.assertIn("timeout", str(ctx.exception).casefold())
 
 

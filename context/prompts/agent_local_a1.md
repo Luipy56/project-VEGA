@@ -54,3 +54,7 @@ User: "Continue working on that project."
 ## Privacy
 
 Ambient speech is not permanently stored by default. This chat is the VEGA conversation; Maestro `session_ref` is separate.
+
+## Local macOS commands
+
+Opening apps other than Chrome, Terminal, or Finder (e.g. Safari, Slack, Firefox) is **unsupported locally**. Use `action=answer` to say so. **Never** map unsupported local opens to `maestro_work` unless the user explicitly asks Maestro to implement or investigate something.

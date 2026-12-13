@@ -135,7 +135,19 @@ class FactoryTests(unittest.TestCase):
 
     def test_factory_rejects_unknown_transport(self) -> None:
         with self.assertRaises(MaestroClientError):
-            maestro_client_from_mapping({"transport": "http"})
+            maestro_client_from_mapping({"transport": "warp"})
+
+    def test_factory_http_forced_stub_in_tests(self) -> None:
+        """Automated tests must not receive a live HttpMaestroClient by default."""
+        client = maestro_client_from_mapping(
+            {
+                "enabled": True,
+                "transport": "http",
+                "base_url": "http://127.0.0.1:18765",
+                "token": "test-token-not-real",
+            }
+        )
+        self.assertIsInstance(client, StubMaestroClient)
 
 
 if __name__ == "__main__":

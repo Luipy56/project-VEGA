@@ -244,12 +244,28 @@ def execute_agent_local_action(
         )
 
     if action.action == "maestro_work":
+        from context.local_capability import (
+            maestro_work_blocked_for_local,
+            unsupported_local_user_message,
+        )
+
+        block = maestro_work_blocked_for_local(original_user_text or action.prompt)
+        if block:
+            msg = unsupported_local_user_message(original_user_text or action.prompt)
+            return ToolExecutionResult(
+                ok=False,
+                text=msg or block,
+                reason=block,
+                selected_tool="maestro_work",
+                tool_result_state="unsupported_local",
+            )
         return _tool_maestro_work(
             prompt_config,
             prompt=action.prompt or original_user_text,
             session_ref=action.session_ref,
             force_create=action.force_create,
             original_user_text=original_user_text,
+            client_request_id=action.client_request_id,
         )
 
     return ToolExecutionResult(
@@ -425,6 +441,7 @@ def _tool_maestro_work(
     session_ref: str,
     force_create: bool,
     original_user_text: str,
+    client_request_id: str = "",
 ) -> ToolExecutionResult:
     from context.maestro_client import MaestroClientError
 
@@ -448,7 +465,7 @@ def _tool_maestro_work(
     es = _looks_spanish(original_user_text or prompt_s)
     try:
         client, cfg = _client_or_error(prompt_config)
-        client_request_id = uuid.uuid4().hex
+        client_request_id = (client_request_id or "").strip() or uuid.uuid4().hex
         hints: dict[str, Any] = {}
         if force_create:
             hints["prefer"] = "create"
@@ -494,10 +511,13 @@ def _tool_maestro_work(
         state = str(resp.get("state") or "")
         message = str(resp.get("message") or "")
         action = str(resp.get("action") or "")
+        # Request state ≠ project state.
         text = (
-            f"Maestro ({action or 'work'}) → state `{state}`. "
-            f"{message or 'No message.'}"
-        )[:800]
+            f"Maestro accepted the work request ({action or 'work'}). "
+            f"Request state: `{state or 'unknown'}`. "
+            f"This is the request status, not a verified project finding. "
+            f"{message or ''}"
+        ).strip()[:800]
         return ToolExecutionResult(
             ok=True,
             text=text,

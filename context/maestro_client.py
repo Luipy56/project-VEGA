@@ -6,6 +6,12 @@ this interface later. Model choice and remote endpoints stay out of scope here.
 
 from __future__ import annotations
 
+from context.vema_egress import (
+    VemaEgressBlocked,
+    assert_live_vema_allowed,
+    force_stub_transport_in_tests,
+)
+
 import json
 import logging
 import threading
@@ -359,6 +365,11 @@ class HttpMaestroClient:
         import urllib.error
         import urllib.request
 
+        try:
+            assert_live_vema_allowed(path=path, source="HttpMaestroClient")
+        except VemaEgressBlocked as exc:
+            raise MaestroClientError(str(exc)) from exc
+
         url = f"{self.base_url}{path}"
         data = None
         headers = self._headers()
@@ -482,6 +493,12 @@ def maestro_client_from_mapping(
     """Factory: stub (in-process) or http (Maestro Request Gateway)."""
     cfg = VemaConfig.from_mapping(raw)
     transport = (cfg.transport or DEFAULT_TRANSPORT).casefold()
+    # Fail closed: automated tests never get a live client unless opted in.
+    if force_stub_transport_in_tests() and transport in {"http", "live", "gateway"}:
+        stub_cfg = VemaConfig.from_mapping(
+            {**(dict(raw or {})), "transport": DEFAULT_TRANSPORT}
+        )
+        return StubMaestroClient(schema_path=schema_path, config=stub_cfg)
     if transport in {DEFAULT_TRANSPORT, "none", "off", ""}:
         return StubMaestroClient(schema_path=schema_path, config=cfg)
     if transport in {"http", "live", "gateway"}:
