@@ -11,6 +11,7 @@ Pydantic AI (``Conversation`` / ``message_history``), including tool results.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -21,6 +22,12 @@ from typing import Any, Callable, Mapping
 from urllib.parse import urlparse
 
 from context.orchestrate import OrchestrationResult, record_vega_turn
+from context.pydantic_ai_ids import (
+    RequestLedger,
+    request_id_error,
+    session_ref_error,
+    tool_error,
+)
 from listen.logging_util import log_event
 
 logger = logging.getLogger(__name__)
@@ -36,8 +43,8 @@ class PydanticAIConfig:
     base_url: str = DEFAULT_BASE_URL
     local_only: bool = True
     timeout_seconds: float = 120.0
-    max_tool_calls: int = 4
-    max_requests: int = 6
+    max_tool_calls: int = 6
+    max_requests: int = 8
     session_persistence: bool = False
 
     @classmethod
@@ -55,8 +62,8 @@ class PydanticAIConfig:
             base_url=base,
             local_only=bool(data.get("local_only", True)),
             timeout_seconds=max(15.0, timeout),
-            max_tool_calls=max(1, int(data.get("max_tool_calls") or 4)),
-            max_requests=max(2, int(data.get("max_requests") or 6)),
+            max_tool_calls=max(1, int(data.get("max_tool_calls") or 6)),
+            max_requests=max(2, int(data.get("max_requests") or 8)),
             session_persistence=bool(data.get("session_persistence", False)),
         )
 
@@ -77,6 +84,8 @@ class VegaDeps:
     mock_handlers: dict[str, Callable[..., str]] | None = None
     tool_log: list[tuple[str, dict[str, Any], str]] = field(default_factory=list)
     original_user_text: str = ""
+    ledger: RequestLedger | None = None
+    conversation_id: str = ""
 
 
 _lock = threading.RLock()
@@ -84,14 +93,23 @@ _conversation: Any | None = None
 _conversation_id: str = ""
 _agent: Any | None = None
 _config: PydanticAIConfig | None = None
+_ledgers: dict[str, RequestLedger] = {}
+
+
+def ledger_for(conversation_id: str) -> RequestLedger:
+    key = (conversation_id or "").strip() or "default"
+    with _lock:
+        return _ledgers.setdefault(key, RequestLedger())
 
 
 def reset_pydantic_ai_session() -> None:
     global _conversation, _conversation_id, _agent
     with _lock:
+        if _conversation_id:
+            _ledgers.pop(_conversation_id, None)
         _conversation = None
         _conversation_id = ""
-        # Keep agent instance; drop conversation only.
+        # Keep agent instance; drop conversation and its ledger.
 
 
 def clear_pydantic_ai_conversation() -> None:
@@ -140,7 +158,13 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
 
     @agent.tool
     def maestro_work(ctx: RunContext[VegaDeps], prompt: str, force_create: bool = False) -> str:
-        """Delegate project investigation or authorized work to Maestro via VEMA."""
+        """Investigate, inspect, or continue a named project via Maestro.
+
+        Use this for "what is happening with <project>", project status, pending
+        tasks, or follow-up work on a project. A project name is not a request id.
+        prompt: the task in the user's words. force_create: true only if the user
+        explicitly demands a brand-new Maestro session.
+        """
         args = {"prompt": prompt, "force_create": force_create}
         return _dispatch_tool(ctx.deps, "maestro_work", args)
 
@@ -150,7 +174,12 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
         request_id: str = "",
         client_request_id: str = "",
     ) -> str:
-        """Check status of an existing Maestro request."""
+        """Check one existing Maestro request by its request id.
+
+        request_id must be an id from an earlier maestro_work result or an id the
+        user gave in req_/uuid/hex form. Never pass a project or product name.
+        If this returns ok=false, call maestro_work instead of inventing a state.
+        """
         args = {
             "request_id": request_id,
             "client_request_id": client_request_id,
@@ -159,24 +188,86 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
 
     @agent.tool
     def maestro_session_meta(ctx: RunContext[VegaDeps], session_ref: str) -> str:
-        """Retrieve metadata for a known Maestro session_ref."""
+        """Read metadata for one known Maestro session_ref (vs_… or uuid).
+
+        Do not pass a project name. Do not use this to investigate a project.
+        """
         args = {"session_ref": session_ref}
         return _dispatch_tool(ctx.deps, "maestro_session_meta", args)
 
     @agent.tool
     def maestro_list_sessions(ctx: RunContext[VegaDeps]) -> str:
-        """List Maestro sessions/catalog only when the user explicitly asks."""
+        """List or count Maestro sessions only when the user explicitly asks.
+
+        Never use this to answer a question about one named project.
+        """
         return _dispatch_tool(ctx.deps, "maestro_list_sessions", {})
 
     return agent
 
 
+def _prepare_tool_args(deps: VegaDeps, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """Validate args. Return (args, error_json_or_none)."""
+    ledger = deps.ledger or RequestLedger()
+    cleaned = dict(args)
+    if name == "maestro_work":
+        prompt = str(cleaned.get("prompt") or "").strip()
+        if not prompt:
+            return cleaned, tool_error(
+                "empty_prompt",
+                "maestro_work requires a non-empty task prompt.",
+            )
+        cleaned["prompt"] = prompt
+        return cleaned, None
+    if name == "maestro_request_status":
+        rid = str(cleaned.get("request_id") or "").strip()
+        crid = str(cleaned.get("client_request_id") or "").strip()
+        if not rid and not crid:
+            last = ledger.last_request_id()
+            if last:
+                rid = last
+                cleaned["request_id"] = last
+                cleaned["resolved_from_ledger"] = True
+        target = rid or crid
+        err = request_id_error(target)
+        if err:
+            return cleaned, tool_error(
+                "invalid_request_id",
+                err,
+                hint="use maestro_work when the user named a project",
+            )
+        cleaned["request_id"] = rid
+        cleaned["client_request_id"] = crid
+        return cleaned, None
+    if name == "maestro_session_meta":
+        ref = str(cleaned.get("session_ref") or "").strip()
+        err = session_ref_error(ref)
+        if err:
+            return cleaned, tool_error("invalid_session_ref", err)
+        cleaned["session_ref"] = ref
+        return cleaned, None
+    return cleaned, None
+
+
 def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
-    """Execute a registered VEMA tool (or mock) and log the call."""
+    """Validate, then execute a registered VEMA tool (or mock) and log the call."""
+    cleaned, err = _prepare_tool_args(deps, name, args)
+    if err:
+        deps.tool_log.append((name, cleaned, err))
+        return err
+    args = cleaned
     if deps.mock_handlers and name in deps.mock_handlers:
-        out = deps.mock_handlers[name](**args)
-        deps.tool_log.append((name, dict(args), str(out)))
-        return str(out)
+        # Drop host-only flags so mocks keep a stable signature.
+        call_args = {
+            k: v
+            for k, v in args.items()
+            if k not in {"resolved_from_ledger"}
+        }
+        out = str(deps.mock_handlers[name](**call_args))
+        if deps.ledger is not None:
+            deps.ledger.remember_payload(out)
+        deps.tool_log.append((name, dict(args), out))
+        return out
 
     from context.agent_local_tools import AgentLocalAction, execute_agent_local_action
 
@@ -204,7 +295,22 @@ def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
         prompt_config=deps.prompt_config,
         original_user_text=deps.original_user_text,
     )
-    out = result.text if result.ok else f"error: {result.reason} {result.text}"
+    if result.ok:
+        out = json.dumps(
+            {
+                "ok": True,
+                "text": result.text,
+                "request_id": result.maestro_request_id,
+                "client_request_id": result.client_request_id,
+                "session_ref": result.session_ref,
+                "state": result.tool_result_state,
+            },
+            ensure_ascii=False,
+        )
+    else:
+        out = tool_error("vema_failed", f"{result.reason} {result.text}".strip())
+    if deps.ledger is not None:
+        deps.ledger.remember_payload(out)
     deps.tool_log.append((name, dict(args), out[:2000]))
     return out[:4000]
 
@@ -289,6 +395,8 @@ def orchestrate_pydantic_ai_query(
         prompt_config=prompt_config,
         mock_handlers=mock_handlers,
         original_user_text=cleaned,
+        ledger=ledger_for(cid),
+        conversation_id=cid,
     )
     limits = UsageLimits(
         request_limit=cfg.max_requests,
@@ -376,10 +484,13 @@ def run_pydantic_turn_for_tests(
 
     config = cfg or PydanticAIConfig()
     agent = _build_agent(config)
+    cid_in = str(getattr(conversation, "conversation_id", "") or "") or "test"
     deps = VegaDeps(
         prompt_config=prompt_config,
         mock_handlers=mock_handlers,
         original_user_text=user_text,
+        ledger=ledger_for(cid_in),
+        conversation_id=cid_in,
     )
     limits = UsageLimits(
         request_limit=config.max_requests,

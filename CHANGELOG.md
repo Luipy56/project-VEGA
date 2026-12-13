@@ -4,6 +4,15 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.78] — 2026-12-13
+
+### Changed
+- Pydantic AI tool schemas and host-side id checks. Project names are rejected as request ids. A validation error tells the model to use maestro_work. Default backend stays agent_local.
+
+### Added
+- RAM ledger of verified request ids for empty status follow-ups.
+- Focused routing eval: scripts/eval_pydantic_ai_routing.py. Docs: docs/pydantic_ai_078.md.
+
 ## [0.0.77] — 2026-12-13
 
 ### Added
