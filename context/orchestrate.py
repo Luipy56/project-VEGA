@@ -688,22 +688,28 @@ def _try_pending_clarify_voice(
     *,
     prompt_config: Mapping[str, Any] | None,
 ) -> str | None:
-    """Short voice pick for pending clarify → work with session_ref. Else None."""
+    """Short voice pick → clarify continuation payload (v0.6.35).
+
+    Sends empty prompt + selected session_ref + filters.clarify_request_id and a
+    **new** client_request_id. Maestro keeps the original prompt server-side.
+    """
     if not _smart_session_client_enabled(prompt_config):
         return None
     picked = try_voice_select_pending(query)
     if picked is None:
         return None
     pending, session_ref = picked
-    prompt = (pending.prompt or pending.original_user_text or query).strip()
+    if not (pending.request_id or "").strip():
+        return None
     return _handle_maestro_delegation(
         kind="work",
-        prompt=prompt,
+        prompt="",
         prompt_config=prompt_config,
         continuation="previous",
         session_choice="",
         original_user_text=query,
         forced_session_ref=session_ref,
+        clarify_request_id=pending.request_id.strip(),
     )
 
 def _looks_spanish(text: str) -> bool:
@@ -721,6 +727,7 @@ def _handle_maestro_delegation(
     session_choice: str | None = None,
     original_user_text: str = "",
     forced_session_ref: str = "",
+    clarify_request_id: str = "",
 ) -> str:
     """Turn validated delegate_to_maestro into a truthful user-facing message."""
     from context.maestro_client import (
@@ -737,7 +744,7 @@ def _handle_maestro_delegation(
     live = bool(facts.get("maestro_live"))
     kind_l = (kind or "").strip().casefold() or "query"
     prompt_s = (prompt or "").strip()
-    es = _looks_spanish(prompt_s)
+    es = _looks_spanish(prompt_s or original_user_text)
 
     if not enabled:
         if es:
@@ -794,36 +801,59 @@ def _handle_maestro_delegation(
                 )
             import uuid as _uuid
 
+            # Ordinary semantic work: never set hints.prefer (hard gate on Maestro).
             hints: dict[str, Any] = {}
             session_ref = str(forced_session_ref or "").strip()
+            clarify_of = str(clarify_request_id or "").strip()
+            # Always a fresh idempotency key — never replay the clarify parent key.
             client_request_id = _uuid.uuid4().hex
             if bool(getattr(cfg, "smart_session_client", False)) and not session_ref:
                 cont = str(continuation or "").strip().casefold()
                 choice = str(session_choice or "").strip()
-                # "new" must NOT force create — omit prefer=create.
                 if cont == "previous" and choice:
                     resolved = get_maestro_session_cache().resolve_alias(choice)
                     if resolved:
                         session_ref = resolved
+            work_prompt = "" if clarify_of else prompt_s
+            filters: dict[str, Any] = {}
+            if clarify_of:
+                filters["clarify_request_id"] = clarify_of
             resp = client.work(
-                prompt=prompt_s,
+                prompt=work_prompt,
                 client_request_id=client_request_id,
                 hints=hints or None,
                 session_ref=session_ref,
+                filters=filters or None,
             )
             if bool(getattr(cfg, "smart_session_client", False)):
                 parsed = parse_maestro_work_response(resp)
+                if parsed.phase == "status_unavailable" or parsed.action == "status_unavailable":
+                    return user_message_for_resolution(parsed, es=es)
                 if parsed.session_ref and parsed.action in {"resume", "create", "queue"}:
+                    topic_src = prompt_s or str(original_user_text or "")
                     get_maestro_session_cache().remember(
                         session_ref=parsed.session_ref,
-                        topic=prompt_s[:80],
+                        topic=topic_src[:80],
                         request_id=parsed.request_id or client_request_id,
                     )
                 if parsed.phase == "need_clarification" or parsed.action == "clarify":
+                    # Preserve the *server* request_id for filters.clarify_request_id.
+                    server_rid = (parsed.request_id or "").strip()
+                    if not server_rid:
+                        # Without server id we cannot continue clarify correctly.
+                        if es:
+                            return (
+                                "Maestro pidió aclaración pero no devolvió request_id; "
+                                "no puedo continuar esa aclaración de forma segura."
+                            )
+                        return (
+                            "Maestro asked for clarification but returned no request_id; "
+                            "cannot continue that clarification safely."
+                        )
                     set_pending_clarification(
                         PendingClarification(
-                            request_id=parsed.request_id or client_request_id,
-                            prompt=prompt_s,
+                            request_id=server_rid,
+                            prompt=prompt_s or str(original_user_text or ""),
                             message=parsed.message,
                             candidates=list(parsed.candidates),
                             original_user_text=str(original_user_text or ""),

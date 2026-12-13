@@ -178,8 +178,11 @@ class HttpWorkSessionRefTests(unittest.TestCase):
 
         client._request = _fake  # type: ignore[method-assign]
         client.work(prompt="continue", session_ref="vs_keep")
-        hints = (captured.get("body") or {}).get("hints") or {}
+        body = captured.get("body") or {}
+        self.assertEqual(body.get("session_ref"), "vs_keep")
+        hints = body.get("hints") or {}
         self.assertEqual(hints.get("session_ref"), "vs_keep")
+        self.assertNotIn("prefer", hints)
 
 
 if __name__ == "__main__":
@@ -235,3 +238,104 @@ class PromptAliasInjectionTests(unittest.TestCase):
 
         text = build_orchestration_user_prompt("continue that", "")
         self.assertNotIn("Recent Maestro work aliases", text)
+
+
+class ContractV0635Tests(unittest.TestCase):
+    def tearDown(self) -> None:
+        clear_pending_clarification()
+        clear_maestro_session_cache()
+
+    def test_clarify_options_parsed(self) -> None:
+        res = parse_maestro_work_response(
+            {
+                "ok": True,
+                "action": "clarify",
+                "state": "need_clarification",
+                "request_id": "srv-1",
+                "message": "Which session?",
+                "clarify_options": [
+                    {"ref": "vs_a", "score": 0.4},
+                    {"ref": "vs_b", "score": 0.3},
+                ],
+            }
+        )
+        self.assertEqual(res.phase, "need_clarification")
+        self.assertEqual(res.request_id, "srv-1")
+        self.assertEqual([c.get("ref") for c in res.candidates], ["vs_a", "vs_b"])
+
+    def test_status_unavailable_is_error(self) -> None:
+        res = parse_maestro_work_response(
+            {
+                "ok": True,
+                "action": "status_unavailable",
+                "state": "status_unavailable",
+                "message": "resolver failed",
+            }
+        )
+        self.assertEqual(res.phase, "status_unavailable")
+        self.assertFalse(res.ok)
+        msg = user_message_for_resolution(res)
+        self.assertIn("status_unavailable", msg.casefold())
+        self.assertNotIn("create", msg.casefold().split("unavailable")[0])
+
+    def test_clarify_continuation_payload(self) -> None:
+        cfg = VemaConfig(
+            enabled=True,
+            transport="http",
+            base_url="http://127.0.0.1:9",
+            token="x",
+            smart_session_client=True,
+        )
+        client = HttpMaestroClient(config=cfg)
+        captured: dict = {}
+
+        def _fake(method, path, body=None):  # noqa: ANN001
+            captured["body"] = body
+            return {
+                "ok": True,
+                "action": "resume",
+                "state": "queued",
+                "message": "enqueue:queued",
+                "request_id": "srv-2",
+                "data": {"session_ref": "vs_b", "action": "resume"},
+            }
+
+        client._request = _fake  # type: ignore[method-assign]
+        client.work(
+            prompt="",
+            client_request_id="new-key-xyz",
+            session_ref="vs_b",
+            filters={"clarify_request_id": "srv-1"},
+        )
+        body = captured["body"]
+        self.assertEqual(body.get("kind"), "work")
+        self.assertEqual(body.get("prompt"), "")
+        self.assertEqual(body.get("session_ref"), "vs_b")
+        self.assertEqual(body.get("client_request_id"), "new-key-xyz")
+        self.assertEqual(
+            (body.get("filters") or {}).get("clarify_request_id"), "srv-1"
+        )
+        self.assertNotEqual(body.get("client_request_id"), "srv-1")
+        self.assertNotIn("prefer", body.get("hints") or {})
+
+    def test_ordinary_work_omits_prefer(self) -> None:
+        cfg = VemaConfig(
+            enabled=True,
+            transport="http",
+            base_url="http://127.0.0.1:9",
+            token="x",
+            smart_session_client=True,
+        )
+        client = HttpMaestroClient(config=cfg)
+        captured: dict = {}
+
+        def _fake(method, path, body=None):  # noqa: ANN001
+            captured["body"] = body
+            return {"ok": True, "action": "create", "state": "accepted", "request_id": "n"}
+
+        client._request = _fake  # type: ignore[method-assign]
+        client.work(prompt="do the thing", client_request_id="abc")
+        body = captured["body"]
+        self.assertNotIn("prefer", body.get("hints") or {})
+        self.assertNotIn("session_ref", body)
+

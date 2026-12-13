@@ -321,20 +321,36 @@ class HttpMaestroClient:
         client_request_id: str = "",
         hints: Mapping[str, Any] | None = None,
         session_ref: str = "",
+        filters: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """POST /vema/v1/work (Maestro v0.6.35+ contract).
+
+        - Optional top-level ``session_ref`` (also mirrored into hints for compatibility).
+        - Do **not** inject ``hints.prefer`` here; prefer is a hard gate on Maestro.
+        - Clarification continue: empty/optional prompt + ``filters.clarify_request_id``
+          + selected ``session_ref`` + a **new** ``client_request_id``.
+        """
         body: dict[str, Any] = {
             "kind": "work",
-            "prompt": prompt,
+            "prompt": prompt if prompt is not None else "",
         }
         if client_request_id:
             body["client_request_id"] = client_request_id
-        hints_out: dict[str, Any] = dict(hints or {})
         ref = (session_ref or "").strip()
         if ref:
-            # Maestro authoritative: optional hint only.
+            body["session_ref"] = ref
+        hints_out: dict[str, Any] = dict(hints or {})
+        if ref:
             hints_out.setdefault("session_ref", ref)
+        # Drop empty prefer so we never accidentally hard-gate the resolver.
+        if not str(hints_out.get("prefer") or "").strip():
+            hints_out.pop("prefer", None)
         if hints_out:
             body["hints"] = hints_out
+        if filters:
+            filt = {k: v for k, v in dict(filters).items() if v not in (None, "")}
+            if filt:
+                body["filters"] = filt
         return self._request("POST", "/vema/v1/work", body=body)
 
     def create_task(self, payload: Mapping[str, Any]) -> str:

@@ -4,6 +4,15 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.68] — 2026-12-13
+
+### Changed
+- Align VEMA work client with Maestro **v0.6.35** protocol: top-level `session_ref`,
+  clarify continuation via `filters.clarify_request_id` + new idempotency key,
+  parse `clarify_options`, treat `status_unavailable` as error (never create).
+  `smart_session_client` remains **false** until live gateway UAT.
+
+
 ## [0.0.67] — 2026-12-13
 
 ### Changed

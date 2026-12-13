@@ -17,6 +17,7 @@ ResolutionAction = Literal[
     "queue",
     "oneshot",
     "info",
+    "status_unavailable",
     "unknown",
 ]
 
@@ -27,6 +28,7 @@ WorkPhase = Literal[
     "completed",
     "failed",
     "need_clarification",
+    "status_unavailable",
     "unknown",
 ]
 
@@ -86,7 +88,14 @@ def parse_maestro_work_response(raw: Any) -> MaestroWorkResolution:
     except (TypeError, ValueError):
         thread_id = None
 
-    cands_raw = data.get("candidates") or nested.get("candidates") or []
+    # Maestro v0.6.35: clarify_options at top level; candidates may also nest.
+    cands_raw = (
+        data.get("clarify_options")
+        or nested.get("clarify_options")
+        or data.get("candidates")
+        or nested.get("candidates")
+        or []
+    )
     candidates: list[dict[str, Any]] = []
     if isinstance(cands_raw, list):
         for item in cands_raw:
@@ -101,13 +110,19 @@ def parse_maestro_work_response(raw: Any) -> MaestroWorkResolution:
         "queue",
         "oneshot",
         "info",
+        "status_unavailable",
     }:
         action = action_s  # type: ignore[assignment]
     else:
         action = "unknown"
 
     phase: WorkPhase
-    if state_s in {"need_clarification", "clarify"} or action == "clarify":
+    if state_s in {"status_unavailable"} or action == "status_unavailable":
+        # Resolver failure — never treat as permission to create.
+        phase = "status_unavailable"
+        action = "status_unavailable"
+        ok = False
+    elif state_s in {"need_clarification", "clarify"} or action == "clarify":
         phase = "need_clarification"
     elif state_s in {"queued", "queue"}:
         phase = "queued"
@@ -139,6 +154,16 @@ def user_message_for_resolution(res: MaestroWorkResolution, *, es: bool = False)
     action = res.action
     phase = res.phase
     msg = res.message or ""
+    if phase == "status_unavailable" or action == "status_unavailable":
+        if es:
+            return (
+                "Maestro no pudo resolver la sesión ahora "
+                f"(status_unavailable). {msg or 'No creo una tarea nueva.'}"
+            ).strip()[:800]
+        return (
+            "Maestro could not resolve a session now "
+            f"(status_unavailable). {msg or 'I will not create a new task.'}"
+        ).strip()[:800]
     if phase == "need_clarification" or action == "clarify":
         if es:
             return (
