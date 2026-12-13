@@ -4,6 +4,21 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.81] — 2026-12-13
+
+### Changed
+- Pydantic AI system prompt: VEGA as a conversational Mac assistant; tools are optional.
+- Tool descriptions no longer imply every turn needs Maestro.
+
+### Fixed
+- General questions such as self-description were treated as incomplete because the old prompt was tool-routing only.
+
+### Added
+- Focused conversation eval: `scripts/eval_pydantic_ai_conversation.py`.
+
+### Notes
+- Default backend remains `agent_local`.
+
 ## [0.0.80] — 2026-12-13
 
 ### Added

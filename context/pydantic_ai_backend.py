@@ -11,6 +11,7 @@ Pydantic AI (``Conversation`` / ``message_history``), including tool results.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import threading
@@ -98,6 +99,7 @@ _conversation: Any | None = None
 _conversation_id: str = ""
 _agent: Any | None = None
 _config: PydanticAIConfig | None = None
+_instructions_hash: str = ""
 _ledgers: dict[str, RequestLedger] = {}
 _last_tool_log: list[tuple[str, dict[str, Any], str]] = []
 
@@ -137,9 +139,15 @@ def _load_instructions() -> str:
         return PROMPT_PATH.read_text(encoding="utf-8").strip()
     except OSError:
         return (
-            "You are VEGA. Use Maestro tools for project work. "
-            "You are not a coding agent."
+            "You are VEGA, a local conversational assistant on this Mac. "
+            "Answer ordinary questions directly. Use Maestro tools only for "
+            "real project work."
         )
+
+
+def _instructions_digest() -> str:
+    text = _load_instructions()
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def _build_agent(cfg: PydanticAIConfig) -> Any:
@@ -169,12 +177,12 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
 
     @agent.tool
     def maestro_work(ctx: RunContext[VegaDeps], prompt: str, force_create: bool = False) -> str:
-        """Investigate, inspect, or continue a named project via Maestro.
+        """Delegate investigation of a named remote project to Maestro.
 
-        Use this for "what is happening with <project>", project status, pending
-        tasks, or follow-up work on a project. A project name is not a request id.
-        prompt: the task in the user's words. force_create: true only if the user
-        explicitly demands a brand-new Maestro session.
+        Use only when the user wants project work inspected or continued.
+        Ordinary questions and chat do not need this tool. A project name is
+        not a request id. force_create: true only if the user clearly demands
+        a brand-new Maestro session.
         """
         args = {"prompt": prompt, "force_create": force_create}
         return _dispatch_tool(ctx.deps, "maestro_work", args)
@@ -185,11 +193,10 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
         request_id: str = "",
         client_request_id: str = "",
     ) -> str:
-        """Check one existing Maestro request by its request id.
+        """Check one Maestro request that already has a verified request id.
 
-        request_id must be an id from an earlier maestro_work result or an id the
-        user gave in req_/uuid/hex form. Never pass a project or product name.
-        If this returns ok=false, call maestro_work instead of inventing a state.
+        Do not use this for general chat or for a project name. If this returns
+        ok=false, do not invent a state.
         """
         args = {
             "request_id": request_id,
@@ -208,9 +215,9 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
 
     @agent.tool
     def maestro_list_sessions(ctx: RunContext[VegaDeps]) -> str:
-        """List or count Maestro sessions only when the user explicitly asks.
+        """List or count Maestro sessions when the user explicitly asks for that.
 
-        Never use this to answer a question about one named project.
+        Do not use this to investigate a named project or to answer general chat.
         """
         return _dispatch_tool(ctx.deps, "maestro_list_sessions", {})
 
@@ -414,7 +421,7 @@ def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
 def get_or_create_pydantic_agent(
     prompt_config: Mapping[str, Any] | None,
 ) -> tuple[Any, PydanticAIConfig]:
-    global _agent, _config
+    global _agent, _config, _instructions_hash
     with _lock:
         section = {}
         if isinstance(prompt_config, Mapping):
@@ -422,9 +429,11 @@ def get_or_create_pydantic_agent(
             if isinstance(raw, Mapping):
                 section = dict(raw)
         cfg = PydanticAIConfig.from_mapping(section)
-        if _agent is None or _config != cfg:
+        digest = _instructions_digest()
+        if _agent is None or _config != cfg or _instructions_hash != digest:
             _agent = _build_agent(cfg)
             _config = cfg
+            _instructions_hash = digest
         return _agent, cfg
 
 
