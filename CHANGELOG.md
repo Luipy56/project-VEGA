@@ -2,6 +2,16 @@
 
 All notable changes to Project VEGA are documented here.
 
+## v0.0.69
+
+### Fixed
+- Live voice/wake VEMA handoff now uses Smart Session `work()` without `hints.prefer=create` (was legacy `create_task`, which forced new Discord threads).
+- `[vema] smart_session_client = true` in config.toml for live integration.
+- Explicit force-create remains via `create_task` / `answer_vema_query(force_create=True)`.
+
+### Tests
+- Added `tests/test_vema_voice_smart_session.py` covering the CommandService voice path and HTTP body shape.
+
 ## [Unreleased]
 
 ## [0.0.68] — 2026-12-13

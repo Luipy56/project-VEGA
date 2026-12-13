@@ -51,6 +51,7 @@ class VemaConfigTests(unittest.TestCase):
     def test_defaults(self) -> None:
         cfg = VemaConfig.from_mapping({})
         self.assertFalse(cfg.enabled)
+        self.assertFalse(cfg.smart_session_client)
         self.assertEqual(cfg.transport, DEFAULT_TRANSPORT)
         self.assertFalse(cfg.dry_run)
 
@@ -58,8 +59,9 @@ class VemaConfigTests(unittest.TestCase):
         app = load_config(ROOT / "config.toml")
         raw = app.raw.get("vema", {}) or {}
         cfg = VemaConfig.from_mapping(raw)
-        self.assertFalse(cfg.enabled)
-        self.assertEqual(cfg.transport, "stub")
+        self.assertTrue(cfg.enabled)
+        self.assertTrue(cfg.smart_session_client)
+        self.assertEqual(cfg.transport, "http")
 
 
 class StubMaestroClientTests(unittest.TestCase):

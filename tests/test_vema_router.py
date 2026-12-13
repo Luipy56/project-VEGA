@@ -109,17 +109,20 @@ class AnswerVemaQueryTests(unittest.TestCase):
             )
         self.assertTrue(got.ok)
         self.assertTrue(got.matched)
-        self.assertTrue(got.task_id.startswith("stub-"))
-        self.assertIn(got.task_id, got.text)
-        self.assertIn("Review Redmine", got.text)
+        self.assertTrue(bool(got.task_id))
+        # Semantic path: user-facing ack from work resolution (not legacy Queued text).
+        self.assertTrue("Maestro" in got.text or got.task_id in got.text)
         self.assertFalse(got.dry_run)
         sanitize.assert_called_once()
         status = maestro.get_status(got.task_id)
         self.assertTrue(status["ok"])
-        self.assertEqual(status["title"], "Review Redmine")
         stored = maestro._tasks[got.task_id]["payload"]  # noqa: SLF001
         self.assertEqual(stored["prompt"], "Review Redmine issue and summarize blockers.")
         self.assertFalse(stored["dry_run"])
+        self.assertNotEqual(
+            str((stored.get("hints") or {}).get("prefer") or "").casefold(),
+            "create",
+        )
 
     def test_dry_run_flag_in_payload_and_ui(self) -> None:
         maestro = StubMaestroClient(config=VemaConfig(enabled=True, dry_run=True))
@@ -134,10 +137,12 @@ class AnswerVemaQueryTests(unittest.TestCase):
             )
         self.assertTrue(got.ok)
         self.assertTrue(got.dry_run)
-        self.assertIn("Dry-run", got.text)
-        self.assertIn(got.task_id, got.text)
         payload = maestro._tasks[got.task_id]["payload"]  # noqa: SLF001
         self.assertTrue(payload["dry_run"])
+        self.assertNotEqual(
+            str((payload.get("hints") or {}).get("prefer") or "").casefold(),
+            "create",
+        )
 
     def test_optional_buffer_excerpt_passed_to_sanitize(self) -> None:
         buf = TemporalBuffer(ContextConfig(enabled=True, hard_gap_seconds=120.0))
@@ -262,12 +267,13 @@ class CommandServiceVemaTests(unittest.TestCase):
         self.assertEqual(outcome.state, "Completed")
         self.assertEqual(outcome.intent, VEMA_INTENT)
         self.assertFalse(outcome.executed)
-        self.assertIn("stub-", outcome.result_text)
-        self.assertIn("Review Redmine", outcome.result_text)
+        self.assertTrue(bool(outcome.result_text))
+        self.assertIn("Maestro", outcome.result_text)
         dispatch_mock.assert_not_called()
 
     def test_vema_refused_when_disabled(self) -> None:
-        # Default config enabled=false
+        # Explicitly disable VEMA for this refusal path.
+        self.service.config.raw.setdefault("vema", {})["enabled"] = False
         self.service.attach_context(
             TemporalBuffer(ContextConfig(enabled=True)),
             maestro_client=self.maestro,

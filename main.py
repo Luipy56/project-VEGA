@@ -364,7 +364,7 @@ class CommandService:
         raw_decision: dict[str, Any] | None = None,
         top: TopLevelRoute | None = None,
     ) -> CommandOutcome | None:
-        """If allowlisted Maestro-delegation wake, sanitize → stub create_task.
+        """If allowlisted Maestro-delegation wake, sanitize → semantic Maestro work().
 
         Returns None when not a VEMA allowlist hit. Never dispatches local tools.
         """

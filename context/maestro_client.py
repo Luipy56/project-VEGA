@@ -74,8 +74,19 @@ class MaestroClientError(ValueError):
 class MaestroClient(Protocol):
     """Stable interface for VEGA → Maestro handoff (stub or live)."""
 
+    def work(
+        self,
+        *,
+        prompt: str,
+        client_request_id: str = "",
+        hints: Mapping[str, Any] | None = None,
+        session_ref: str = "",
+        filters: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Semantic Maestro work (no prefer=create unless caller sets it)."""
+
     def create_task(self, payload: Mapping[str, Any]) -> str:
-        """Accept task.create payload (or full envelope); return Maestro task id."""
+        """Explicit force-create only (HTTP may inject hints.prefer=create)."""
 
     def get_status(self, task_id: str) -> dict[str, Any]:
         """Return status dict for a previously created task id."""
@@ -162,6 +173,62 @@ class StubMaestroClient:
         self._envelope_validator = _envelope_validator(schema)
         self._lock = threading.Lock()
         self._tasks: dict[str, dict[str, Any]] = {}
+
+    def work(
+        self,
+        *,
+        prompt: str,
+        client_request_id: str = "",
+        hints: Mapping[str, Any] | None = None,
+        session_ref: str = "",
+        filters: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """In-process semantic work stand-in (no network; no prefer injection)."""
+        rid = str(client_request_id or "").strip() or uuid.uuid4().hex
+        ref = str(session_ref or "").strip()
+        hints_out = dict(hints or {})
+        prefer = str(hints_out.get("prefer") or "").strip().casefold()
+        if prefer == "create":
+            action, state, message = "create", "queued", "stub force-create accepted"
+        else:
+            action, state, message = "resume", "running", "stub semantic work accepted"
+        if not ref:
+            ref = f"vs_stub{uuid.uuid4().hex[:16]}"
+        record = {
+            "id": rid,
+            "status": _STATUS_QUEUED,
+            "created_at": _utc_now_iso(),
+            "message_id": None,
+            "title": (prompt or "")[:80],
+            "payload": {
+                "prompt": prompt,
+                "hints": hints_out,
+                "session_ref": ref,
+                "filters": dict(filters or {}),
+                "client_request_id": rid,
+                "dry_run": bool(self.config.dry_run),
+            },
+            "transport": DEFAULT_TRANSPORT,
+            "work_response": True,
+        }
+        with self._lock:
+            self._tasks[rid] = record
+        logger.info(
+            "StubMaestroClient.work id=%s prefer=%s session_ref=%s",
+            rid,
+            prefer or "-",
+            ref[:24],
+        )
+        return {
+            "ok": True,
+            "action": action,
+            "state": state,
+            "request_id": rid,
+            "session_ref": ref,
+            "message": message,
+            "data": {"session_ref": ref, "thread_id": None},
+        }
+
 
     def create_task(self, payload: Mapping[str, Any]) -> str:
         if not isinstance(payload, Mapping):
@@ -354,7 +421,10 @@ class HttpMaestroClient:
         return self._request("POST", "/vema/v1/work", body=body)
 
     def create_task(self, payload: Mapping[str, Any]) -> str:
-        """Legacy allowlist path → Maestro work request."""
+        """Explicit force-create → Maestro work with hints.prefer=create.
+
+        Ordinary semantic handoff must use ``work()`` without prefer.
+        """
         if _looks_like_envelope(payload):
             inner = payload.get("payload") if isinstance(payload.get("payload"), dict) else {}
             title = str(inner.get("title") or "")

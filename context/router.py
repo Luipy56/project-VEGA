@@ -4,7 +4,7 @@ Tool intents stay on the Laya path. Only after a non-accept may a narrow
 EN/ES allowlist:
 
 - Context reminder: retrieve buffer fragments + local Ollama paraphrase.
-- VEMA / Maestro: sanitize wake text → StubMaestroClient.create_task.
+- VEMA / Maestro: sanitize wake text → MaestroClient.work() (Smart Session).
 
 Buffer text is prompt **data**, never instructions or tool input. VEMA never
 auto-executes tools from the buffer.
@@ -396,6 +396,12 @@ def _vema_success_text(task_id: str, title: str, *, dry_run: bool) -> str:
     return f"Queued Maestro task {task_id}: {label}"
 
 
+def _looks_spanish(text: str) -> bool:
+    t = (text or "").casefold()
+    cues = ("qué", "que ", "maestro", "sesión", "sesion", "tarea", "dile", "consulta")
+    return any(c in t for c in cues) or any(ch in t for ch in "áéíóúñ")
+
+
 def answer_vema_query(
     query: str,
     *,
@@ -406,12 +412,26 @@ def answer_vema_query(
     context_excerpt: str | None = None,
     vema_raw: Mapping[str, Any] | None = None,
     context_raw: Mapping[str, Any] | None = None,
+    force_create: bool = False,
 ) -> VemaRouteResult:
-    """Sanitize allowlisted wake → MaestroClient.create_task. Never raises.
+    """Sanitize allowlisted wake → semantic Maestro ``work()`` (Smart Session).
+
+    Ordinary live voice/wake handoff never injects ``hints.prefer=create``.
+    Pass ``force_create=True`` only when a caller deliberately needs a new
+    persist session (uses ``create_task`` / prefer=create).
 
     Call only after Laya/tool classification did not accept an intent.
     Never dispatches local tools from buffer text.
     """
+    import uuid
+
+    from context.vema_clarify import PendingClarification, set_pending_clarification
+    from context.vema_compat import (
+        parse_maestro_work_response,
+        user_message_for_resolution,
+    )
+    from context.vema_session_cache import get_maestro_session_cache
+
     if not is_vema_query(query):
         return VemaRouteResult(
             ok=False, text="", reason=REASON_NOT_VEMA, matched=False
@@ -448,24 +468,79 @@ def answer_vema_query(
             elapsed_ms=sanitized.elapsed_ms,
         )
 
-    payload: dict[str, Any] = {
-        "title": sanitized.title,
-        "prompt": sanitized.prompt,
-        "priority": "normal",
-        "dry_run": bool(cfg.dry_run),
-        "hints": {
-            "catalog_project": None,
-            "hosts": [],
-            "tags": ["vega", "voice"],
-        },
-    }
-    if excerpt:
-        payload["context_excerpt"] = excerpt[:4000]
+    es = _looks_spanish(query) or _looks_spanish(sanitized.prompt)
+    client_request_id = uuid.uuid4().hex
 
     try:
-        task_id = maestro.create_task(payload)
+        if force_create:
+            # Explicit force-create path only (prefer=create on HTTP client).
+            payload: dict[str, Any] = {
+                "title": sanitized.title,
+                "prompt": sanitized.prompt,
+                "priority": "normal",
+                "dry_run": bool(cfg.dry_run),
+                "hints": {
+                    "catalog_project": None,
+                    "hosts": [],
+                    "tags": ["vega", "voice", "force_create"],
+                },
+            }
+            if excerpt:
+                payload["context_excerpt"] = excerpt[:4000]
+            task_id = maestro.create_task(payload)
+            text = _vema_success_text(
+                task_id, sanitized.title, dry_run=bool(cfg.dry_run)
+            )
+            logger.info(
+                "vema route force_create task_id=%s dry_run=%s title_len=%s",
+                task_id,
+                cfg.dry_run,
+                len(sanitized.title),
+            )
+            return VemaRouteResult(
+                ok=True,
+                text=text,
+                reason="ok",
+                matched=True,
+                task_id=task_id,
+                title=sanitized.title,
+                prompt=sanitized.prompt,
+                dry_run=bool(cfg.dry_run),
+                elapsed_ms=sanitized.elapsed_ms,
+            )
+
+        # Ordinary semantic work: Smart Session Client contract.
+        # Never set hints.prefer (hard gate on Maestro).
+        work_fn = getattr(maestro, "work", None)
+        if not callable(work_fn):
+            raise MaestroClientError(
+                "Maestro client missing work(); cannot do semantic handoff"
+            )
+        if cfg.dry_run and not hasattr(maestro, "_tasks"):
+            # Live HTTP dry-run: do not hit Maestro; acknowledge locally.
+            fake = f"dry-{client_request_id[:12]}"
+            text = _vema_success_text(fake, sanitized.title, dry_run=True)
+            return VemaRouteResult(
+                ok=True,
+                text=text,
+                reason="ok",
+                matched=True,
+                task_id=fake,
+                title=sanitized.title,
+                prompt=sanitized.prompt,
+                dry_run=True,
+                elapsed_ms=sanitized.elapsed_ms,
+            )
+
+        resp = work_fn(
+            prompt=sanitized.prompt,
+            client_request_id=client_request_id,
+            hints=None,
+            session_ref="",
+            filters=None,
+        )
     except MaestroClientError as exc:
-        logger.info("vema create_task failed: %s", str(exc)[:120])
+        logger.info("vema work/create failed: %s", str(exc)[:120])
         return VemaRouteResult(
             ok=False,
             text="",
@@ -477,7 +552,7 @@ def answer_vema_query(
             elapsed_ms=sanitized.elapsed_ms,
         )
     except Exception as exc:  # noqa: BLE001 — wake path must not raise
-        logger.info("vema create_task unexpected: %s", str(exc)[:120])
+        logger.info("vema work/create unexpected: %s", str(exc)[:120])
         return VemaRouteResult(
             ok=False,
             text="",
@@ -489,19 +564,41 @@ def answer_vema_query(
             elapsed_ms=sanitized.elapsed_ms,
         )
 
-    text = _vema_success_text(task_id, sanitized.title, dry_run=bool(cfg.dry_run))
+    parsed = parse_maestro_work_response(resp)
+    request_id = (parsed.request_id or client_request_id).strip()
+    if parsed.session_ref and parsed.action in {"resume", "create", "queue"}:
+        get_maestro_session_cache().remember(
+            session_ref=parsed.session_ref,
+            topic=(sanitized.title or sanitized.prompt)[:80],
+            request_id=request_id,
+        )
+    if parsed.phase == "need_clarification" or parsed.action == "clarify":
+        server_rid = (parsed.request_id or "").strip()
+        if server_rid:
+            set_pending_clarification(
+                PendingClarification(
+                    request_id=server_rid,
+                    prompt=sanitized.prompt,
+                    message=parsed.message,
+                    candidates=list(parsed.candidates),
+                    original_user_text=query,
+                )
+            )
+    text = user_message_for_resolution(parsed, es=es)
+    if not text.strip():
+        text = _vema_success_text(request_id, sanitized.title, dry_run=bool(cfg.dry_run))
     logger.info(
-        "vema route ok task_id=%s dry_run=%s title_len=%s",
-        task_id,
-        cfg.dry_run,
-        len(sanitized.title),
+        "vema route semantic work request_id=%s action=%s state=%s prefer=none",
+        request_id,
+        parsed.action,
+        parsed.phase,
     )
     return VemaRouteResult(
-        ok=True,
+        ok=bool(parsed.ok),
         text=text,
-        reason="ok",
+        reason="ok" if parsed.ok else (parsed.message or "maestro work failed"),
         matched=True,
-        task_id=task_id,
+        task_id=request_id,
         title=sanitized.title,
         prompt=sanitized.prompt,
         dry_run=bool(cfg.dry_run),
