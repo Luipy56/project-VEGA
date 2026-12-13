@@ -81,6 +81,8 @@ token = ""
 enabled = true
 transport = "http"
 dry_run = false
+# VEGA-side prep for Maestro Smart Session Resolver (keep false until contract verified).
+smart_session_client = false
 # Sanitize/structure model for title+prompt JSON (context/vema_sanitize.py).
 # Empty = fall back to [context] ollama_model. Evaluate models separately.
 ollama_model = "qwen3.5:9b"

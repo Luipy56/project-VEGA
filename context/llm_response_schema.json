@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://vega.local/schemas/llm-response-0.2.json",
-  "title": "VEGA LLM structured response 0.2",
-  "description": "Qwen orchestration reply contract. Includes delegate_to_maestro. UI shows validated answer for complete/insufficient_context; orchestrator handles delegation.",
+  "$id": "https://vega.local/schemas/llm-response-0.3.json",
+  "title": "VEGA LLM structured response 0.3",
+  "description": "Qwen orchestration reply contract. Optional continuation fields on maestro_request for work (Smart Session client prep).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -49,6 +49,20 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 8000
+        },
+        "continuation": {
+          "description": "Work continuity hint for VEGA (not Maestro authority).",
+          "type": "string",
+          "enum": [
+            "previous",
+            "new",
+            "unknown"
+          ]
+        },
+        "session_choice": {
+          "description": "Local alias from VEGA recent list (e.g. recent_1).",
+          "type": "string",
+          "pattern": "^recent_[1-5]$"
         }
       }
     }
@@ -160,6 +174,20 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 8000
+              },
+              "continuation": {
+                "description": "Work continuity hint for VEGA (not Maestro authority).",
+                "type": "string",
+                "enum": [
+                  "previous",
+                  "new",
+                  "unknown"
+                ]
+              },
+              "session_choice": {
+                "description": "Local alias from VEGA recent list (e.g. recent_1).",
+                "type": "string",
+                "pattern": "^recent_[1-5]$"
               }
             }
           }

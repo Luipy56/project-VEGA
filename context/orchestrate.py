@@ -46,6 +46,19 @@ from context.retrieve import (
     retrieve_recent_cluster,
 )
 from context.router import is_context_query, normalize_query
+from context.vema_session_cache import (
+    clear_maestro_session_cache,
+    get_maestro_session_cache,
+)
+from context.vema_compat import (
+    parse_maestro_work_response,
+    user_message_for_resolution,
+)
+from context.vema_clarify import (
+    PendingClarification,
+    clear_pending_clarification,
+    set_pending_clarification,
+)
 from context.trusted_prompt import (
     TRUSTED_SYSTEM_PROMPT_VERSION,
     load_trusted_system_prompt,
@@ -257,6 +270,14 @@ def clear_orchestration_conversation() -> None:
     """Drop derived conversational state (prior VEGA turns). Call with buffer clear."""
     with _turn_lock:
         _vega_turns.clear()
+    try:
+        clear_maestro_session_cache()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        clear_pending_clarification()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def list_vega_turns() -> list[VegaTurn]:
@@ -599,6 +620,9 @@ def _handle_maestro_delegation(
     kind: str,
     prompt: str,
     prompt_config: Mapping[str, Any] | None,
+    continuation: str | None = None,
+    session_choice: str | None = None,
+    original_user_text: str = "",
 ) -> str:
     """Turn validated delegate_to_maestro into a truthful user-facing message."""
     from context.maestro_client import (
@@ -670,7 +694,45 @@ def _handle_maestro_delegation(
                     f"Maestro query ok: {len(sess)} active session(s), "
                     f"{len(projs)} catalog project(s)."
                 )
-            resp = client.work(prompt=prompt_s, hints={"prefer": "info"} if False else {})
+            import uuid as _uuid
+
+            hints: dict[str, Any] = {}
+            session_ref = ""
+            client_request_id = _uuid.uuid4().hex
+            if bool(getattr(cfg, "smart_session_client", False)):
+                cont = str(continuation or "").strip().casefold()
+                choice = str(session_choice or "").strip()
+                # "new" must NOT force create — omit prefer=create.
+                if cont == "previous" and choice:
+                    resolved = get_maestro_session_cache().resolve_alias(choice)
+                    if resolved:
+                        session_ref = resolved
+            resp = client.work(
+                prompt=prompt_s,
+                client_request_id=client_request_id,
+                hints=hints or None,
+                session_ref=session_ref,
+            )
+            if bool(getattr(cfg, "smart_session_client", False)):
+                parsed = parse_maestro_work_response(resp)
+                if parsed.session_ref and parsed.action in {"resume", "create", "queue"}:
+                    get_maestro_session_cache().remember(
+                        session_ref=parsed.session_ref,
+                        topic=prompt_s[:80],
+                        request_id=parsed.request_id or client_request_id,
+                    )
+                if parsed.phase == "need_clarification" or parsed.action == "clarify":
+                    set_pending_clarification(
+                        PendingClarification(
+                            request_id=parsed.request_id or client_request_id,
+                            prompt=prompt_s,
+                            message=parsed.message,
+                            candidates=list(parsed.candidates),
+                            original_user_text=str(original_user_text or ""),
+                        )
+                    )
+                return user_message_for_resolution(parsed, es=es)
+            # Legacy path (flag off): preserve prior wording.
             state = str(resp.get("state") or "")
             message = str(resp.get("message") or "")
             action = str(resp.get("action") or "")
@@ -901,10 +963,15 @@ def orchestrate_llm_query(
             req = getattr(resp, "maestro_request", None)
             kind = getattr(req, "kind", "") if req is not None else ""
             prompt = getattr(req, "prompt", "") if req is not None else ""
+            cont = getattr(req, "continuation", None) if req is not None else None
+            choice = getattr(req, "session_choice", None) if req is not None else None
             msg = _handle_maestro_delegation(
                 kind=str(kind or ""),
                 prompt=str(prompt or ""),
                 prompt_config=prompt_config,
+                continuation=cont,
+                session_choice=choice,
+                original_user_text=cleaned,
             )
             record_vega_turn(cleaned, msg)
             return _result(

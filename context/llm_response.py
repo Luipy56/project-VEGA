@@ -57,6 +57,8 @@ class MaestroRequest:
 
     kind: Literal["query", "work"]
     prompt: str
+    continuation: Literal["previous", "new", "unknown"] | None = None
+    session_choice: str | None = None
 
 
 @dataclass(frozen=True)
@@ -142,7 +144,24 @@ def _parse_maestro_request(raw: Any) -> MaestroRequest | None:
         return None
     if len(prompt) > PROMPT_MAX:
         prompt = prompt[:PROMPT_MAX].rstrip()
-    return MaestroRequest(kind=kind, prompt=prompt)  # type: ignore[arg-type]
+    continuation = None
+    session_choice = None
+    if kind == "work":
+        cont = str(raw.get("continuation") or "").strip().casefold()
+        if cont in {"previous", "new", "unknown"}:
+            continuation = cont  # type: ignore[assignment]
+        choice = str(raw.get("session_choice") or "").strip()
+        if choice and re.fullmatch(r"recent_[1-5]", choice.casefold()):
+            session_choice = choice.casefold()
+        # Ignore session_choice unless continuation is previous.
+        if continuation != "previous":
+            session_choice = None
+    return MaestroRequest(
+        kind=kind,  # type: ignore[arg-type]
+        prompt=prompt,
+        continuation=continuation,
+        session_choice=session_choice,
+    )
 
 
 def validate_llm_response_obj(obj: Any) -> LlmResponseParseResult:

@@ -36,6 +36,8 @@ class VemaConfig:
     ollama_model: str = ""
     base_url: str = "http://127.0.0.1:18765"
     token: str = ""
+    # Prep for Maestro Smart Session Resolver (VEGA client only; default off).
+    smart_session_client: bool = False
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any] | None) -> VemaConfig:
@@ -60,6 +62,7 @@ class VemaConfig:
             ollama_model=model,
             base_url=base_url,
             token=token,
+            smart_session_client=bool(data.get("smart_session_client", False)),
         )
 
 
@@ -317,6 +320,7 @@ class HttpMaestroClient:
         prompt: str,
         client_request_id: str = "",
         hints: Mapping[str, Any] | None = None,
+        session_ref: str = "",
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "kind": "work",
@@ -324,8 +328,13 @@ class HttpMaestroClient:
         }
         if client_request_id:
             body["client_request_id"] = client_request_id
-        if hints:
-            body["hints"] = dict(hints)
+        hints_out: dict[str, Any] = dict(hints or {})
+        ref = (session_ref or "").strip()
+        if ref:
+            # Maestro authoritative: optional hint only.
+            hints_out.setdefault("session_ref", ref)
+        if hints_out:
+            body["hints"] = hints_out
         return self._request("POST", "/vema/v1/work", body=body)
 
     def create_task(self, payload: Mapping[str, Any]) -> str:

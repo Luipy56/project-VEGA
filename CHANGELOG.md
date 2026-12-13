@@ -4,6 +4,12 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.66] — 2026-12-13
+
+### Added
+- VEGA-side Smart Session client prep (flagged off): continuation fields, RAM session-ref MRU, work session_ref hint, resolution adapter.
+
+
 ## [0.0.65] — 2026-12-12
 
 ### Changed
