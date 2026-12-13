@@ -4,6 +4,16 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.85] — 2026-12-13
+
+### Changed
+- Compaction keeps tool runs that contain verified Maestro request ids, and puts a short rolling summary back into the message list.
+- Short maestro_work prompts stay as the user task when the model expands them.
+- Pydantic AI turns pass `conversation=` without a duplicate `conversation_id`.
+
+### Notes
+- Named projects are catalog identities. VEGA does not invent what they are about.
+
 ## [0.0.84] — 2026-12-13
 
 ### Added

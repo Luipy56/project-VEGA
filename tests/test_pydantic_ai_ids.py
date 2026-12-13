@@ -6,7 +6,11 @@ import json
 import unittest
 
 from context.pydantic_ai_backend import VegaDeps, _prepare_tool_args
-from context.pydantic_ai_ids import RequestLedger, request_id_error
+from context.pydantic_ai_ids import (
+    RequestLedger,
+    constrain_work_prompt,
+    request_id_error,
+)
 
 
 class IdTests(unittest.TestCase):
@@ -41,6 +45,25 @@ class IdTests(unittest.TestCase):
         self.assertIsNone(err)
         self.assertEqual(args["request_id"], "req_test_001")
         self.assertTrue(args.get("resolved_from_ledger"))
+
+    def test_constrain_replaces_expanded_essay(self) -> None:
+        user = "Investigate Helio-3."
+        essay = (
+            "Look up Helio-3 as a nuclear fusion isotope, its properties, "
+            "applications, and significance in physics research. " * 3
+        )
+        self.assertEqual(constrain_work_prompt(user, essay), user)
+
+    def test_status_resolves_labeled_project_name(self) -> None:
+        ledger = RequestLedger()
+        ledger.remember_payload('{"ok": true, "request_id": "req_gui_001"}')
+        ledger.remember_user_label("req_gui_001", "Investigate RTF.de.")
+        deps = VegaDeps(ledger=ledger, original_user_text="Has the RTF.de investigation finished?")
+        args, err = _prepare_tool_args(
+            deps, "maestro_request_status", {"request_id": "RTF.de"}
+        )
+        self.assertIsNone(err)
+        self.assertEqual(args["request_id"], "req_gui_001")
 
 
 if __name__ == "__main__":

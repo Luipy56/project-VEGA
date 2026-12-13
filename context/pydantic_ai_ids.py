@@ -52,6 +52,17 @@ def request_id_error(value: str) -> str | None:
     )
 
 
+def constrain_work_prompt(user_text: str, prompt: str) -> str:
+    # Keep a short user task when the model expanded it into a topic essay.
+    user = (user_text or "").strip()
+    model = (prompt or "").strip()
+    if not model:
+        return model
+    if user and len(user) <= 240 and len(model) > max(len(user) * 2, 160):
+        return user
+    return model
+
+
 def session_ref_error(value: str) -> str | None:
     raw = (value or "").strip()
     if not raw:
@@ -73,6 +84,7 @@ class RequestLedger:
     request_ids: list[str] = field(default_factory=list)
     session_refs: list[str] = field(default_factory=list)
     client_request_ids: list[str] = field(default_factory=list)
+    labels: dict[str, str] = field(default_factory=dict)
 
     def remember_payload(self, text: str) -> None:
         data = _parse_loose_json(text)
@@ -91,6 +103,49 @@ class RequestLedger:
 
     def last_request_id(self) -> str:
         return self.request_ids[-1] if self.request_ids else ""
+
+    def remember_user_label(self, request_id: str, label: str) -> None:
+        rid = (request_id or "").strip()
+        lab = " ".join((label or "").split())[:120]
+        if rid and lab:
+            self.labels[rid] = lab
+
+    def match_label(self, user_text: str) -> str:
+        blob = (user_text or "").casefold()
+        if not blob or not self.labels:
+            return ""
+        stop = {
+            "investigate",
+            "please",
+            "project",
+            "status",
+            "about",
+            "what",
+            "that",
+            "this",
+            "with",
+            "from",
+            "have",
+            "finished",
+            "investigation",
+        }
+        hits: list[str] = []
+        for rid, lab in self.labels.items():
+            tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9._-]{1,}", lab)
+            matched = False
+            for tok in tokens:
+                low = tok.casefold().strip(".-_")
+                if low in stop:
+                    continue
+                if len(low) < 4 and "." not in low and "-" not in tok:
+                    continue
+                if low in blob:
+                    matched = True
+                    break
+            if matched:
+                hits.append(rid)
+        uniq = list(dict.fromkeys(hits))
+        return uniq[0] if len(uniq) == 1 else ""
 
 
 def _parse_loose_json(text: str) -> dict | None:

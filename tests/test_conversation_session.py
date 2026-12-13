@@ -106,6 +106,29 @@ class SessionTests(unittest.TestCase):
             self.assertIn("tool-call", kinds)
         self.assertEqual(ledger.last_request_id(), "req_test_084")
 
+    def test_protects_tool_run_with_request_id(self) -> None:
+        blob = "y" * 4000
+        msgs = [_user(blob) for _ in range(10)]
+        call = SimpleNamespace(kind="tool-call", parts=[_ToolPart()])
+        result = SimpleNamespace(
+            kind="tool-result",
+            parts=[_ToolPart()],
+            payload='{"request_id": "req_keep_001"}',
+        )
+        msgs[1:1] = [call, result]
+        conv = SimpleNamespace(messages=msgs, conversation_id="c")
+        cfg = SessionConfig(
+            num_ctx=200, compact_high=0.5, compact_low=0.3, keep_recent_turns=2
+        )
+        out = maybe_compact(
+            conv,
+            cfg=cfg,
+            summarizer=lambda t: "older",
+            protect_ids=["req_keep_001"],
+        )
+        joined = "".join(str(getattr(m, "payload", "")) + str(m) for m in out.messages)
+        self.assertIn("req_keep_001", joined)
+
     def test_new_conversation_does_not_clear_voice_buffer(self) -> None:
         buf = TemporalBuffer(ContextConfig(enabled=True, retention_seconds=1800))
         buf.append("voice fragment stays", engine="always_listen")

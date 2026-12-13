@@ -25,6 +25,7 @@ from urllib.parse import urlparse
 from context.orchestrate import OrchestrationResult, record_vega_turn
 from context.pydantic_ai_ids import (
     RequestLedger,
+    constrain_work_prompt,
     request_id_error,
     session_ref_error,
     tool_error,
@@ -198,10 +199,11 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
     def maestro_work(ctx: RunContext[VegaDeps], prompt: str, force_create: bool = False) -> str:
         """Delegate investigation of a named remote project to Maestro.
 
-        Use only when the user wants project work inspected or continued.
-        Ordinary questions and chat do not need this tool. A project name is
-        not a request id. force_create: true only if the user clearly demands
-        a brand-new Maestro session.
+        Put the user task in prompt, including the project name as they said it.
+        Treat that name as a catalog identity, not a topic to explain.
+        Do not expand it into science or guessed product copy.
+        A project name is not a request id. force_create: true only if the user
+        clearly demands a brand-new Maestro session.
         """
         args = {"prompt": prompt, "force_create": force_create}
         return _dispatch_tool(ctx.deps, "maestro_work", args)
@@ -254,19 +256,35 @@ def _prepare_tool_args(deps: VegaDeps, name: str, args: dict[str, Any]) -> tuple
                 "empty_prompt",
                 "maestro_work requires a non-empty task prompt.",
             )
-        cleaned["prompt"] = prompt
+        constrained = constrain_work_prompt(deps.original_user_text, prompt)
+        if constrained != prompt:
+            log_event(
+                "pydantic_ai",
+                "maestro_work.prompt_constrained",
+                original_chars=len(prompt),
+                constrained_chars=len(constrained),
+            )
+        cleaned["prompt"] = constrained
         return cleaned, None
     if name == "maestro_request_status":
         rid = str(cleaned.get("request_id") or "").strip()
         crid = str(cleaned.get("client_request_id") or "").strip()
         if not rid and not crid:
-            last = ledger.last_request_id()
+            labeled = ledger.match_label(deps.original_user_text)
+            last = labeled or ledger.last_request_id()
             if last:
                 rid = last
                 cleaned["request_id"] = last
                 cleaned["resolved_from_ledger"] = True
         target = rid or crid
         err = request_id_error(target)
+        if err:
+            labeled = ledger.match_label(deps.original_user_text)
+            if labeled:
+                rid = labeled
+                cleaned["request_id"] = labeled
+                cleaned["resolved_from_ledger"] = True
+                err = None
         if err:
             return cleaned, tool_error(
                 "invalid_request_id",
@@ -379,6 +397,11 @@ def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
                 pass
         if deps.ledger is not None:
             deps.ledger.remember_payload(out)
+            if name == "maestro_work":
+                deps.ledger.remember_user_label(
+                    deps.ledger.last_request_id(),
+                    deps.original_user_text or str(args.get("prompt") or ""),
+                )
         deps.tool_log.append((name, dict(args), out))
         return out
 
@@ -433,6 +456,11 @@ def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
         deps.work_completed = _work_result_is_accepted(out)
     if deps.ledger is not None:
         deps.ledger.remember_payload(out)
+        if name == "maestro_work":
+            deps.ledger.remember_user_label(
+                deps.ledger.last_request_id(),
+                deps.original_user_text or str(args.get("prompt") or ""),
+            )
     deps.tool_log.append((name, dict(args), out[:2000]))
     return out[:4000]
 
@@ -562,6 +590,7 @@ def orchestrate_pydantic_ai_query(
 
         def summarizer(text: str, _model: str = cfg.model) -> str:
             return local_ollama_summarizer(text, model=_model)
+    protect_ids = list(ledger_for(cid).request_ids)
     conv = maybe_compact(
         conv,
         cfg=SessionConfig(
@@ -572,6 +601,7 @@ def orchestrate_pydantic_ai_query(
             chars_per_token=cfg.chars_per_token,
         ),
         summarizer=summarizer,
+        protect_ids=protect_ids,
     )
     cid = str(getattr(conv, "conversation_id", "") or cid)
     with _lock:
@@ -592,15 +622,17 @@ def orchestrate_pydantic_ai_query(
     _phase("pydantic_ai_start")
     prior_messages = list(getattr(conv, "messages", []) or [])
     try:
-        result = agent.run_sync(
-            cleaned,
-            conversation=conv,
-            message_history=prior_messages or None,
-            conversation_id=cid or None,
-            deps=deps,
-            usage_limits=limits,
-            timeout=cfg.timeout_seconds,
-        )
+        run_kwargs: dict[str, Any] = {
+            "deps": deps,
+            "usage_limits": limits,
+            "timeout": cfg.timeout_seconds,
+        }
+        if isinstance(conv, Conversation):
+            run_kwargs["conversation"] = conv
+        else:
+            run_kwargs["message_history"] = prior_messages or None
+            run_kwargs["conversation_id"] = cid or None
+        result = agent.run_sync(cleaned, **run_kwargs)
         new_conv = result.conversation or Conversation(
             messages=list(result.all_messages()),
             conversation_id=str(result.conversation_id or cid or uuid.uuid4()),

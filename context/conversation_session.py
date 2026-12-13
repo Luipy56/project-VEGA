@@ -231,11 +231,34 @@ def messages_of(conv: Any) -> list[Any]:
     return list(getattr(conv, "messages", []) or [])
 
 
+def _protected_tool_runs(messages: list[Any], protect_ids: list[str]) -> list[Any]:
+    """Keep tool-call/result runs that mention a verified request id."""
+    ids = [i for i in protect_ids if i]
+    if not ids:
+        return []
+    out: list[Any] = []
+    i = 0
+    while i < len(messages):
+        if _toolish(messages[i]):
+            j = i + 1
+            while j < len(messages) and _toolish(messages[j]):
+                j += 1
+            run = messages[i:j]
+            blob = "".join(str(m) for m in run)
+            if any(pid in blob for pid in ids):
+                out.extend(run)
+            i = j
+            continue
+        i += 1
+    return out
+
+
 def maybe_compact(
     conv: Any,
     *,
     cfg: SessionConfig,
     summarizer: Summarizer | None = None,
+    protect_ids: list[str] | None = None,
 ) -> Any:
     """Reduce history toward compact_low if over compact_high. Never raises."""
     msgs = messages_of(conv)
@@ -264,14 +287,19 @@ def maybe_compact(
     keep = max(2, cfg.keep_recent_turns * 2)
     drop = max(0, len(msgs) - keep)
     kept = _cut_preserving_tool_pairs(msgs, drop)
-    # If still huge, drop more while preserving pairs.
     while (
         _estimate_tokens(kept, extra, chars_per_token=cfg.chars_per_token) > low
         and len(kept) > 4
     ):
         kept = _cut_preserving_tool_pairs(kept, 2)
 
-    dropped = msgs[: max(0, len(msgs) - len(kept))]
+    protected = _protected_tool_runs(msgs, list(protect_ids or []))
+    if protected:
+        kept_ids = {id(m) for m in kept}
+        prefix = [m for m in protected if id(m) not in kept_ids]
+        kept = prefix + kept
+
+    dropped = [m for m in msgs if id(m) not in {id(x) for x in kept}]
     summary = get_session().summary
     if dropped and summarizer is not None:
         try:
@@ -288,6 +316,26 @@ def maybe_compact(
                 elapsed_ms=round((time.perf_counter() - started) * 1000.0, 1),
             )
             return conv
+
+    if summary:
+        try:
+            from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+            kept = [
+                ModelRequest(
+                    parts=[
+                        UserPromptPart(
+                            content=(
+                                "Older turns compressed. Not a source of Maestro "
+                                "request ids.\n"
+                                + summary
+                            )
+                        )
+                    ]
+                )
+            ] + list(kept)
+        except Exception:
+            pass
 
     cid = str(getattr(conv, "conversation_id", "") or get_session().conversation_id)
     new_conv: Any
