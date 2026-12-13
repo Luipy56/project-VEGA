@@ -404,6 +404,14 @@ def dispatch_orchestrate(
     if is_unsupported_local_command(query):
         msg = unsupported_local_user_message(query)
         record_vega_turn(query, msg)
+        try:
+            from context.pydantic_ai_backend import last_pydantic_tool_log  # noqa: F401
+            from context import pydantic_ai_backend as _pab
+
+            with _pab._lock:
+                _pab._last_tool_log = []
+        except Exception:
+            pass
         return OrchestrationResult(
             ok=True,
             text=msg,
@@ -427,11 +435,24 @@ def dispatch_orchestrate(
     if backend == "pydantic_ai":
         from context.pydantic_ai_backend import orchestrate_pydantic_ai_query
 
+        mocks = None
+        import os
+
+        if (os.environ.get("VEGA_VEMA_MOCK") or "").strip().casefold() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }:
+            from context.vema_mocks import mock_handlers
+
+            mocks = mock_handlers()
         return orchestrate_pydantic_ai_query(
             buffer,
             query,
             prompt_config=prompt_config,
             on_phase=on_phase,
+            mock_handlers=mocks,
             cancel_event=cancel_event,
         )
     from context.orchestrate import orchestrate_llm_query

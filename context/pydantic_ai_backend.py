@@ -99,7 +99,13 @@ _conversation_id: str = ""
 _agent: Any | None = None
 _config: PydanticAIConfig | None = None
 _ledgers: dict[str, RequestLedger] = {}
+_last_tool_log: list[tuple[str, dict[str, Any], str]] = []
 
+
+
+def last_pydantic_tool_log() -> list[tuple[str, dict[str, Any], str]]:
+    with _lock:
+        return list(_last_tool_log)
 
 def ledger_for(conversation_id: str) -> RequestLedger:
     key = (conversation_id or "").strip() or "default"
@@ -461,6 +467,9 @@ def orchestrate_pydantic_ai_query(
     started = time.perf_counter()
     cleaned = (query or "").strip()
     phases: list[str] = []
+    global _last_tool_log
+    with _lock:
+        _last_tool_log = []
 
     def _phase(name: str) -> None:
         phases.append(name)
@@ -557,6 +566,8 @@ def orchestrate_pydantic_ai_query(
         )
 
     text = str(result.output or "").strip()
+    with _lock:
+        _last_tool_log = list(deps.tool_log)
     tool_names = [t[0] for t in deps.tool_log]
     selected = tool_names[-1] if tool_names else "answer"
     log_event(
@@ -606,6 +617,9 @@ def run_pydantic_turn_for_tests(
 
     if is_unsupported_local_command(user_text):
         msg = unsupported_local_user_message(user_text)
+        global _last_tool_log
+        with _lock:
+            _last_tool_log = []
         return {
             "output": msg,
             "tool_log": [],

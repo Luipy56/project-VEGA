@@ -4,6 +4,18 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.80] — 2026-12-13
+
+### Added
+- Aqua GUI acceptance harness for Pydantic AI (`scripts/gui_pydantic_acceptance.py`, LaunchAgent wrapper).
+- Env opt-in `VEGA_AGENT_BACKEND` (does not change committed default).
+- `VEGA_VEMA_MOCK=1` injects deterministic VEMA mocks on the Pydantic path.
+- Shared mocks: `context/vema_mocks.py`.
+
+### Notes
+- Default backend remains `agent_local`. Do not promote `pydantic_ai` until GUI acceptance is reviewed.
+- Live Maestro `/work` is not part of this harness.
+
 ## [0.0.79] — 2026-12-13
 
 ### Fixed
