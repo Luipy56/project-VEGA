@@ -179,7 +179,7 @@ See `AGENTS.md` and `docs/agent-loop.md`. Run `./agents/agent-loop.sh help`.
 
 ## Agent Local harness (0.0.75+)
 
-Qwen conversational decisions can run through Cursor **Agent Local** against the Mac's local Ollama (`qwen3.5:9b`), not Maestro's remote inference. See `docs/agent_local.md`. Rollback: `[agent] backend = "ollama_structured"`.
+Qwen conversational decisions default to **Pydantic AI** against the Mac's local Ollama (`qwen3.5:9b`). See `docs/pydantic_ai_backend.md`. Rollback: `[agent] backend = "agent_local"` or `"ollama_structured"`, or `VEGA_AGENT_BACKEND=agent_local`.
 
 ### Agent Local harness tests
 
@@ -192,8 +192,8 @@ See `docs/agent_local_harness_report.md`.
 
 ### Agent backends
 
-- `agent_local` (default) — Cursor Agent Local + Ollama; prompt variants a0/a1
-- `pydantic_ai` (experimental) — native tools + conversation memory
+- `pydantic_ai` (default) — native tools + conversation memory
+- `agent_local` — Cursor Agent Local + Ollama; prompt variants a0/a1
 - `ollama_structured` — legacy structured loop
 
 See `docs/agent_backends_comparison.md` and `docs/pydantic_ai_backend.md`.

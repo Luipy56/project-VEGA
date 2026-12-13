@@ -1,6 +1,6 @@
-# Pydantic AI backend (experimental)
+# Pydantic AI backend
 
-## Enable
+## Default
 
 ```toml
 [agent]
@@ -12,7 +12,7 @@ base_url = "http://127.0.0.1:11434/v1"
 local_only = true
 ```
 
-Default remains `agent_local`. Do not promote automatically.
+This is VEGA's default Qwen backend. Override with `[agent] backend` or `VEGA_AGENT_BACKEND`.
 
 ## Behavior
 

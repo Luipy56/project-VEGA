@@ -67,10 +67,10 @@ class BackendNameTests(unittest.TestCase):
             agent_backend_name({"agent": {"backend": "ollama_structured"}}),
             "ollama_structured",
         )
-        self.assertEqual(agent_backend_name({}), "ollama_structured")
+        self.assertEqual(agent_backend_name({}), "pydantic_ai")
         self.assertEqual(
             agent_backend_name({"agent_local": {"enabled": True}}),
-            "agent_local",
+            "pydantic_ai",
         )
 
 

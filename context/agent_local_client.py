@@ -541,8 +541,5 @@ def agent_backend_name(raw: Mapping[str, Any] | None) -> str:
             return "pydantic_ai"
         if backend in {"ollama", "ollama_structured", "structured", "legacy"}:
             return "ollama_structured"
-    # Fallback: presence of agent_local.enabled
-    section = data.get("agent_local")
-    if isinstance(section, Mapping) and bool(section.get("enabled")):
-        return "agent_local"
-    return "ollama_structured"
+    # No explicit backend: pydantic_ai is the product default.
+    return "pydantic_ai"

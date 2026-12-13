@@ -87,9 +87,9 @@ smart_session_client = true
 # Empty = fall back to [context] ollama_model. Evaluate models separately.
 ollama_model = "qwen3.5:9b"
 
-# Qwen harness: agent_local (Cursor Agent Local + Mac Ollama) or legacy ollama_structured.
+# Qwen harness: pydantic_ai (default). Rollback: agent_local or ollama_structured.
 [agent]
-backend = "agent_local"
+backend = "pydantic_ai"
 
 [agent_local]
 prompt_variant = "a1"  # a0 baseline | a1 improved; compare before flipping
@@ -102,11 +102,9 @@ session_persistence = false
 timeout_seconds = 180
 mode = "ask"
 
-# Experimental Pydantic AI harness (native tools). Opt-in only.
-# [agent]
-# backend = "pydantic_ai"
+# Pydantic AI is the default Qwen backend (native tools + conversation memory).
 [pydantic_ai]
-enabled = false
+enabled = true
 model = "qwen3.5:9b"
 base_url = "http://127.0.0.1:11434/v1"
 local_only = true

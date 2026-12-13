@@ -4,6 +4,15 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.82] — 2026-12-13
+
+### Changed
+- Default Qwen backend is `pydantic_ai` (`[agent] backend` and empty-config fallback).
+- `agent_local` and `ollama_structured` remain selectable via config or `VEGA_AGENT_BACKEND`.
+
+### Notes
+- Rollback: `[agent] backend = "agent_local"` (or `ollama_structured`) and/or `VEGA_AGENT_BACKEND=agent_local`.
+
 ## [0.0.81] — 2026-12-13
 
 ### Changed
