@@ -57,7 +57,9 @@ from context.vema_compat import (
 from context.vema_clarify import (
     PendingClarification,
     clear_pending_clarification,
+    get_pending_clarification,
     set_pending_clarification,
+    try_voice_select_pending,
 )
 from context.trusted_prompt import (
     TRUSTED_SYSTEM_PROMPT_VERSION,
@@ -251,6 +253,8 @@ class StructuredLlmPayload:
     iteration: int = 1
     final_iteration: bool = False
     selection_mode: str = "none"  # none | recent | hybrid | near | followup
+    recent_maestro_sessions: tuple[dict[str, str], ...] | None = None
+    pending_clarify_block: str = ""
 
 
 @dataclass
@@ -511,9 +515,15 @@ def build_structured_llm_payload(
     iteration: int = 1,
     final_iteration: bool = False,
     selection_mode: str = "none",
+    recent_maestro_sessions: Sequence[Mapping[str, str]] | None = None,
+    pending_clarify_block: str = "",
 ) -> StructuredLlmPayload:
     """Assemble layer fields; CURRENT_REQUEST is never copied into history."""
     turns = tuple(prior_turns or ())
+    if recent_maestro_sessions is None:
+        recent: tuple[dict[str, str], ...] | None = None
+    else:
+        recent = tuple(dict(r) for r in recent_maestro_sessions)
     return StructuredLlmPayload(
         current_request=(query or "").strip(),
         transcript_block=(transcript_block or "").strip(),
@@ -521,6 +531,8 @@ def build_structured_llm_payload(
         iteration=max(1, int(iteration)),
         final_iteration=bool(final_iteration),
         selection_mode=selection_mode or "none",
+        recent_maestro_sessions=recent,
+        pending_clarify_block=(pending_clarify_block or "").strip(),
     )
 
 
@@ -533,6 +545,12 @@ def serialize_structured_payload(payload: StructuredLlmPayload) -> str:
     ]
     if payload.final_iteration:
         parts.append(FINAL_ITERATION_INSTRUCTION)
+    # None = flag off (omit). () or non-empty = flag on (emit alias contract).
+    if payload.recent_maestro_sessions is not None or payload.pending_clarify_block:
+        rows = payload.recent_maestro_sessions or ()
+        parts.append(_format_recent_maestro_block(rows))
+        if payload.pending_clarify_block:
+            parts.append(payload.pending_clarify_block)
 
     hist_chunks: list[str] = []
     cleaned = (payload.transcript_block or "").strip()
@@ -579,6 +597,8 @@ def build_orchestration_user_prompt(
     prior_turns: Sequence[VegaTurn] | None = None,
     iteration: int = 1,
     selection_mode: str = "none",
+    recent_maestro_sessions: Sequence[Mapping[str, str]] | None = None,
+    pending_clarify_block: str = "",
 ) -> str:
     """User message via structured three-layer serializer (FEAT 2507)."""
     payload = build_structured_llm_payload(
@@ -588,6 +608,8 @@ def build_orchestration_user_prompt(
         iteration=iteration,
         final_iteration=final_iteration,
         selection_mode=selection_mode,
+        recent_maestro_sessions=recent_maestro_sessions,
+        pending_clarify_block=pending_clarify_block,
     )
     return serialize_structured_payload(payload)
 
@@ -609,6 +631,81 @@ def resolve_orchestration_system_prompt(
 
 
 
+
+
+def _vema_section(prompt_config: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(prompt_config, Mapping):
+        return {}
+    raw = prompt_config.get("vema")
+    return dict(raw) if isinstance(raw, Mapping) else {}
+
+
+def _smart_session_client_enabled(prompt_config: Mapping[str, Any] | None) -> bool:
+    return bool(_vema_section(prompt_config).get("smart_session_client", False))
+
+
+def _format_recent_maestro_block(rows: Sequence[Mapping[str, str]]) -> str:
+    if not rows:
+        return (
+            "Recent Maestro work aliases: (none). "
+            "For work continuity use continuation=unknown or new; "
+            "do not invent session_choice."
+        )
+    lines = ["Recent Maestro work aliases (local only; not a Maestro catalogue):"]
+    for row in rows:
+        alias = str(row.get("alias") or "").strip()
+        topic = str(row.get("topic") or "").strip() or "(untitled)"
+        if alias:
+            lines.append(f"- {alias}: {topic}")
+    lines.append(
+        "If continuing one of these, set continuation=previous and session_choice "
+        "to that alias. Never invent aliases or opaque session_ref values."
+    )
+    return "\n".join(lines)
+
+
+def _format_pending_clarify_block(pending: PendingClarification | None) -> str:
+    if pending is None or not pending.candidates:
+        return ""
+    lines = [
+        "Pending Maestro clarification (answer with an option index, or delegate again):",
+        f"Message: {(pending.message or '').strip() or '(none)'}",
+    ]
+    for i, cand in enumerate(pending.candidates[:5], start=1):
+        if not isinstance(cand, dict):
+            continue
+        topic = ""
+        sess = cand.get("session")
+        if isinstance(sess, dict):
+            topic = str(sess.get("title") or sess.get("project_id") or "").strip()
+        topic = topic or str(cand.get("ref") or cand.get("session_ref") or f"option {i}")
+        lines.append(f"- option {i}: {topic}")
+    return "\n".join(lines)
+
+
+def _try_pending_clarify_voice(
+    query: str,
+    *,
+    prompt_config: Mapping[str, Any] | None,
+) -> str | None:
+    """Short voice pick for pending clarify → work with session_ref. Else None."""
+    if not _smart_session_client_enabled(prompt_config):
+        return None
+    picked = try_voice_select_pending(query)
+    if picked is None:
+        return None
+    pending, session_ref = picked
+    prompt = (pending.prompt or pending.original_user_text or query).strip()
+    return _handle_maestro_delegation(
+        kind="work",
+        prompt=prompt,
+        prompt_config=prompt_config,
+        continuation="previous",
+        session_choice="",
+        original_user_text=query,
+        forced_session_ref=session_ref,
+    )
+
 def _looks_spanish(text: str) -> bool:
     t = (text or "").casefold()
     cues = ("qué", "que ", "maestro", "sesión", "sesion", "tarea", "dile", "consulta")
@@ -623,6 +720,7 @@ def _handle_maestro_delegation(
     continuation: str | None = None,
     session_choice: str | None = None,
     original_user_text: str = "",
+    forced_session_ref: str = "",
 ) -> str:
     """Turn validated delegate_to_maestro into a truthful user-facing message."""
     from context.maestro_client import (
@@ -697,9 +795,9 @@ def _handle_maestro_delegation(
             import uuid as _uuid
 
             hints: dict[str, Any] = {}
-            session_ref = ""
+            session_ref = str(forced_session_ref or "").strip()
             client_request_id = _uuid.uuid4().hex
-            if bool(getattr(cfg, "smart_session_client", False)):
+            if bool(getattr(cfg, "smart_session_client", False)) and not session_ref:
                 cont = str(continuation or "").strip().casefold()
                 choice = str(session_choice or "").strip()
                 # "new" must NOT force create — omit prefer=create.
@@ -807,6 +905,30 @@ def orchestrate_llm_query(
         prompt_config, system_prompt=system_prompt
     )
 
+    voice_clarify = _try_pending_clarify_voice(cleaned, prompt_config=prompt_config)
+    if voice_clarify is not None:
+        record_vega_turn(cleaned, voice_clarify)
+        return OrchestrationResult(
+            ok=True,
+            text=voice_clarify,
+            reason="clarify_voice_select",
+            matched=True,
+            iterations=0,
+            status=STATUS_DELEGATE_TO_MAESTRO,
+            prompt_context="",
+            elapsed_ms=0.0,
+            phases=("clarify_voice",),
+            raw={"clarify_voice": True},
+            prompt_version=prompt_version,
+        )
+
+    ss_on = _smart_session_client_enabled(prompt_config)
+    recent_rows: list[dict[str, str]] = []
+    pending_block = ""
+    if ss_on:
+        recent_rows = get_maestro_session_cache().list_for_prompt()
+        pending_block = _format_pending_clarify_block(get_pending_clarification())
+
     cap = max(1, min(int(max_iterations), MAX_LLM_ITERATIONS))
     snapshot = _buffer_snapshot(buffer)
     pack = _initial_pack(snapshot, cleaned, now=_clock_now(buffer))
@@ -879,6 +1001,8 @@ def orchestrate_llm_query(
             prior_turns=_prior_for_prompt(),
             iteration=iteration,
             selection_mode=pack.selection_mode,
+            recent_maestro_sessions=(list(recent_rows) if ss_on else None),
+            pending_clarify_block=pending_block if ss_on else "",
         )
         # Safety: current request must appear once under CURRENT_REQUEST only
         # as the dedicated layer (serializer guarantees structure).

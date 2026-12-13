@@ -184,3 +184,54 @@ class HttpWorkSessionRefTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VoiceClarifyTests(unittest.TestCase):
+    def tearDown(self) -> None:
+        clear_pending_clarification()
+
+    def test_voice_ordinal(self) -> None:
+        from context.vema_clarify import pick_candidate_index_from_voice, try_voice_select_pending
+
+        self.assertEqual(pick_candidate_index_from_voice("the second one", n=3), 1)
+        self.assertEqual(pick_candidate_index_from_voice("el segundo", n=3), 1)
+        self.assertEqual(pick_candidate_index_from_voice("opción 2", n=3), 1)
+        self.assertIsNone(pick_candidate_index_from_voice("continue the android work please", n=3))
+        set_pending_clarification(
+            PendingClarification(
+                request_id="r2",
+                prompt="continue particles",
+                message="which?",
+                candidates=[{"ref": "vs_a"}, {"ref": "vs_b"}],
+            )
+        )
+        got = try_voice_select_pending("the second one")
+        assert got is not None
+        pending, ref = got
+        self.assertEqual(ref, "vs_b")
+        self.assertEqual(pending.request_id, "r2")
+        self.assertIsNone(get_pending_clarification())
+
+
+class PromptAliasInjectionTests(unittest.TestCase):
+    def tearDown(self) -> None:
+        clear_maestro_session_cache()
+        clear_pending_clarification()
+
+    def test_aliases_in_user_prompt_when_provided(self) -> None:
+        from context.orchestrate import build_orchestration_user_prompt
+
+        text = build_orchestration_user_prompt(
+            "continue that",
+            "",
+            recent_maestro_sessions=[{"alias": "recent_1", "topic": "Android particles"}],
+        )
+        self.assertIn("recent_1", text)
+        self.assertIn("Android particles", text)
+        self.assertIn("Recent Maestro work aliases", text)
+
+    def test_flag_off_omits_alias_block(self) -> None:
+        from context.orchestrate import build_orchestration_user_prompt
+
+        text = build_orchestration_user_prompt("continue that", "")
+        self.assertNotIn("Recent Maestro work aliases", text)

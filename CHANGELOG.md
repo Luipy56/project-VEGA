@@ -4,6 +4,12 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.67] — 2026-12-13
+
+### Changed
+- Smart Session client: inject local `recent_N` aliases into the Qwen pack when the flag is on; short voice ordinals can answer a pending Maestro clarify without a new open-ended delegation.
+
+
 ## [0.0.66] — 2026-12-13
 
 ### Added
