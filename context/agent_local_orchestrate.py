@@ -36,7 +36,26 @@ from listen.logging_util import log_event
 
 logger = logging.getLogger(__name__)
 
-PROMPT_PATH = Path(__file__).resolve().with_name("prompts") / "agent_local.md"
+PROMPTS_DIR = Path(__file__).resolve().with_name("prompts")
+PROMPT_PATH = PROMPTS_DIR / "agent_local.md"
+
+
+def agent_local_prompt_path(prompt_config: Mapping[str, Any] | None = None) -> Path:
+    """Resolve A0/A1/default Agent Local contract path."""
+    variant = "a0"
+    if isinstance(prompt_config, Mapping):
+        section = prompt_config.get("agent_local")
+        if isinstance(section, Mapping):
+            variant = str(section.get("prompt_variant") or "a0").strip().casefold()
+        agent = prompt_config.get("agent")
+        if isinstance(agent, Mapping) and agent.get("prompt_variant"):
+            variant = str(agent.get("prompt_variant")).strip().casefold()
+    if variant in {"a1", "improved", "v2"}:
+        return PROMPTS_DIR / "agent_local_a1.md"
+    if variant in {"a0", "baseline", "original"}:
+        path = PROMPTS_DIR / "agent_local_a0.md"
+        return path if path.is_file() else PROMPT_PATH
+    return PROMPT_PATH
 
 _session_lock = threading.RLock()
 _active_chat_id: str | None = None
@@ -49,9 +68,9 @@ class _SessionState:
     created_ms: float
 
 
-def _load_system_contract() -> str:
+def _load_system_contract(prompt_config: Mapping[str, Any] | None = None) -> str:
     try:
-        return PROMPT_PATH.read_text(encoding="utf-8").strip()
+        return agent_local_prompt_path(prompt_config).read_text(encoding="utf-8").strip()
     except OSError:
         return (
             "You are VEGA. Reply with a single JSON object. "
@@ -132,8 +151,9 @@ def _build_turn_prompt(
     user_text: str,
     pending_block: str,
     recent_maestro: str,
+    prompt_config: Mapping[str, Any] | None = None,
 ) -> str:
-    contract = _load_system_contract()
+    contract = _load_system_contract(prompt_config)
     parts = [
         contract,
         "",
@@ -269,6 +289,7 @@ def orchestrate_agent_local_query(
         user_text=cleaned,
         pending_block=_format_pending(),
         recent_maestro=_format_recent(),
+        prompt_config=prompt_config,
     )
     _phase("agent_local_turn")
     result = client.run_turn(
@@ -374,7 +395,7 @@ def dispatch_orchestrate(
     project_root: Path | None = None,
     cancel_event: Any | None = None,
 ) -> OrchestrationResult:
-    """Choose Agent Local vs legacy structured Ollama orchestration."""
+    """Choose Agent Local, Pydantic AI, or legacy structured Ollama orchestration."""
     backend = agent_backend_name(prompt_config)
     if backend == "agent_local":
         return orchestrate_agent_local_query(
@@ -383,6 +404,16 @@ def dispatch_orchestrate(
             prompt_config=prompt_config,
             on_phase=on_phase,
             project_root=project_root,
+            cancel_event=cancel_event,
+        )
+    if backend == "pydantic_ai":
+        from context.pydantic_ai_backend import orchestrate_pydantic_ai_query
+
+        return orchestrate_pydantic_ai_query(
+            buffer,
+            query,
+            prompt_config=prompt_config,
+            on_phase=on_phase,
             cancel_event=cancel_event,
         )
     from context.orchestrate import orchestrate_llm_query

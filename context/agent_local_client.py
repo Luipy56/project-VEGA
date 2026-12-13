@@ -521,13 +521,15 @@ def agent_local_config_from_app(
 
 
 def agent_backend_name(raw: Mapping[str, Any] | None) -> str:
-    """Return ``agent_local`` or legacy ``ollama_structured``."""
+    """Return ``agent_local``, ``pydantic_ai``, or legacy ``ollama_structured``."""
     data = dict(raw or {})
     agent = data.get("agent")
     if isinstance(agent, Mapping):
         backend = str(agent.get("backend") or "").strip().casefold()
         if backend in {"agent_local", "agent-local", "local"}:
             return "agent_local"
+        if backend in {"pydantic_ai", "pydantic-ai", "pydantic"}:
+            return "pydantic_ai"
         if backend in {"ollama", "ollama_structured", "structured", "legacy"}:
             return "ollama_structured"
     # Fallback: presence of agent_local.enabled

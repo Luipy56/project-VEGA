@@ -92,6 +92,7 @@ ollama_model = "qwen3.5:9b"
 backend = "agent_local"
 
 [agent_local]
+prompt_variant = "a1"  # a0 baseline | a1 improved; compare before flipping
 enabled = true
 model = "qwen3.5:9b"
 base_url = "http://127.0.0.1:11434"
@@ -101,3 +102,15 @@ session_persistence = false
 timeout_seconds = 180
 mode = "ask"
 
+# Experimental Pydantic AI harness (native tools). Opt-in only.
+# [agent]
+# backend = "pydantic_ai"
+[pydantic_ai]
+enabled = false
+model = "qwen3.5:9b"
+base_url = "http://127.0.0.1:11434/v1"
+local_only = true
+timeout_seconds = 120
+max_tool_calls = 4
+max_requests = 6
+session_persistence = false

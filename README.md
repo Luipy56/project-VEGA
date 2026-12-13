@@ -190,3 +190,11 @@ python scripts/test_agent_local_harness.py --category session-memory,session-res
 
 See `docs/agent_local_harness_report.md`.
 
+### Agent backends
+
+- `agent_local` (default) — Cursor Agent Local + Ollama; prompt variants a0/a1
+- `pydantic_ai` (experimental) — native tools + conversation memory
+- `ollama_structured` — legacy structured loop
+
+See `docs/agent_backends_comparison.md` and `docs/pydantic_ai_backend.md`.
+
