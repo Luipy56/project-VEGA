@@ -180,3 +180,13 @@ See `AGENTS.md` and `docs/agent-loop.md`. Run `./agents/agent-loop.sh help`.
 ## Agent Local harness (0.0.75+)
 
 Qwen conversational decisions can run through Cursor **Agent Local** against the Mac's local Ollama (`qwen3.5:9b`), not Maestro's remote inference. See `docs/agent_local.md`. Rollback: `[agent] backend = "ollama_structured"`.
+
+### Agent Local harness tests
+
+```bash
+python scripts/test_agent_local_harness.py
+python scripts/test_agent_local_harness.py --category session-memory,session-resume
+```
+
+See `docs/agent_local_harness_report.md`.
+

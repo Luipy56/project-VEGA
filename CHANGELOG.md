@@ -4,6 +4,16 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.76] — 2026-12-13
+
+### Added
+- Agent Local reliability harness: `scripts/test_agent_local_harness.py` (memory, resume, tool-selection, tool-memory, isolation, long-context, security, live).
+- Session lifecycle findings: `docs/agent_local_session_lifecycle.md`.
+- Recommendation report: `docs/agent_local_harness_report.md`.
+
+### Notes
+- Harness run 2026-12-13: 36/57 passed. Tool-selection `maestro_work` weak (5/15); as-shipped tool-ledger writeback missing. No production behavior changes to mask failures.
+
 ## [0.0.75] — 2026-12-13
 
 ### Added

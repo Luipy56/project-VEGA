@@ -47,3 +47,5 @@ config.local.toml
 version.py.bak
 # Agent Local scratch (if ever outside .runtime)
 agent_local_workspace/
+
+artifacts/
