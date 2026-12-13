@@ -88,3 +88,7 @@ Reference: [`mascot-eye-ratio-ref.png`](mascot-eye-ratio-ref.png).
 - Idle eyes are large horizontal rectangles (`eyeW≈0.36`, `eyeH≈0.16` of ring radius).
 - Clear gap between eyes ≈ one eye width → `eyeGap ≈ 2× eyeW` (centre-to-centre).
 - Do not shrink back to hairline/close-set eyes.
+
+## Idle ring motion
+
+Idle keeps a **slow continuous ring drift** (~16s/rev) so the gap never freezes as a letter C, plus a gentle breath between ambient eye gestures. Reduced Motion / unfocused still slow the drift.

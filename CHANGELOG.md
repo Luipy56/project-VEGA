@@ -4,6 +4,11 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.77] — 2026-12-13
+
+### Changed
+- Idle mascot ring drifts slowly (plus soft breath) so the gap no longer reads as a static C.
+
 ## [0.0.76] — 2026-12-13
 
 ### Added

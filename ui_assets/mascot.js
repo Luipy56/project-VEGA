@@ -289,6 +289,11 @@
           ringThickness: 0.05,
         };
       case STATE.IDLE:
+        return {
+          ...base,
+          // Slow continuous drift — gap must move or Idle reads as a static "C".
+          rotationSpeed: (Math.PI * 2) / 16,
+        };
       default:
         return base;
     }
@@ -484,7 +489,11 @@
     function stepAmbient(dt, now) {
       maybeStartAmbient(now);
       if (!ambientKind) {
-        breath = lerp(breath, 0, clamp(dt * 4, 0, 1));
+        // Keep a gentle live breath between gestures (Idle ring+scale).
+        const period = 5.5; // seconds
+        const target =
+          Math.sin((now / 1000) * ((Math.PI * 2) / period)) * AMBIENT.breath * 0.65;
+        breath = lerp(breath, target, clamp(dt * 3, 0, 1));
         return;
       }
       ambientT += dt * 1000;
@@ -678,10 +687,10 @@
       paint();
 
       // Drop FPS when static / unfocused.
+      // Only drop FPS when unfocused; focused Idle keeps ring drift smooth.
       const staticIdle =
         visualState === STATE.IDLE &&
         transitionT >= 1 &&
-        !ambientKind &&
         !focused;
       fpsBudget = staticIdle ? 1 / 8 : focused ? 1 / 30 : 1 / 15;
       const delay = Math.max(0, fpsBudget * 1000 - 1);
