@@ -27,7 +27,8 @@ from context.intent_route import (
     route_request,
 )
 from context.maestro_client import VemaConfig, maestro_client_from_mapping
-from context.orchestrate import orchestrate_llm_query, record_vega_turn
+from context.orchestrate import record_vega_turn
+from context.agent_local_orchestrate import dispatch_orchestrate
 from context.interaction import begin_interaction, mark_interaction_cancelled
 from context.retrieve import DEFAULT_ESTIMATED_CHARS_PER_TOKEN
 from context.router import (
@@ -309,12 +310,13 @@ class CommandService:
 
         self.set_orch_progress("thinking", 0, active=True, request_id=req_id)
         try:
-            routed = orchestrate_llm_query(
+            routed = dispatch_orchestrate(
                 self.context_buffer,
                 text,
                 client=self._ollama(),
                 on_phase=_on_phase,
                 prompt_config=getattr(self.config, "raw", None),
+                project_root=ROOT,
             )
         finally:
             self.clear_orch_progress()

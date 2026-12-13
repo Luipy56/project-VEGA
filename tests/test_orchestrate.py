@@ -443,7 +443,12 @@ class OrchestrationLoopTests(unittest.TestCase):
 class CommandServiceOrchestrationTests(unittest.TestCase):
     def setUp(self) -> None:
         clear_orchestration_conversation()
-        self.service = CommandService(load_config(ROOT / "config.toml"))
+        cfg = load_config(ROOT / "config.toml")
+        # This suite asserts the legacy structured-Ollama path.
+        raw = dict(getattr(cfg, "raw", {}) or {})
+        raw["agent"] = {"backend": "ollama_structured"}
+        cfg.raw = raw
+        self.service = CommandService(cfg)
 
     def tearDown(self) -> None:
         clear_orchestration_conversation()

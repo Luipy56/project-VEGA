@@ -4,6 +4,19 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.75] — 2026-12-13
+
+### Added
+- Cursor **Agent Local** harness for Mac-local Qwen (`agent-local` + Ollama `qwen3.5:9b`).
+- Host-boundary VEMA tools (`maestro_work`, status/meta/list) with JSON action contract.
+- Config `[agent] backend` + `[agent_local]` (local_only, ephemeral sessions). Docs: `docs/agent_local.md`.
+
+### Fixed
+- Legacy `kind=query` no longer answers project investigations with session/catalog counts.
+
+### Changed
+- Default backend is `agent_local`; set `backend = "ollama_structured"` to roll back.
+
 ## [0.0.74] — 2026-12-13
 
 ### Changed

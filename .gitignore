@@ -45,3 +45,5 @@ packaging/macos/AppIcon.iconset/
 config.local.toml
 *.bak
 version.py.bak
+# Agent Local scratch (if ever outside .runtime)
+agent_local_workspace/

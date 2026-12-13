@@ -86,3 +86,18 @@ smart_session_client = true
 # Sanitize/structure model for title+prompt JSON (context/vema_sanitize.py).
 # Empty = fall back to [context] ollama_model. Evaluate models separately.
 ollama_model = "qwen3.5:9b"
+
+# Qwen harness: agent_local (Cursor Agent Local + Mac Ollama) or legacy ollama_structured.
+[agent]
+backend = "agent_local"
+
+[agent_local]
+enabled = true
+model = "qwen3.5:9b"
+base_url = "http://127.0.0.1:11434"
+api_key = "ollama"
+local_only = true
+session_persistence = false
+timeout_seconds = 180
+mode = "ask"
+

@@ -874,21 +874,38 @@ def _handle_maestro_delegation(
             if not client.ping():
                 raise MaestroClientError("Maestro health ping failed")
             if kind_l == "query":
-                # Default query: list sessions + projects snapshot
-                sessions = client.query(op="list_sessions")
-                projects = client.query(op="list_projects")
-                sess = (sessions.get("data") or {}).get("sessions") or []
-                projs = (projects.get("data") or {}).get("projects") or []
-                if es:
-                    return (
-                        f"Maestro responde (query): {len(sess)} sesión(es) activas "
-                        f"visibles y {len(projs)} proyecto(s) en catálogo. "
-                        f"Detalle en el gateway; no invento hilos."
-                    )
-                return (
-                    f"Maestro query ok: {len(sess)} active session(s), "
-                    f"{len(projs)} catalog project(s)."
+                # Only list sessions/projects when the prompt clearly asks for a catalog.
+                # Project investigations must use kind=work (Smart Session), never counts.
+                pl = prompt_s.casefold()
+                list_cues = (
+                    "list session",
+                    "list sessions",
+                    "lista de sesiones",
+                    "sesiones activas",
+                    "active sessions",
+                    "how many sessions",
+                    "cuántas sesiones",
+                    "list projects",
+                    "lista de proyectos",
+                    "catalog project",
                 )
+                if any(c in pl for c in list_cues):
+                    sessions = client.query(op="list_sessions")
+                    projects = client.query(op="list_projects")
+                    sess = (sessions.get("data") or {}).get("sessions") or []
+                    projs = (projects.get("data") or {}).get("projects") or []
+                    if es:
+                        return (
+                            f"Maestro responde (query): {len(sess)} sesión(es) activas "
+                            f"visibles y {len(projs)} proyecto(s) en catálogo. "
+                            f"Detalle en el gateway; no invento hilos."
+                        )
+                    return (
+                        f"Maestro query ok: {len(sess)} active session(s), "
+                        f"{len(projs)} catalog project(s)."
+                    )
+                # Mis-tagged investigation/status → treat as semantic work.
+                kind_l = "work"
             import uuid as _uuid
 
             # Ordinary semantic work: never set hints.prefer (hard gate on Maestro).

@@ -176,3 +176,7 @@ Details: [`docs/phase2_temporal_context.md`](docs/phase2_temporal_context.md), S
 ## Agent factory (autoagents)
 
 See `AGENTS.md` and `docs/agent-loop.md`. Run `./agents/agent-loop.sh help`.
+
+## Agent Local harness (0.0.75+)
+
+Qwen conversational decisions can run through Cursor **Agent Local** against the Mac's local Ollama (`qwen3.5:9b`), not Maestro's remote inference. See `docs/agent_local.md`. Rollback: `[agent] backend = "ollama_structured"`.
