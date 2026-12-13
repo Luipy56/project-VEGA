@@ -195,16 +195,16 @@ def visual_brightness(
 ) -> float:
     """Relative brightness 0..1 for renderer modulation."""
     base = {
-        STATE_IDLE: 0.55,
-        STATE_MUTED: 0.28,
-        STATE_LISTENING: 0.92,
-        STATE_THINKING: 0.88,
-        STATE_SPEAKING: 0.95,
+        STATE_IDLE: 0.82,
+        STATE_MUTED: 0.38,
+        STATE_LISTENING: 0.96,
+        STATE_THINKING: 0.92,
+        STATE_SPEAKING: 0.98,
         STATE_EXECUTING: 1.0,
-        STATE_DELEGATING: 0.82,
+        STATE_DELEGATING: 0.88,
         STATE_SUCCESS: 1.0,
         STATE_ERROR: 0.95,
-    }.get(state, 0.55)
+    }.get(state, 0.82)
     if not focused:
         base *= 0.45 if not reduced_motion else 0.35
     return max(0.12, min(1.0, base))

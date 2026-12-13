@@ -7,8 +7,24 @@
   "use strict";
 
   const STORAGE_KEY = "vega.mascot.prefs.v1";
-  const SIZE = 84;
+  /** Header canvas CSS px — tuned for readable Astro Bot–like eyes. */
+  const SIZE = 128;
   const DPR_CAP = 2;
+
+  /** Ambient eye personality (amplitudes as fraction of ring radius). */
+  const AMBIENT = {
+    glanceX: 0.18,
+    glanceY: 0.1,
+    scanX: 0.22,
+    scanY: 0.09,
+    saccadeX: 0.16,
+    saccadeY: 0.08,
+    breath: 0.045,
+    gapMinMs: 1600,
+    gapMaxMs: 4200,
+    settleMinMs: 2800,
+    settleMaxMs: 5200,
+  };
 
   const STATE = {
     IDLE: "idle",
@@ -54,7 +70,8 @@
     "transcribing",
   ]);
 
-  const CYAN = { r: 110, g: 210, b: 235 };
+  // Vivid high-chroma cyan (Idle must not read grey/sad).
+  const CYAN = { r: 20, g: 230, b: 255 };
   const SUCCESS = { r: 61, g: 214, b: 140 };
   const ERR = { r: 226, g: 117, b: 117 };
 
@@ -163,18 +180,21 @@
 
   /** Target visual properties per state (eye/ring geometry). */
   function geometryFor(state) {
+    // Eye fractions are of ring radius. eyeGap = centre-to-centre.
+    // Operator ref: larger eyes; clear gap between eyes ≈ one eye width
+    // → eyeGap ≈ 2 * eyeW. See docs/mascot-eye-ratio-ref.png.
     const base = {
-      eyeW: 0.18,
-      eyeH: 0.07,
+      eyeW: 0.36,
+      eyeH: 0.16,
       eyeY: 0.0,
-      eyeGap: 0.22,
-      eyeRadius: 0.02,
-      ringThickness: 0.07,
+      eyeGap: 0.72,
+      eyeRadius: 0.045,
+      ringThickness: 0.075,
       ringGap: 0.14,
       segments: 1,
       segmentGap: 0.08,
       rotationSpeed: 0,
-      brightness: 0.55,
+      brightness: 0.82,
       color: CYAN,
       pulse: 0,
       speakAmp: 0,
@@ -183,40 +203,42 @@
       case STATE.LISTENING:
         return {
           ...base,
-          eyeW: 0.14,
-          eyeH: 0.14,
-          eyeGap: 0.2,
-          brightness: 0.92,
+          eyeW: 0.28,
+          eyeH: 0.30,
+          eyeGap: 0.58,
+          brightness: 0.96,
           pulse: 0.08,
         };
       case STATE.THINKING:
         return {
           ...base,
-          eyeW: 0.18,
-          eyeH: 0.06,
+          eyeW: 0.34,
+          eyeH: 0.14,
+          eyeGap: 0.70,
           segments: 8,
           segmentGap: 0.12,
           rotationSpeed: (Math.PI * 2) / 3.2,
-          brightness: 0.88,
+          brightness: 0.92,
         };
       case STATE.SPEAKING:
         return {
           ...base,
-          eyeW: 0.12,
-          eyeH: 0.22,
-          eyeGap: 0.2,
+          eyeW: 0.26,
+          eyeH: 0.36,
+          eyeGap: 0.56,
           segments: 3,
           segmentGap: 0.1,
           ringGap: 0.18,
-          brightness: 0.95,
+          brightness: 0.98,
           speakAmp: 1,
           pulse: 0.12,
         };
       case STATE.EXECUTING:
         return {
           ...base,
-          eyeW: 0.16,
-          eyeH: 0.1,
+          eyeW: 0.30,
+          eyeH: 0.18,
+          eyeGap: 0.62,
           segments: 4,
           segmentGap: 0.1,
           rotationSpeed: (Math.PI * 2) / 2.4,
@@ -226,19 +248,21 @@
       case STATE.DELEGATING:
         return {
           ...base,
-          eyeW: 0.17,
-          eyeH: 0.07,
+          eyeW: 0.32,
+          eyeH: 0.15,
+          eyeGap: 0.66,
           segments: 6,
           segmentGap: 0.14,
           rotationSpeed: (Math.PI * 2) / 4.5,
-          brightness: 0.82,
-          color: { r: 150, g: 190, b: 230 },
+          brightness: 0.88,
+          color: { r: 80, g: 200, b: 245 },
         };
       case STATE.SUCCESS:
         return {
           ...base,
-          eyeW: 0.2,
-          eyeH: 0.08,
+          eyeW: 0.38,
+          eyeH: 0.17,
+          eyeGap: 0.74,
           brightness: 1,
           color: SUCCESS,
           pulse: 0.2,
@@ -246,8 +270,9 @@
       case STATE.ERROR:
         return {
           ...base,
-          eyeW: 0.16,
-          eyeH: 0.05,
+          eyeW: 0.30,
+          eyeH: 0.10,
+          eyeGap: 0.62,
           eyeY: 0.04,
           ringGap: 0.22,
           brightness: 0.95,
@@ -257,9 +282,10 @@
       case STATE.MUTED:
         return {
           ...base,
-          eyeW: 0.16,
-          eyeH: 0.04,
-          brightness: 0.28,
+          eyeW: 0.30,
+          eyeH: 0.10,
+          eyeGap: 0.62,
+          brightness: 0.38,
           ringThickness: 0.05,
         };
       case STATE.IDLE:
@@ -292,15 +318,47 @@
     let breath = 0;
     let glanceX = 0;
     let glanceY = 0;
+    let glanceTargetX = 0;
+    let glanceTargetY = 0;
     let blink = 0;
-    let blinkClosing = false;
-    let nextAmbientAt = performance.now() + 2000 + Math.random() * 4000;
+    let nextAmbientAt =
+      performance.now() + AMBIENT.gapMinMs + Math.random() * (AMBIENT.gapMaxMs - AMBIENT.gapMinMs);
     let ambientKind = null;
     let ambientT = 0;
     let ambientDur = 0;
     let transientUntil = 0;
     let forceState = null;
     let speakPhase = 0;
+
+    function ambientGap() {
+      return (
+        AMBIENT.gapMinMs + Math.random() * (AMBIENT.gapMaxMs - AMBIENT.gapMinMs)
+      );
+    }
+
+    function ambientSettle() {
+      return (
+        AMBIENT.settleMinMs +
+        Math.random() * (AMBIENT.settleMaxMs - AMBIENT.settleMinMs)
+      );
+    }
+
+    function pickGlanceTarget() {
+      // L / R / up / down / diagonals — readable travel, then return to centre.
+      const dirs = [
+        [1, 0],
+        [-1, 0],
+        [0.55, 0.7],
+        [-0.55, 0.7],
+        [0.7, -0.45],
+        [-0.7, -0.45],
+        [0.9, 0.35],
+        [-0.9, 0.35],
+      ];
+      const d = dirs[Math.floor(Math.random() * dirs.length)];
+      glanceTargetX = d[0] * AMBIENT.glanceX;
+      glanceTargetY = d[1] * AMBIENT.glanceY;
+    }
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
@@ -377,13 +435,33 @@
       }
       if (ambientKind) return;
       if (now < nextAmbientAt) return;
-      const kinds = ["blink", "blink", "glance", "scan", "breath"];
+      // Weighted toward visible blinks / glances (Astro Bot energy).
+      const kinds = [
+        "blink",
+        "blink",
+        "doubleBlink",
+        "glance",
+        "glance",
+        "glance",
+        "scan",
+        "saccade",
+        "breath",
+      ];
       ambientKind = kinds[Math.floor(Math.random() * kinds.length)];
       ambientT = 0;
-      if (ambientKind === "blink") ambientDur = 140 + Math.random() * 60;
-      else if (ambientKind === "glance") ambientDur = 420 + Math.random() * 200;
-      else if (ambientKind === "scan") ambientDur = 900 + Math.random() * 400;
-      else ambientDur = 1600 + Math.random() * 600;
+      if (ambientKind === "blink") ambientDur = 120 + Math.random() * 50;
+      else if (ambientKind === "doubleBlink") ambientDur = 320 + Math.random() * 80;
+      else if (ambientKind === "glance") {
+        pickGlanceTarget();
+        ambientDur = 480 + Math.random() * 220;
+      } else if (ambientKind === "scan") {
+        ambientDur = 780 + Math.random() * 320;
+      } else if (ambientKind === "saccade") {
+        pickGlanceTarget();
+        glanceTargetX *= AMBIENT.saccadeX / AMBIENT.glanceX;
+        glanceTargetY *= AMBIENT.saccadeY / AMBIENT.glanceY;
+        ambientDur = 220 + Math.random() * 100;
+      } else ambientDur = 1400 + Math.random() * 500;
     }
 
     function interruptAmbient() {
@@ -392,7 +470,15 @@
       blink = 0;
       glanceX = 0;
       glanceY = 0;
-      nextAmbientAt = performance.now() + 5000 + Math.random() * 7000;
+      glanceTargetX = 0;
+      glanceTargetY = 0;
+      nextAmbientAt = performance.now() + ambientSettle();
+    }
+
+    function blinkEnvelope(u) {
+      // Sharp close / open — snappy, readable.
+      if (u < 0.45) return easeOutCubic(u / 0.45);
+      return 1 - easeOutCubic((u - 0.45) / 0.55);
     }
 
     function stepAmbient(dt, now) {
@@ -404,24 +490,43 @@
       ambientT += dt * 1000;
       const u = clamp(ambientT / ambientDur, 0, 1);
       if (ambientKind === "blink") {
-        blink = u < 0.5 ? u * 2 : 1 - (u - 0.5) * 2;
+        blink = blinkEnvelope(u);
+      } else if (ambientKind === "doubleBlink") {
+        // Two quick blinks back-to-back.
+        if (u < 0.42) blink = blinkEnvelope(u / 0.42);
+        else if (u < 0.55) blink = 0;
+        else blink = blinkEnvelope((u - 0.55) / 0.45);
       } else if (ambientKind === "glance") {
-        const wave = Math.sin(u * Math.PI);
-        glanceX = wave * 0.06;
-        glanceY = wave * 0.02;
+        // Ease out to target, hold, ease back — character glance.
+        let amp;
+        if (u < 0.28) amp = easeOutCubic(u / 0.28);
+        else if (u < 0.62) amp = 1;
+        else amp = 1 - easeOutCubic((u - 0.62) / 0.38);
+        glanceX = glanceTargetX * amp;
+        glanceY = glanceTargetY * amp;
         blink = 0;
       } else if (ambientKind === "scan") {
-        glanceX = Math.sin(u * Math.PI * 2) * 0.08;
-        glanceY = Math.sin(u * Math.PI) * 0.015;
+        glanceX = Math.sin(u * Math.PI * 2) * AMBIENT.scanX;
+        glanceY = Math.sin(u * Math.PI) * AMBIENT.scanY;
+      } else if (ambientKind === "saccade") {
+        // Micro-saccade: snap out, tiny hold, snap home.
+        let amp;
+        if (u < 0.3) amp = easeOutCubic(u / 0.3);
+        else if (u < 0.55) amp = 1;
+        else amp = 1 - easeOutCubic((u - 0.55) / 0.45);
+        glanceX = glanceTargetX * amp;
+        glanceY = glanceTargetY * amp;
       } else if (ambientKind === "breath") {
-        breath = Math.sin(u * Math.PI) * 0.035;
+        breath = Math.sin(u * Math.PI) * AMBIENT.breath;
       }
       if (u >= 1) {
         ambientKind = null;
         blink = 0;
         glanceX = 0;
         glanceY = 0;
-        nextAmbientAt = now + 5000 + Math.random() * 7000;
+        glanceTargetX = 0;
+        glanceTargetY = 0;
+        nextAmbientAt = now + ambientGap();
       }
     }
 
@@ -525,11 +630,11 @@
       const alpha = clamp(current.brightness, 0.12, 1);
 
       // Soft glow (cheap; skipped when unfocused / reduced).
-      if (focused && !reduced() && alpha > 0.4) {
+      if (focused && !reduced() && alpha > 0.45) {
         ctx.save();
-        ctx.shadowColor = `rgba(${color.r|0},${color.g|0},${color.b|0},${0.35 * alpha})`;
-        ctx.shadowBlur = 8;
-        drawRing(cx, cy, radius, current, color, alpha * 0.85);
+        ctx.shadowColor = `rgba(${color.r|0},${color.g|0},${color.b|0},${0.5 * alpha})`;
+        ctx.shadowBlur = 14;
+        drawRing(cx, cy, radius, current, color, alpha * 0.9);
         ctx.restore();
       } else {
         drawRing(cx, cy, radius, current, color, alpha);
@@ -636,14 +741,25 @@
       beginTransition(STATE.IDLE);
       ambientKind = kind || "blink";
       ambientT = 0;
+      if (ambientKind === "glance" || ambientKind === "saccade") {
+        pickGlanceTarget();
+        if (ambientKind === "saccade") {
+          glanceTargetX *= AMBIENT.saccadeX / AMBIENT.glanceX;
+          glanceTargetY *= AMBIENT.saccadeY / AMBIENT.glanceY;
+        }
+      }
       ambientDur =
         ambientKind === "blink"
-          ? 160
-          : ambientKind === "glance"
-            ? 500
-            : ambientKind === "scan"
-              ? 1000
-              : 1500;
+          ? 140
+          : ambientKind === "doubleBlink"
+            ? 360
+            : ambientKind === "glance"
+              ? 560
+              : ambientKind === "saccade"
+                ? 260
+                : ambientKind === "scan"
+                  ? 900
+                  : 1500;
       schedule();
     }
 

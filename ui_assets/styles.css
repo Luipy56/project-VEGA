@@ -177,8 +177,8 @@ body::before {
 .header-mascot {
   display: grid;
   place-items: center;
-  width: 86px;
-  height: 86px;
+  width: 130px;
+  height: 130px;
   flex: 0 0 auto;
   -webkit-app-region: no-drag;
   pointer-events: none;
@@ -186,8 +186,8 @@ body::before {
 
 .mascot-canvas {
   display: block;
-  width: 84px;
-  height: 84px;
+  width: 128px;
+  height: 128px;
 }
 
 .header-mascot[hidden],

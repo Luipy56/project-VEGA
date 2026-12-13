@@ -2,6 +2,24 @@
 
 All notable changes to Project VEGA are documented here.
 
+## [Unreleased]
+
+## [0.0.74] — 2026-12-13
+
+### Changed
+- Mascot eyes larger and wider-spaced (gap ≈ one eye width per operator reference).
+
+## [0.0.73] — 2026-12-13
+
+### Changed
+- Mascot presence polish: canvas 84→128 CSS px, vivid cyan Idle, larger readable eyes, Astro Bot–style ambient blink/glance/scan/saccade motion.
+- Slight `window_height` bump (580→620) for the larger header mascot.
+
+## [0.0.72] — 2026-12-13
+
+### Changed
+- Mascot header size ~2× (canvas 42→84 CSS px) for stronger presence.
+
 ## [0.0.71] — 2026-12-13
 
 ### Added
@@ -18,13 +36,6 @@ All notable changes to Project VEGA are documented here.
 
 ### Tests
 - Added `tests/test_vema_voice_smart_session.py` covering the CommandService voice path and HTTP body shape.
-
-## [Unreleased]
-
-## [0.0.72] — 2026-12-13
-
-### Changed
-- Mascot header size ~2× (canvas 42→84 CSS px) for stronger presence.
 
 ## [0.0.70] — 2026-12-13
 
