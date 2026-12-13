@@ -185,6 +185,42 @@
   /** Poll orchestration phase while submit() is in flight (no evaluate_js). */
   let responseProgressTimer = null;
 
+  /** Header mascot controller (procedural canvas; optional). */
+  let mascot = null;
+  let mascotOrchPhase = null;
+  let mascotResponsePhase = null;
+  let mascotResponseSource = null;
+  let mascotOutcomeState = null;
+  let mascotExecuted = false;
+  let mascotAlways = {
+    enabled: false,
+    phase: "disabled",
+    wake_armed: false,
+    extended_capturing: false,
+  };
+
+  function syncMascot(extra) {
+    if (!mascot) return;
+    const payload = {
+      busy,
+      execute_mode: !!(els.execute && els.execute.checked),
+      speech_phase: speechPhase,
+      always_enabled: !!mascotAlways.enabled,
+      always_phase: mascotAlways.phase || "disabled",
+      wake_armed: !!mascotAlways.wake_armed,
+      extended_capturing: !!mascotAlways.extended_capturing,
+      orch_phase: mascotOrchPhase,
+      response_phase: mascotResponsePhase,
+      response_source: mascotResponseSource,
+      outcome_state: mascotOutcomeState,
+      executed: !!mascotExecuted,
+      speaking_playback: false, // TTS not wired yet
+      muted: false,
+      ...(extra || {}),
+    };
+    mascot.update(payload);
+  }
+
   function labelForIntent(intent) {
     if (!intent) return "—";
     return INTENT_LABELS[intent] || intent.replaceAll("_", " ");
@@ -198,6 +234,7 @@
     busy = next;
     document.body.classList.toggle("is-busy", busy);
     syncControls();
+    syncMascot();
   }
 
   function syncControls() {
@@ -273,6 +310,9 @@
         if (!snap || !snap.active || !snap.phase) return;
         const phase = String(snap.phase).toLowerCase();
         if (!RESPONSE_IN_PROGRESS.has(phase)) return;
+        mascotOrchPhase = phase;
+        mascotResponsePhase = phase;
+        syncMascot();
         setResponsePanel(
           phase,
           snap.text || RESPONSE_PHASE_PLACEHOLDERS[phase] || "",
@@ -318,6 +358,13 @@
       }
       els.responseBody.textContent = body;
     }
+    mascotResponsePhase = key === "idle" ? null : key;
+    if (sourceLabel) {
+      const sl = String(sourceLabel).toLowerCase();
+      if (sl.includes("maestro")) mascotResponseSource = "maestro";
+      else if (sl.includes("qwen")) mascotResponseSource = "qwen";
+    }
+    syncMascot();
     return true;
   }
 
@@ -422,6 +469,7 @@
     }
     if (snap.whisper_deps) updateWhisperDeps(snap.whisper_deps);
     syncControls();
+    syncMascot();
   }
 
   function applyOutcome(outcome, generation) {
@@ -473,6 +521,23 @@
     els.dRaw.textContent = outcome.details_json || "—";
 
     applyResponseFromOutcome(outcome, token);
+
+    // Success/Error are transient flashes only — do not stick outcome_state.
+    mascotOutcomeState = null;
+    mascotExecuted = false;
+    mascotResponseSource = outcome.response_source || mascotResponseSource;
+    mascotOrchPhase = null;
+    const respPhase = String(outcome.response_phase || "").toLowerCase();
+    mascotResponsePhase = respPhase && respPhase !== "idle" ? respPhase : null;
+    syncMascot();
+    if (mascot) {
+      const st = String(state || "").toLowerCase();
+      if (st === "error" || st === "cancelled" || st === "failed") {
+        mascot.flash("error", 800);
+      } else if (st === "completed" && outcome.executed) {
+        mascot.flash("success", 700);
+      }
+    }
 
     // Typed Run clears the box. Always Listening must keep live partials visible.
     if (
@@ -593,6 +658,11 @@
     speechBusy = false;
     speechPhase = "idle";
     document.body.dataset.speechPhase = "idle";
+    mascotOrchPhase = null;
+    mascotOutcomeState = null;
+    mascotResponsePhase = null;
+    syncMascot();
+    if (mascot) mascot.flash("error", 600);
     setStatus("cancelled", "Cancelled");
     els.resultBadge.textContent = "Cancelled";
     els.resultBadge.dataset.tone = "err";
@@ -792,6 +862,14 @@
       }
     }
     if (info.locale) applyContextLocaleCopy(info.locale);
+    mascotAlways = {
+      enabled,
+      phase,
+      wake_armed: !!info.wake_armed,
+      extended_capturing:
+        info.extended_state === "capturing" || phase === "capturing",
+    };
+    syncMascot();
     // Live transcript / extended capture are independent of #command focus.
     updateExtendedCapture(info);
     updateLiveTranscript(
@@ -1386,7 +1464,55 @@
     const exe = document.getElementById("mode-execute");
     if (prev) prev.setAttribute("aria-pressed", on ? "false" : "true");
     if (exe) exe.setAttribute("aria-pressed", on ? "true" : "false");
+    syncMascot();
   }
+
+  function initMascot() {
+    if (mascot || !window.VegaMascot) return;
+    const slot = document.getElementById("mascot-slot");
+    if (!slot) return;
+    mascot = window.VegaMascot.mount(slot);
+    const prefs = mascot.getPrefs();
+    const en = document.getElementById("mascot-enabled");
+    const amb = document.getElementById("mascot-ambient");
+    const red = document.getElementById("mascot-reduced-motion");
+    if (en) en.checked = !!prefs.enabled;
+    if (amb) amb.checked = !!prefs.ambient;
+    if (red) red.checked = !!prefs.reducedMotion;
+    if (en) {
+      en.addEventListener("change", () => {
+        mascot.setPrefs({ enabled: !!en.checked });
+      });
+    }
+    if (amb) {
+      amb.addEventListener("change", () => {
+        mascot.setPrefs({ ambient: !!amb.checked });
+      });
+    }
+    if (red) {
+      red.addEventListener("change", () => {
+        mascot.setPrefs({ reducedMotion: !!red.checked });
+      });
+    }
+    const preview = document.getElementById("mascot-preview-state");
+    if (preview) {
+      preview.addEventListener("change", () => {
+        const v = preview.value || null;
+        mascot.setForceState(v);
+        // Speaking in preview sets force only — no TTS / mic / LLM side effects.
+      });
+    }
+    document.querySelectorAll("[data-gesture]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (preview) preview.value = "";
+        mascot.setForceState(null);
+        mascot.triggerGesture(btn.getAttribute("data-gesture") || "blink");
+      });
+    });
+    syncMascot();
+  }
+
+  initMascot();
 
   const modePreview = document.getElementById("mode-preview");
   const modeExecute = document.getElementById("mode-execute");

@@ -13,6 +13,9 @@
         <img class="brand-mark" src="vega-mark-white.png" width="22" height="22" alt="" />
         <h1>VEGA</h1>
       </div>
+      <div class="header-mascot" id="mascot-slot" data-mascot-state="idle" title="VEGA" aria-hidden="false">
+        <!-- Procedural canvas mounted by mascot.js -->
+      </div>
       <div class="header-right">
         <span class="listen-pill" id="status-always" hidden>
           <span class="listen-dot" aria-hidden="true"></span>
@@ -175,6 +178,7 @@
       <button type="button" class="settings-tab" role="tab" id="settings-tab-context" aria-selected="false" aria-controls="settings-pane-context" data-pane="context">Context</button>
       <button type="button" class="settings-tab" role="tab" id="settings-tab-maestro" aria-selected="false" aria-controls="settings-pane-maestro" data-pane="maestro">Maestro</button>
       <button type="button" class="settings-tab" role="tab" id="settings-tab-input" aria-selected="false" aria-controls="settings-pane-input" data-pane="input">Input</button>
+      <button type="button" class="settings-tab" role="tab" id="settings-tab-appearance" aria-selected="false" aria-controls="settings-pane-appearance" data-pane="appearance">Appearance</button>
     </div>
 
     <div class="settings-body">
@@ -227,9 +231,9 @@
           <span class="toggle-text" id="context-enabled-label">Temporal Context</span>
         </label>
         <p class="settings-hint" id="context-privacy-hint"
-           data-en="RAM only. Recent speech (including others in the room) may be kept for a few minutes. Not written to disk."
-           data-es="Solo RAM. El habla reciente (incluida la de otras personas) puede guardarse unos minutos. No se escribe en disco.">
-          RAM only. Recent speech (including others in the room) may be kept for a few minutes. Not written to disk.
+           data-en="RAM only. Recent speech (including other people in the room) may be kept for a few minutes. Not written to disk."
+           data-es="Solo RAM. El habla reciente (incluida la de otras personas en la habitación) puede guardarse unos minutos. No se escribe en disco.">
+          RAM only. Recent speech (including other people in the room) may be kept for a few minutes. Not written to disk.
         </p>
         <label class="settings-field" for="context-retention">
           <span class="settings-field-label" id="context-retention-label">Retention</span>
@@ -247,6 +251,7 @@
       </div>
 
       <div class="settings-pane" id="settings-pane-maestro" role="tabpanel" aria-labelledby="settings-tab-maestro" hidden>
+        <p class="settings-field-label" id="vema-section-title">Maestro (VEMA)</p>
         <label class="toggle settings-toggle" title="Opt-in structured handoff to Maestro">
           <input type="checkbox" id="vema-enabled" />
           <span class="toggle-track" aria-hidden="true"></span>
@@ -300,10 +305,52 @@
           </label>
         </div>
       </div>
+
+      <div class="settings-pane" id="settings-pane-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden>
+        <label class="toggle settings-toggle" title="Procedural cyan ring+eyes in the header">
+          <input type="checkbox" id="mascot-enabled" checked />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">Animated Mascot</span>
+        </label>
+        <label class="toggle settings-toggle" title="Idle blink / glance / scan when focused">
+          <input type="checkbox" id="mascot-ambient" checked />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">Ambient Animations</span>
+        </label>
+        <label class="toggle settings-toggle" title="Shorter transitions; no ambient. Also follows macOS Reduce Motion when on.">
+          <input type="checkbox" id="mascot-reduced-motion" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">Reduced Motion</span>
+        </label>
+        <p class="settings-hint">Visual only — does not change listen, privacy, or execute behaviour.</p>
+
+        <div class="settings-field" id="mascot-preview-field">
+          <span class="settings-field-label">Developer preview</span>
+          <select id="mascot-preview-state" class="settings-select" aria-label="Force mascot state">
+            <option value="">(live signals)</option>
+            <option value="idle">Idle</option>
+            <option value="listening">Listening</option>
+            <option value="thinking">Thinking</option>
+            <option value="speaking">Speaking</option>
+            <option value="executing">Executing</option>
+            <option value="delegating">Delegating</option>
+            <option value="success">Success</option>
+            <option value="error">Error</option>
+            <option value="muted">Muted</option>
+          </select>
+          <div class="settings-actions mascot-preview-actions">
+            <button type="button" class="btn ghost compact" id="mascot-gesture-blink" data-gesture="blink">Blink</button>
+            <button type="button" class="btn ghost compact" id="mascot-gesture-glance" data-gesture="glance">Glance</button>
+            <button type="button" class="btn ghost compact" id="mascot-gesture-scan" data-gesture="scan">Scan</button>
+          </div>
+          <p class="settings-hint">Speaking preview only — no TTS side effects. Clear force to resume live mapping.</p>
+        </div>
+      </div>
     </div>
   </aside>
 
 
+  <script src="mascot.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

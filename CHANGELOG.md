@@ -2,6 +2,13 @@
 
 All notable changes to Project VEGA are documented here.
 
+## [0.0.71] — 2026-12-13
+
+### Added
+- Procedural animated header mascot (cyan ring + eyes) with Idle / Listening / Thinking / Speaking geometries and operational variants.
+- Focus-aware ambient gestures, Settings Appearance toggles (Animated / Ambient / Reduced Motion), and developer preview (force state + gestures).
+- Offline-tested state mapper (`mascot_state.py`); docs in `docs/mascot.md`.
+
 ## v0.0.69
 
 ### Fixed
@@ -13,6 +20,11 @@ All notable changes to Project VEGA are documented here.
 - Added `tests/test_vema_voice_smart_session.py` covering the CommandService voice path and HTTP body shape.
 
 ## [Unreleased]
+
+## [0.0.72] — 2026-12-13
+
+### Changed
+- Mascot header size ~2× (canvas 42→84 CSS px) for stronger presence.
 
 ## [0.0.70] — 2026-12-13
 

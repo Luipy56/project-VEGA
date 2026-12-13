@@ -465,6 +465,7 @@ class VegaApi:
             "tool_ms": outcome.tool_ms,
             "details_json": json.dumps(details, indent=2, ensure_ascii=False),
             "request_id": request_id,
+            "executed": bool(getattr(outcome, "executed", False)),
             "response_phase": panel.phase,
             "response_source": panel.source,
             "response_text": panel.text,

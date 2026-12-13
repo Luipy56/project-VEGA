@@ -119,3 +119,7 @@
 - **v0.0.59:** wake-arm remainder start (`VEGA`→`escucha esto`/`escúchame`); `append_final(..., allow_error=True)` after limit; live mic checklist optional for 020 (offline gate).
 - **Tester 2026-12-12: PASS** → `CLOSED-0-20261212-0255-extended-voice-request` (49+27+25 unit + smoke; live mic skipped optional).
 
+## Animated mascot 2026-12-13
+
+- FEAT `…-0402-animated-mascot-visual-states` (v0.0.71): procedural header canvas mascot (`ui_assets/mascot.js` + `mascot_state.py`); brand PNG kept; Appearance settings + developer preview; TTS Speaking deferred (`speaking_playback` hook). Docs `docs/mascot.md`. GitHub issue #0 placeholder — no gh comment.
+

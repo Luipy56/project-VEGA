@@ -159,18 +159,46 @@ body::before {
 }
 
 .header {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   -webkit-app-region: drag;
 }
 
 .header-right {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
   -webkit-app-region: no-drag;
+}
+
+.header-mascot {
+  display: grid;
+  place-items: center;
+  width: 86px;
+  height: 86px;
+  flex: 0 0 auto;
+  -webkit-app-region: no-drag;
+  pointer-events: none;
+}
+
+.mascot-canvas {
+  display: block;
+  width: 84px;
+  height: 84px;
+}
+
+.header-mascot[hidden],
+.mascot-canvas[hidden] {
+  display: none !important;
+}
+
+.mascot-preview-actions {
+  margin-top: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .brand {
@@ -1579,7 +1607,7 @@ body {
 
 .settings-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
