@@ -85,6 +85,21 @@ class MaestroClient(Protocol):
     ) -> dict[str, Any]:
         """Semantic Maestro work (no prefer=create unless caller sets it)."""
 
+
+    def request_status(self, *, request_id: str = "", client_request_id: str = "") -> dict[str, Any]:
+        """Poll Maestro ledger by server request_id or client_request_id."""
+        rid = (request_id or client_request_id or "").strip()
+        if not rid:
+            raise MaestroClientError("request_status requires request_id or client_request_id")
+        filters: dict[str, Any] = {}
+        if (request_id or "").strip():
+            filters["request_id"] = request_id.strip()
+        return self.query(
+            op="request_status",
+            filters=filters,
+            client_request_id=(client_request_id or rid).strip(),
+        )
+
     def create_task(self, payload: Mapping[str, Any]) -> str:
         """Explicit force-create only (HTTP may inject hints.prefer=create)."""
 
@@ -310,7 +325,7 @@ class StubMaestroClient:
 class HttpMaestroClient:
     """Live VEGA → Maestro Request Gateway over loopback HTTP (via SSH LocalForward)."""
 
-    def __init__(self, *, config: VemaConfig, timeout_s: float = 20.0) -> None:
+    def __init__(self, *, config: VemaConfig, timeout_s: float = 45.0) -> None:
         self.config = config
         self.timeout_s = float(timeout_s)
         base = (config.base_url or "").strip().rstrip("/")
@@ -353,12 +368,20 @@ class HttpMaestroClient:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
+        except TimeoutError as exc:
+            raise MaestroClientError(
+                f"Maestro HTTP timeout after {self.timeout_s:.0f}s at {url}: timed out"
+            ) from exc
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:300]
             raise MaestroClientError(
                 f"Maestro HTTP {exc.code}: {detail or exc.reason}"
             ) from exc
         except urllib.error.URLError as exc:
+            if "timed out" in str(exc).casefold():
+                raise MaestroClientError(
+                    f"Maestro HTTP timeout after {self.timeout_s:.0f}s at {url}: timed out"
+                ) from exc
             raise MaestroClientError(f"Maestro unreachable at {url}: {exc}") from exc
         try:
             obj = json.loads(raw) if raw.strip() else {}

@@ -27,7 +27,8 @@ from context.intent_route import (
     route_request,
 )
 from context.maestro_client import VemaConfig, maestro_client_from_mapping
-from context.orchestrate import orchestrate_llm_query
+from context.orchestrate import orchestrate_llm_query, record_vega_turn
+from context.interaction import begin_interaction, mark_interaction_cancelled
 from context.retrieve import DEFAULT_ESTIMATED_CHARS_PER_TOKEN
 from context.router import (
     VEMA_INTENT,
@@ -121,6 +122,7 @@ class RequestHandle:
     request_id: int
     execute_allowed: bool
     cancelled: bool = False
+    interaction_id: str = ""
 
 
 class CommandService:
@@ -373,6 +375,10 @@ class CommandService:
         vema_raw = self.config.raw.get("vema", {}) or {}
         context_raw = self.config.raw.get("context", {}) or {}
         cfg = VemaConfig.from_mapping(vema_raw)
+        iid = ""
+        with self._lock:
+            if self._active is not None:
+                iid = getattr(self._active, "interaction_id", "") or ""
         routed = answer_vema_query(
             text,
             vema_config=cfg,
@@ -381,34 +387,34 @@ class CommandService:
             buffer=self.context_buffer,
             vema_raw=vema_raw,
             context_raw=context_raw,
+            interaction_id=iid,
         )
         if not routed.matched:
             return None
-        if not routed.ok:
-            return self._with_route(
-                CommandOutcome(
-                    "Rejected",
-                    text,
-                    VEMA_INTENT,
-                    None,
-                    None,
-                    routed.reason,
-                    decide_ms=decide_ms,
-                    tool_ms=routed.elapsed_ms,
-                    server_eval_ms=server_eval_ms,
-                    raw_decision=raw_decision,
-                    executed=False,
-                ),
-                top,
-            )
+        state = (getattr(routed, "outcome_state", None) or "").strip()
+        if not state:
+            state = "Completed" if routed.ok else "Rejected"
+        # Never treat bare timeout as Completed; keep Timeout/Error/Rejected.
+        result_text = routed.text or routed.reason
+        record_vega_turn(
+            text,
+            result_text,
+            kind="vema",
+            maestro_request_id=getattr(routed, "task_id", "") or "",
+            session_ref=getattr(routed, "session_ref", "") or "",
+            operation="work",
+            status=(getattr(routed, "phase", None) or state or "").lower(),
+            interaction_id=getattr(routed, "interaction_id", "") or iid,
+            client_request_id=getattr(routed, "client_request_id", "") or "",
+        )
         return self._with_route(
             CommandOutcome(
-                "Completed",
+                state,
                 text,
                 VEMA_INTENT,
                 None,
                 None,
-                routed.text,
+                result_text,
                 decide_ms=decide_ms,
                 tool_ms=routed.elapsed_ms,
                 server_eval_ms=server_eval_ms,
@@ -442,7 +448,11 @@ class CommandService:
             # Drop a cancelled leftover so voice/typed wakes are not blocked forever.
             if self._active is not None and self._active.cancelled:
                 self._active = None
-            handle = RequestHandle(request_id=self._next_id, execute_allowed=execute_allowed)
+            handle = RequestHandle(
+                request_id=self._next_id,
+                execute_allowed=execute_allowed,
+                interaction_id=begin_interaction(source="command"),
+            )
             self._next_id += 1
             self._active = handle
             return handle
@@ -451,6 +461,8 @@ class CommandService:
         with self._lock:
             if self._active is not None:
                 self._active.cancelled = True
+                if getattr(self._active, "interaction_id", ""):
+                    mark_interaction_cancelled(self._active.interaction_id)
 
     def clear_active(self, handle: RequestHandle) -> None:
         with self._lock:

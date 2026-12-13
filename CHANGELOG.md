@@ -14,6 +14,18 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.70] — 2026-12-13
+
+### Fixed
+- Record explicit conversational turns for `vema_task` (continuity for follow-ups).
+- Classify HTTP `TimeoutError` as uncertain timeout (not “create failed” rejection).
+- Single-flight semantic work per `interaction_id`; uncertain retries can reuse `client_request_id`.
+- Poll `request_status` after timeout when possible; correlate logs with `interaction_id`.
+
+### Changed
+- Default VEMA HTTP timeout 20s → 45s (Gemma budget margin); recovery preferred over blind retry.
+
+
 ## [0.0.68] — 2026-12-13
 
 ### Changed

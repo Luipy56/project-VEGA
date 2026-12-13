@@ -276,6 +276,15 @@ class VegaApi:
             self._active_handle = handle
 
         try:
+            log_event(
+                "ui",
+                "interaction.started",
+                level="INFO",
+                interaction_id=getattr(handle, "interaction_id", None) or None,
+                request_id=handle.request_id,
+                source="typed",
+                command_len=len(command),
+            )
             outcome = self.service.process_text(
                 command,
                 handle,
@@ -286,6 +295,21 @@ class VegaApi:
             if not is_context_query(command) and getattr(outcome, "intent", None) != CONTEXT_INTENT:
                 self.service.note_user_utterance(command, engine="typed")
             buf = self.context
+            log_event(
+                "ui",
+                "ui.outcome",
+                level="INFO",
+                state=str(getattr(outcome, "state", "") or ""),
+                intent=getattr(outcome, "intent", None),
+                route=getattr(outcome, "route", None),
+                route_reason=getattr(outcome, "route_reason", None),
+                command_len=len(command),
+                result_len=len(str(getattr(outcome, "result_text", "") or "")),
+                context_enabled=bool(getattr(getattr(buf, "config", None), "enabled", False)),
+                buffer_fragments=len(buf) if buf is not None else 0,
+                request_id=handle.request_id,
+                interaction_id=getattr(handle, "interaction_id", None) or None,
+            )
             log_event(
                 "ui",
                 "submit.done",
@@ -299,6 +323,7 @@ class VegaApi:
                 context_enabled=bool(getattr(getattr(buf, "config", None), "enabled", False)),
                 buffer_fragments=len(buf) if buf is not None else 0,
                 request_id=handle.request_id,
+                interaction_id=getattr(handle, "interaction_id", None) or None,
             )
             return self._serialize_outcome(outcome, request_id=handle.request_id)
         except Exception as exc:  # noqa: BLE001
@@ -791,6 +816,7 @@ def run_app(service: CommandService) -> int:
                     route_reason=payload.get("route_reason"),
                     command_len=len(command or ""),
                     request_id=handle.request_id,
+                    interaction_id=getattr(handle, "interaction_id", None) or None,
                     always_result_seq=holder.get("always_result_seq"),
                 )
         except Exception as exc:  # noqa: BLE001

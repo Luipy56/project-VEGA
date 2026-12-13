@@ -241,6 +241,14 @@ class VegaTurn:
     query: str
     answer: str
     ts: float
+    kind: str = "general"  # general | vema
+    maestro_request_id: str = ""
+    session_ref: str = ""
+    operation: str = ""
+    status: str = ""
+    project_id: str = ""
+    interaction_id: str = ""
+    client_request_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -289,18 +297,85 @@ def list_vega_turns() -> list[VegaTurn]:
         return list(_vega_turns)
 
 
-def record_vega_turn(query: str, answer: str, *, ts: float | None = None) -> None:
-    """Remember a completed VEGA answer for follow-ups (capped ring)."""
+def record_vega_turn(
+    query: str,
+    answer: str,
+    *,
+    ts: float | None = None,
+    kind: str = "general",
+    maestro_request_id: str = "",
+    session_ref: str = "",
+    operation: str = "",
+    status: str = "",
+    project_id: str = "",
+    interaction_id: str = "",
+    client_request_id: str = "",
+    dedupe: bool = True,
+) -> bool:
+    """Remember a completed VEGA answer for follow-ups (capped ring).
+
+    Returns True when a new turn was stored. Dedupes identical query/answer
+    within a short window so multi-handler paths do not double-record.
+    """
     q = (query or "").strip()
     a = (answer or "").strip()
     if not q or not a:
-        return
-    turn = VegaTurn(query=q, answer=a, ts=float(ts if ts is not None else time.time()))
+        return False
+    now = float(ts if ts is not None else time.time())
+    turn = VegaTurn(
+        query=q,
+        answer=a,
+        ts=now,
+        kind=(kind or "general").strip() or "general",
+        maestro_request_id=(maestro_request_id or "").strip(),
+        session_ref=(session_ref or "").strip(),
+        operation=(operation or "").strip(),
+        status=(status or "").strip(),
+        project_id=(project_id or "").strip(),
+        interaction_id=(interaction_id or "").strip(),
+        client_request_id=(client_request_id or "").strip(),
+    )
     with _turn_lock:
+        if dedupe and _vega_turns:
+            prev = _vega_turns[-1]
+            if (
+                prev.query == q
+                and prev.answer == a
+                and abs(float(prev.ts) - now) < 2.5
+            ):
+                return False
+            if (
+                turn.interaction_id
+                and prev.interaction_id == turn.interaction_id
+                and prev.kind == turn.kind
+                and abs(float(prev.ts) - now) < 2.5
+            ):
+                return False
         _vega_turns.append(turn)
         overflow = len(_vega_turns) - MAX_VEGA_TURNS
         if overflow > 0:
             del _vega_turns[:overflow]
+    try:
+        from listen.logging_util import log_event
+
+        log_event(
+            "conversation",
+            "conversation.turn.recorded",
+            level="INFO",
+            interaction_id=turn.interaction_id or None,
+            client_request_id=turn.client_request_id or None,
+            maestro_request_id=turn.maestro_request_id or None,
+            session_ref=turn.session_ref or None,
+            kind=turn.kind,
+            status=turn.status or None,
+            operation=turn.operation or None,
+            project_id=turn.project_id or None,
+            query_len=len(q),
+            answer_len=len(a),
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return True
 
 
 def is_followup_query(text: str) -> bool:
@@ -562,8 +637,23 @@ def serialize_structured_payload(payload: StructuredLlmPayload) -> str:
         )
     for turn in payload.prior_turns:
         # Prior asks/answers are historical only — never the current request.
+        meta_bits: list[str] = []
+        if getattr(turn, "kind", ""):
+            meta_bits.append(f"kind={turn.kind}")
+        if getattr(turn, "status", ""):
+            meta_bits.append(f"status={turn.status}")
+        if getattr(turn, "operation", ""):
+            meta_bits.append(f"operation={turn.operation}")
+        if getattr(turn, "session_ref", ""):
+            meta_bits.append(f"session_ref={turn.session_ref}")
+        if getattr(turn, "project_id", ""):
+            meta_bits.append(f"project_id={turn.project_id}")
+        if getattr(turn, "maestro_request_id", ""):
+            meta_bits.append(f"maestro_request_id={turn.maestro_request_id}")
+        meta_line = ("Meta: " + ", ".join(meta_bits) + "\n") if meta_bits else ""
         hist_chunks.append(
             "--- BEGIN PRIOR VEGA TURN (untrusted reference) ---\n"
+            f"{meta_line}"
             f"Prior user ask: {turn.query.strip()}\n"
             f"Prior VEGA answer: {turn.answer.strip()}\n"
             "--- END PRIOR VEGA TURN ---"
@@ -983,6 +1073,11 @@ def orchestrate_llm_query(
         want_history=needs_historical_context(cleaned),
         include_prior_turns=pack.include_prior_turns,
         prior_turns_available=len(prior_available),
+        prior_turns_gap_reason=(
+            "empty"
+            if not prior_available
+            else ("filtered" if pack.include_prior_turns and not prior_selected else "available")
+        ),
         prior_turns_selected=len(prior_selected),
         buffer_fragments_available=buffer_available,
         context_chars=len(pack.context_block or ""),

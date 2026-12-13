@@ -364,6 +364,15 @@ class VemaRouteResult:
     prompt: str = ""
     dry_run: bool = False
     elapsed_ms: float = 0.0
+    interaction_id: str = ""
+    client_request_id: str = ""
+    session_ref: str = ""
+    action: str = ""
+    phase: str = ""
+    error_type: str = ""
+    timeout_type: str = ""
+    uncertain: bool = False
+    outcome_state: str = ""  # Completed | Timeout | Rejected | Error
 
 
 def _optional_vema_context_excerpt(
@@ -413,6 +422,8 @@ def answer_vema_query(
     vema_raw: Mapping[str, Any] | None = None,
     context_raw: Mapping[str, Any] | None = None,
     force_create: bool = False,
+    interaction_id: str = "",
+    reuse_uncertain: bool = True,
 ) -> VemaRouteResult:
     """Sanitize allowlisted wake → semantic Maestro ``work()`` (Smart Session).
 
@@ -469,11 +480,73 @@ def answer_vema_query(
         )
 
     es = _looks_spanish(query) or _looks_spanish(sanitized.prompt)
-    client_request_id = uuid.uuid4().hex
+
+    from context.interaction import (
+        claim_semantic_work,
+        finish_semantic_work,
+        is_interaction_cancelled,
+    )
+    from context.vema_errors import (
+        classify_exception,
+        outcome_state_for_error,
+        user_message_for_error,
+    )
+    from listen.logging_util import log_event
+
+    iid = (interaction_id or "").strip()
+    allowed, client_request_id, deny = claim_semantic_work(
+        iid, reuse_uncertain=reuse_uncertain
+    )
+    if not allowed:
+        msg = (
+            "Ya hay una delegación en curso para esta interacción; no reenvío."
+            if es
+            else "A Maestro handoff is already in flight for this interaction; not re-sending."
+        )
+        if deny == "work_already_finished":
+            msg = (
+                "Esta interacción ya delegó a Maestro; no duplico el trabajo."
+                if es
+                else "This interaction already delegated to Maestro; not duplicating."
+            )
+        log_event(
+            "vema",
+            "vema.request.skipped",
+            level="INFO",
+            interaction_id=iid or None,
+            client_request_id=client_request_id or None,
+            deny_reason=deny,
+        )
+        return VemaRouteResult(
+            ok=False,
+            text=msg,
+            reason=deny or "duplicate_dispatch",
+            matched=True,
+            title=sanitized.title,
+            prompt=sanitized.prompt,
+            dry_run=bool(cfg.dry_run),
+            elapsed_ms=sanitized.elapsed_ms,
+            interaction_id=iid,
+            client_request_id=client_request_id,
+            error_type="cancelled" if deny == "interaction_cancelled" else "client",
+            outcome_state="Rejected",
+        )
+
+    log_event(
+        "vema",
+        "vema.request.started",
+        level="INFO",
+        interaction_id=iid or None,
+        client_request_id=client_request_id,
+        force_create=bool(force_create),
+        prompt_len=len(sanitized.prompt or ""),
+        title_len=len(sanitized.title or ""),
+    )
+
+    t0 = time.time() if False else __import__("time").time()
 
     try:
         if force_create:
-            # Explicit force-create path only (prefer=create on HTTP client).
             payload: dict[str, Any] = {
                 "title": sanitized.title,
                 "prompt": sanitized.prompt,
@@ -491,11 +564,23 @@ def answer_vema_query(
             text = _vema_success_text(
                 task_id, sanitized.title, dry_run=bool(cfg.dry_run)
             )
-            logger.info(
-                "vema route force_create task_id=%s dry_run=%s title_len=%s",
-                task_id,
-                cfg.dry_run,
-                len(sanitized.title),
+            finish_semantic_work(
+                iid,
+                client_request_id=client_request_id,
+                uncertain=False,
+                prompt=sanitized.prompt,
+                maestro_request_id=str(task_id),
+            )
+            log_event(
+                "vema",
+                "vema.request.finished",
+                level="INFO",
+                interaction_id=iid or None,
+                client_request_id=client_request_id,
+                maestro_request_id=str(task_id),
+                action="create",
+                state="force_create",
+                elapsed_ms=round((__import__("time").time() - t0) * 1000.0, 1),
             )
             return VemaRouteResult(
                 ok=True,
@@ -507,19 +592,24 @@ def answer_vema_query(
                 prompt=sanitized.prompt,
                 dry_run=bool(cfg.dry_run),
                 elapsed_ms=sanitized.elapsed_ms,
+                interaction_id=iid,
+                client_request_id=client_request_id,
+                action="create",
+                phase="accepted",
+                outcome_state="Completed",
             )
 
-        # Ordinary semantic work: Smart Session Client contract.
-        # Never set hints.prefer (hard gate on Maestro).
         work_fn = getattr(maestro, "work", None)
         if not callable(work_fn):
             raise MaestroClientError(
                 "Maestro client missing work(); cannot do semantic handoff"
             )
         if cfg.dry_run and not hasattr(maestro, "_tasks"):
-            # Live HTTP dry-run: do not hit Maestro; acknowledge locally.
             fake = f"dry-{client_request_id[:12]}"
             text = _vema_success_text(fake, sanitized.title, dry_run=True)
+            finish_semantic_work(
+                iid, client_request_id=client_request_id, uncertain=False
+            )
             return VemaRouteResult(
                 ok=True,
                 text=text,
@@ -530,6 +620,24 @@ def answer_vema_query(
                 prompt=sanitized.prompt,
                 dry_run=True,
                 elapsed_ms=sanitized.elapsed_ms,
+                interaction_id=iid,
+                client_request_id=client_request_id,
+                outcome_state="Completed",
+            )
+
+        if is_interaction_cancelled(iid):
+            finish_semantic_work(
+                iid, client_request_id=client_request_id, uncertain=False
+            )
+            return VemaRouteResult(
+                ok=False,
+                text="Cancelled" if not es else "Cancelado",
+                reason="interaction_cancelled",
+                matched=True,
+                interaction_id=iid,
+                client_request_id=client_request_id,
+                error_type="cancelled",
+                outcome_state="Rejected",
             )
 
         resp = work_fn(
@@ -540,28 +648,186 @@ def answer_vema_query(
             filters=None,
         )
     except MaestroClientError as exc:
-        logger.info("vema work/create failed: %s", str(exc)[:120])
-        return VemaRouteResult(
-            ok=False,
-            text="",
-            reason=f"{REASON_VEMA_CREATE} {exc}",
-            matched=True,
-            title=sanitized.title,
-            prompt=sanitized.prompt,
-            dry_run=bool(cfg.dry_run),
-            elapsed_ms=sanitized.elapsed_ms,
+        classified = classify_exception(exc)
+        recovered_state = ""
+        maestro_rid = ""
+        session_ref = ""
+        if classified.uncertain and hasattr(maestro, "request_status"):
+            try:
+                st = maestro.request_status(client_request_id=client_request_id)
+                recovered_state = str(st.get("state") or "")
+                data = st.get("data") if isinstance(st.get("data"), dict) else {}
+                req = data.get("request") if isinstance(data, dict) else {}
+                if isinstance(req, dict):
+                    maestro_rid = str(req.get("request_id") or st.get("request_id") or "")
+                    session_ref = str(req.get("session_ref") or "")
+                elif st.get("request_id"):
+                    maestro_rid = str(st.get("request_id") or "")
+            except Exception:  # noqa: BLE001
+                recovered_state = ""
+        text = user_message_for_error(
+            classified,
+            es=es,
+            client_request_id=client_request_id,
+            recovered_state=recovered_state if recovered_state not in {"", "status_unavailable"} else "",
         )
-    except Exception as exc:  # noqa: BLE001 — wake path must not raise
-        logger.info("vema work/create unexpected: %s", str(exc)[:120])
+        uncertain = bool(classified.uncertain) and not recovered_state
+        if recovered_state and recovered_state not in {"status_unavailable", "failed"}:
+            # Server has the request — treat as ok acknowledgment, not failure.
+            finish_semantic_work(
+                iid,
+                client_request_id=client_request_id,
+                uncertain=False,
+                prompt=sanitized.prompt,
+                maestro_request_id=maestro_rid,
+                session_ref=session_ref,
+            )
+            log_event(
+                "vema",
+                "vema.request.finished",
+                level="INFO",
+                interaction_id=iid or None,
+                client_request_id=client_request_id,
+                maestro_request_id=maestro_rid or None,
+                state=recovered_state,
+                error_type="recovered_after_timeout",
+                timeout_type=classified.timeout_type or None,
+                elapsed_ms=round((__import__("time").time() - t0) * 1000.0, 1),
+            )
+            return VemaRouteResult(
+                ok=True,
+                text=text,
+                reason="recovered_after_timeout",
+                matched=True,
+                task_id=maestro_rid or client_request_id,
+                title=sanitized.title,
+                prompt=sanitized.prompt,
+                dry_run=bool(cfg.dry_run),
+                elapsed_ms=sanitized.elapsed_ms,
+                interaction_id=iid,
+                client_request_id=client_request_id,
+                session_ref=session_ref,
+                phase=recovered_state,
+                error_type="http_timeout",
+                timeout_type=classified.timeout_type,
+                uncertain=False,
+                outcome_state="Timeout",
+            )
+        finish_semantic_work(
+            iid,
+            client_request_id=client_request_id,
+            uncertain=uncertain,
+            prompt=sanitized.prompt,
+        )
+        log_event(
+            "vema",
+            "vema.request.timeout" if classified.uncertain else "vema.request.finished",
+            level="WARNING",
+            interaction_id=iid or None,
+            client_request_id=client_request_id,
+            error_type=classified.error_type,
+            timeout_type=classified.timeout_type or None,
+            uncertain=uncertain,
+            elapsed_ms=round((__import__("time").time() - t0) * 1000.0, 1),
+        )
         return VemaRouteResult(
             ok=False,
-            text="",
-            reason=f"{REASON_VEMA_CREATE} {exc}",
+            text=text,
+            reason=classified.error_type,
             matched=True,
             title=sanitized.title,
             prompt=sanitized.prompt,
             dry_run=bool(cfg.dry_run),
             elapsed_ms=sanitized.elapsed_ms,
+            interaction_id=iid,
+            client_request_id=client_request_id,
+            error_type=classified.error_type,
+            timeout_type=classified.timeout_type,
+            uncertain=uncertain,
+            outcome_state=outcome_state_for_error(classified),
+        )
+    except Exception as exc:  # noqa: BLE001
+        classified = classify_exception(exc)
+        text = user_message_for_error(
+            classified, es=es, client_request_id=client_request_id
+        )
+        finish_semantic_work(
+            iid,
+            client_request_id=client_request_id,
+            uncertain=classified.uncertain,
+            prompt=sanitized.prompt,
+        )
+        log_event(
+            "vema",
+            "vema.request.finished",
+            level="ERROR",
+            interaction_id=iid or None,
+            client_request_id=client_request_id,
+            error_type=classified.error_type,
+            elapsed_ms=round((__import__("time").time() - t0) * 1000.0, 1),
+        )
+        return VemaRouteResult(
+            ok=False,
+            text=text,
+            reason=classified.error_type or "error",
+            matched=True,
+            title=sanitized.title,
+            prompt=sanitized.prompt,
+            dry_run=bool(cfg.dry_run),
+            elapsed_ms=sanitized.elapsed_ms,
+            interaction_id=iid,
+            client_request_id=client_request_id,
+            error_type=classified.error_type,
+            timeout_type=classified.timeout_type,
+            uncertain=classified.uncertain,
+            outcome_state=outcome_state_for_error(classified),
+        )
+
+    if is_interaction_cancelled(iid):
+        # Late response after preempt: do not present as a fresh success path
+        # that could encourage another send; still remember session_ref.
+        parsed_late = parse_maestro_work_response(resp)
+        finish_semantic_work(
+            iid,
+            client_request_id=client_request_id,
+            uncertain=False,
+            prompt=sanitized.prompt,
+            maestro_request_id=parsed_late.request_id,
+            session_ref=parsed_late.session_ref,
+        )
+        if parsed_late.session_ref and parsed_late.action in {"resume", "create", "queue"}:
+            get_maestro_session_cache().remember(
+                session_ref=parsed_late.session_ref,
+                topic=(sanitized.title or sanitized.prompt)[:80],
+                request_id=parsed_late.request_id or client_request_id,
+            )
+        log_event(
+            "vema",
+            "vema.request.finished",
+            level="INFO",
+            interaction_id=iid or None,
+            client_request_id=client_request_id,
+            maestro_request_id=parsed_late.request_id or None,
+            state="late_after_cancel",
+            action=parsed_late.action,
+            session_ref=parsed_late.session_ref or None,
+        )
+        return VemaRouteResult(
+            ok=True,
+            text=user_message_for_resolution(parsed_late, es=es),
+            reason="late_after_cancel",
+            matched=True,
+            task_id=parsed_late.request_id or client_request_id,
+            title=sanitized.title,
+            prompt=sanitized.prompt,
+            dry_run=bool(cfg.dry_run),
+            elapsed_ms=sanitized.elapsed_ms,
+            interaction_id=iid,
+            client_request_id=client_request_id,
+            session_ref=parsed_late.session_ref,
+            action=parsed_late.action,
+            phase=parsed_late.phase,
+            outcome_state="Completed",
         )
 
     parsed = parse_maestro_work_response(resp)
@@ -587,11 +853,25 @@ def answer_vema_query(
     text = user_message_for_resolution(parsed, es=es)
     if not text.strip():
         text = _vema_success_text(request_id, sanitized.title, dry_run=bool(cfg.dry_run))
-    logger.info(
-        "vema route semantic work request_id=%s action=%s state=%s prefer=none",
-        request_id,
-        parsed.action,
-        parsed.phase,
+    finish_semantic_work(
+        iid,
+        client_request_id=client_request_id,
+        uncertain=False,
+        prompt=sanitized.prompt,
+        maestro_request_id=request_id,
+        session_ref=parsed.session_ref,
+    )
+    log_event(
+        "vema",
+        "vema.request.finished",
+        level="INFO",
+        interaction_id=iid or None,
+        client_request_id=client_request_id,
+        maestro_request_id=request_id or None,
+        session_ref=parsed.session_ref or None,
+        action=parsed.action,
+        state=parsed.phase,
+        elapsed_ms=round((__import__("time").time() - t0) * 1000.0, 1),
     )
     return VemaRouteResult(
         ok=bool(parsed.ok),
@@ -603,4 +883,11 @@ def answer_vema_query(
         prompt=sanitized.prompt,
         dry_run=bool(cfg.dry_run),
         elapsed_ms=sanitized.elapsed_ms,
+        interaction_id=iid,
+        client_request_id=client_request_id,
+        session_ref=parsed.session_ref,
+        action=parsed.action,
+        phase=parsed.phase,
+        outcome_state="Completed" if parsed.ok else "Error",
     )
+
