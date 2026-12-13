@@ -38,6 +38,11 @@ from context import (
     update_context_toml,
     update_vema_toml,
 )
+from context.agent_local_orchestrate import clear_agent_local_conversation
+from context.pydantic_ai_backend import (
+    active_pydantic_conversation_id,
+    reset_pydantic_ai_session,
+)
 
 ASSETS = Path(__file__).resolve().parent / "ui_assets"
 INDEX = ASSETS / "index.html"
@@ -201,6 +206,19 @@ class VegaApi:
 
     def speech_cancel(self) -> dict[str, Any]:
         return self.speech.cancel()
+
+    def new_conversation(self) -> dict[str, Any]:
+        # Fresh RAM conversation. Does not stop listen or clear the voice buffer.
+        reset_pydantic_ai_session(reason="operator")
+        try:
+            clear_agent_local_conversation()
+        except Exception:
+            pass
+        clear_orchestration_conversation()
+        return {
+            "ok": True,
+            "conversation_id": active_pydantic_conversation_id(),
+        }
 
     def submit(self, text: str, execute: bool) -> dict[str, Any]:
         self._execute_pref = bool(execute)
@@ -1034,6 +1052,15 @@ def run_app(service: CommandService) -> int:
             "Always Listening", _action_listen_toggle, state=listen_state
         )
         holder["listen_menu_item"] = listen_item
+        menu.addItem_(AppKit.NSMenuItem.separatorItem())
+
+        def _action_new_conversation(_sender):
+            try:
+                api.new_conversation()
+            except Exception as exc:  # noqa: BLE001
+                print(f"New Conversation failed: {exc}", file=sys.stderr)
+
+        add_item("New Conversation", _action_new_conversation)
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
 
         def _action_logs(_sender):

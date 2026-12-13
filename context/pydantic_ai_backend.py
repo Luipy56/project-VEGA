@@ -47,6 +47,11 @@ class PydanticAIConfig:
     max_tool_calls: int = 4
     max_requests: int = 6
     session_persistence: bool = False
+    num_ctx: int = 32768
+    compact_high: float = 0.72
+    compact_low: float = 0.45
+    keep_recent_turns: int = 8
+    chars_per_token: int = 4
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any] | None) -> PydanticAIConfig:
@@ -66,6 +71,11 @@ class PydanticAIConfig:
             max_tool_calls=max(1, int(data.get("max_tool_calls") or 4)),
             max_requests=max(2, int(data.get("max_requests") or 6)),
             session_persistence=bool(data.get("session_persistence", False)),
+            num_ctx=max(2048, int(data.get("num_ctx") or 32768)),
+            compact_high=min(0.95, max(0.4, float(data.get("compact_high") or 0.72))),
+            compact_low=min(0.8, max(0.2, float(data.get("compact_low") or 0.45))),
+            keep_recent_turns=max(2, int(data.get("keep_recent_turns") or 8)),
+            chars_per_token=max(2, int(data.get("chars_per_token") or 4)),
         )
 
 
@@ -115,23 +125,31 @@ def ledger_for(conversation_id: str) -> RequestLedger:
         return _ledgers.setdefault(key, RequestLedger())
 
 
-def reset_pydantic_ai_session() -> None:
-    global _conversation, _conversation_id, _agent
+def reset_pydantic_ai_session(*, reason: str = "reset") -> None:
+    # Drop RAM conversation + ledger. Keep the agent. Do not cancel remote Maestro.
+    from context.conversation_session import get_session, new_conversation
+
+    global _conversation, _conversation_id
     with _lock:
         if _conversation_id:
             _ledgers.pop(_conversation_id, None)
-        _conversation = None
-        _conversation_id = ""
-        # Keep agent instance; drop conversation and its ledger.
+    cid = new_conversation(reason=reason)
+    sess = get_session()
+    with _lock:
+        _conversation = sess.conversation
+        _conversation_id = cid
+        _ledgers.setdefault(cid, RequestLedger())
 
 
 def clear_pydantic_ai_conversation() -> None:
-    reset_pydantic_ai_session()
+    reset_pydantic_ai_session(reason="clear")
 
 
 def active_pydantic_conversation_id() -> str:
+    from context.conversation_session import get_session
+
     with _lock:
-        return _conversation_id
+        return _conversation_id or get_session().conversation_id
 
 
 def _load_instructions() -> str:
@@ -166,6 +184,7 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
     model = OllamaModel(
         cfg.model,
         provider=OllamaProvider(base_url=cfg.base_url),
+        settings={"extra_body": {"options": {"num_ctx": int(cfg.num_ctx)}}},
     )
     agent: Agent[VegaDeps, str] = Agent(
         model,
@@ -518,13 +537,46 @@ def orchestrate_pydantic_ai_query(
             prompt_version="pydantic_ai",
         )
 
-    global _conversation, _conversation_id
+    import os
+
+    from context.conversation_session import (
+        SessionConfig,
+        begin_turn,
+        commit_conversation,
+        ensure_conversation,
+        finish_turn,
+        local_ollama_summarizer,
+        maybe_compact,
+    )
+
+    sess = ensure_conversation()
+    epoch = begin_turn()
+    conv = sess.conversation
+    cid = sess.conversation_id
     with _lock:
-        if _conversation is None:
-            _conversation = Conversation()
-            _conversation_id = str(getattr(_conversation, "conversation_id", "") or uuid.uuid4().hex)
-        conv = _conversation
-        cid = _conversation_id
+        _conversation = conv
+        _conversation_id = cid
+
+    summarizer = None
+    if os.environ.get("VEGA_TEST_MODE", "").strip() != "1":
+
+        def summarizer(text: str, _model: str = cfg.model) -> str:
+            return local_ollama_summarizer(text, model=_model)
+    conv = maybe_compact(
+        conv,
+        cfg=SessionConfig(
+            num_ctx=cfg.num_ctx,
+            compact_high=cfg.compact_high,
+            compact_low=cfg.compact_low,
+            keep_recent_turns=cfg.keep_recent_turns,
+            chars_per_token=cfg.chars_per_token,
+        ),
+        summarizer=summarizer,
+    )
+    cid = str(getattr(conv, "conversation_id", "") or cid)
+    with _lock:
+        _conversation = conv
+        _conversation_id = cid
 
     deps = VegaDeps(
         prompt_config=prompt_config,
@@ -540,28 +592,44 @@ def orchestrate_pydantic_ai_query(
     _phase("pydantic_ai_start")
     prior_messages = list(getattr(conv, "messages", []) or [])
     try:
-        # message_history reliably carries tool calls/results across turns.
         result = agent.run_sync(
             cleaned,
+            conversation=conv,
             message_history=prior_messages or None,
             conversation_id=cid or None,
             deps=deps,
             usage_limits=limits,
             timeout=cfg.timeout_seconds,
         )
+        new_conv = result.conversation or Conversation(
+            messages=list(result.all_messages()),
+            conversation_id=str(result.conversation_id or cid or uuid.uuid4()),
+        )
+        new_cid = str(
+            result.conversation_id
+            or getattr(new_conv, "conversation_id", "")
+            or cid
+        )
+        if not finish_turn(epoch=epoch, ok=True):
+            return OrchestrationResult(
+                ok=True,
+                text="",
+                reason="stale_discarded",
+                status="stale_discarded",
+                iterations=1,
+                elapsed_ms=(time.perf_counter() - started) * 1000.0,
+                phases=tuple(phases),
+                prompt_version="pydantic_ai",
+                raw={"tool_log": deps.tool_log},
+            )
+        commit_conversation(new_conv, new_cid, epoch=epoch)
         with _lock:
-            _conversation = result.conversation or Conversation(
-                messages=list(result.all_messages()),
-                conversation_id=str(result.conversation_id or cid or uuid.uuid4()),
-            )
-            _conversation_id = str(
-                result.conversation_id
-                or getattr(_conversation, "conversation_id", "")
-                or cid
-            )
-            cid = _conversation_id
+            _conversation = new_conv
+            _conversation_id = new_cid
+            cid = new_cid
     except Exception as exc:  # noqa: BLE001
         logger.exception("pydantic_ai run failed")
+        finish_turn(epoch=epoch, ok=False)
         return OrchestrationResult(
             ok=False,
             text="",

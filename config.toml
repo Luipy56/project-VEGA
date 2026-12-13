@@ -112,3 +112,9 @@ timeout_seconds = 120
 max_tool_calls = 4
 max_requests = 6
 session_persistence = false
+# Runtime Ollama context (not the model-card 262144 window).
+num_ctx = 32768
+compact_high = 0.72
+compact_low = 0.45
+keep_recent_turns = 8
+chars_per_token = 4

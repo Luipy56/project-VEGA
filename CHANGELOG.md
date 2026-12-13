@@ -4,6 +4,19 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.84] — 2026-12-13
+
+### Added
+- RAM-only Pydantic AI conversation session (one per process, no inactivity reset).
+- Menu/API **New Conversation** (does not stop Always Listening or clear the voice buffer).
+- Token-aware host compaction that keeps tool-call/result pairs together.
+- Lifecycle events on `conversation.*` in `agent.jsonl`.
+
+### Notes
+- Host `RequestLedger` remains the source of Maestro ids. Compaction does not invent ids.
+- Runtime `num_ctx` default is 32768. Errors do not wipe history.
+- Rollback: `[agent] backend = "agent_local"`.
+
 ## [0.0.83] — 2026-12-13
 
 ### Changed
