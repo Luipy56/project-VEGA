@@ -6,8 +6,16 @@ All notable changes to Project VEGA are documented here.
 
 ## [0.0.77] — 2026-12-13
 
+### Added
+- Pydantic AI experimental backend (`backend = "pydantic_ai"`) with native VEMA tools and tool-result conversation memory.
+- Agent Local prompt variants A0/A1; default `prompt_variant = "a1"` (A0 retained).
+- Bounded A0/A1/B compare harness (`scripts/compare_agent_backends.py`) and `docs/agent_backends_comparison.md`.
+
 ### Changed
 - Idle mascot ring drifts slowly (plus soft breath) so the gap no longer reads as a static C.
+
+### Notes
+- Baseline 57-case Agent Local report retained. Default backend remains `agent_local` (do not auto-promote pydantic_ai).
 
 ## [0.0.76] — 2026-12-13
 
