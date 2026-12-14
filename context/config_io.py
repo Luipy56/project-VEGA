@@ -159,3 +159,38 @@ def update_tts_rvc_toml(
             text, "tts_rvc", "enabled", _toml_bool(bool(enabled))
         )
     path.write_text(text, encoding="utf-8")
+
+
+def update_ui_toml(
+    path: Path,
+    *,
+    always_on_top: bool | None = None,
+    presentation_mode: str | None = None,
+    window_width: int | float | None = None,
+    window_height: int | float | None = None,
+    interaction_x: float | int | None = None,
+    interaction_y: float | int | None = None,
+    companion_x: float | int | None = None,
+    companion_y: float | int | None = None,
+) -> None:
+    """Patch [ui] presentation keys in place; create the section if missing."""
+    text = path.read_text(encoding="utf-8")
+    if always_on_top is not None:
+        text = _set_in_section(text, "ui", "always_on_top", _toml_bool(bool(always_on_top)))
+    if presentation_mode is not None:
+        mode = str(presentation_mode).strip().lower() or "interaction"
+        text = _set_in_section(text, "ui", "presentation_mode", _toml_string(mode))
+    if window_width is not None:
+        text = _set_in_section(text, "ui", "window_width", _toml_number(int(window_width)))
+    if window_height is not None:
+        text = _set_in_section(text, "ui", "window_height", _toml_number(int(window_height)))
+    if interaction_x is not None:
+        text = _set_in_section(text, "ui", "interaction_x", _toml_number(float(interaction_x)))
+    if interaction_y is not None:
+        text = _set_in_section(text, "ui", "interaction_y", _toml_number(float(interaction_y)))
+    if companion_x is not None:
+        text = _set_in_section(text, "ui", "companion_x", _toml_number(float(companion_x)))
+    if companion_y is not None:
+        text = _set_in_section(text, "ui", "companion_y", _toml_number(float(companion_y)))
+    path.write_text(text, encoding="utf-8")
+

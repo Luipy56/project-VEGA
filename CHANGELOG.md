@@ -6,6 +6,10 @@ All notable changes to Project VEGA are documented here.
 
 ## [0.0.103] — 2026-12-14
 
+### Fixed
+- Speech language detect: punctuation no longer breaks Spanish markers (`Hola.` → native say, not RVC).
+- Aqua launch on clean HEAD: export minimal `update_ui_toml` (Companion prefs writer was only in dirty main WIP).
+
 ### Added
 - Experimental English-only DOOM VEGA RVC TTS adapter (`context/tts_rvc.py`), opt-in via `[tts_rvc]` / `VEGA_TTS_RVC`.
 - SpeechScheduler uses `make_tts_backend` (RVC off by default; Spanish stays native `say`).

@@ -11,6 +11,9 @@ class VoiceTests(unittest.TestCase):
     def test_detect_spanish(self) -> None:
         self.assertEqual(detect_speech_language("Explica qué es un túnel SSH."), "es")
 
+    def test_detect_spanish_with_punctuation(self) -> None:
+        self.assertEqual(detect_speech_language("Hola. Sistemas nominales."), "es")
+
     def test_detect_english(self) -> None:
         self.assertEqual(
             detect_speech_language("Explain what a reverse SSH tunnel is."), "en"
