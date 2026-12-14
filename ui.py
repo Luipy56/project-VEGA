@@ -963,8 +963,13 @@ class VegaApi:
 
             if companion:
                 try:
+                    nsw.setTitle_("")
                     nsw.setTitlebarAppearsTransparent_(True)
                     nsw.setTitleVisibility_(AppKit.NSWindowTitleHidden)
+                    # Merge titlebar into content so no grey strip sits above the mascot.
+                    mask = int(nsw.styleMask())
+                    mask |= int(AppKit.NSWindowStyleMaskFullSizeContentView)
+                    nsw.setStyleMask_(mask)
                 except Exception:  # noqa: BLE001
                     pass
                 for btn in (
@@ -984,8 +989,20 @@ class VegaApi:
                     pass
             else:
                 try:
+                    from version import format_version
+
+                    nsw.setTitle_(f"VEGA {format_version()}")
+                except Exception:  # noqa: BLE001
+                    try:
+                        nsw.setTitle_("VEGA")
+                    except Exception:  # noqa: BLE001
+                        pass
+                try:
                     nsw.setTitlebarAppearsTransparent_(False)
                     nsw.setTitleVisibility_(AppKit.NSWindowTitleVisible)
+                    mask = int(nsw.styleMask())
+                    mask &= ~int(AppKit.NSWindowStyleMaskFullSizeContentView)
+                    nsw.setStyleMask_(mask)
                 except Exception:  # noqa: BLE001
                     pass
                 for btn in (

@@ -4,6 +4,11 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.102] — 2026-12-14
+
+### Fixed
+- Companion Mode polish: hide brand/title chip and titlebar strip; larger 220×220 face; expand control kept.
+
 ## [0.0.101] — 2026-12-14
 
 ### Fixed

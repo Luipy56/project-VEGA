@@ -1213,6 +1213,15 @@
       "--active-mascot-scale",
       scale
     );
+    if (els.mascotSlot) {
+      // Avoid native tooltip chip ("VEGA") sitting on the companion face.
+      els.mascotSlot.title =
+        mode === PRES.COMPANION || mode === PRES.COLLAPSING ? "" : "VEGA";
+    }
+    document.title =
+      mode === PRES.COMPANION || mode === PRES.COLLAPSING
+        ? " "
+        : document.title.replace(/^\s+$/, "VEGA") || document.title;
   }
 
   function settledCompanion() {

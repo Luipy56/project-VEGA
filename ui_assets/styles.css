@@ -1663,7 +1663,7 @@ body {
   --presentation-ms: 480ms;
   --presentation-fade-ms: 160ms;
   --companion-radius: 28px;
-  --companion-mascot-scale: 1.15;
+  --companion-mascot-scale: 1.2;
 }
 
 body[data-presentation="collapsing"] .brand,
@@ -1707,10 +1707,30 @@ body[data-presentation="companion"] .result-card,
 body[data-presentation="companion"] .response-panel,
 body[data-presentation="companion"] .details,
 body[data-presentation="companion"] #settings-panel,
-body[data-presentation="companion"] #settings-backdrop {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
+body[data-presentation="companion"] #settings-backdrop,
+body[data-presentation="companion"] .listen-pill,
+body[data-presentation="collapsing"] .listen-pill {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Companion must not leave a brand/title chip over the mascot. */
+body[data-presentation="companion"] .brand,
+body[data-presentation="collapsing"] .brand,
+body[data-presentation="companion"] .header-right,
+body[data-presentation="collapsing"] .header-right {
+  display: none !important;
+}
+
+body[data-presentation="companion"] .header,
+body[data-presentation="collapsing"] .header {
+  /* No residual title-bar strip — fill with mascot only. */
+  padding: 0;
+  min-height: 100%;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 
 body[data-presentation="expanding"] .brand,
@@ -1832,8 +1852,8 @@ body[data-presentation="collapsing"] .companion-expand-btn {
 
 body[data-presentation="companion"] .header-mascot,
 body[data-presentation="collapsing"] .header-mascot {
-  width: 168px;
-  height: 168px;
+  width: 176px;
+  height: 176px;
 }
 
 body[data-presentation="companion"] .mascot-canvas,
