@@ -506,6 +506,12 @@ class CommandService:
                 self._active.cancelled = True
                 if getattr(self._active, "interaction_id", ""):
                     mark_interaction_cancelled(self._active.interaction_id)
+        try:
+            from context.tts_local import reset_tts
+
+            reset_tts(reason="cancel")
+        except Exception:
+            pass
 
     def clear_active(self, handle: RequestHandle) -> None:
         with self._lock:

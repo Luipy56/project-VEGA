@@ -1,0 +1,147 @@
+"""Speech-safe text contract: display vs speakable channels."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+
+CHANNEL_PROVISIONAL = "provisional"
+CHANNEL_FINAL = "final"
+CHANNEL_ACK = "acknowledgement"
+CHANNEL_TOOL = "tool_status"
+
+
+_CODE_FENCE = re.compile(r"```[\s\S]*?```", re.MULTILINE)
+_INLINE_CODE = re.compile(r"`([^`]+)`")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]+\)")
+_MD_BOLD = re.compile(r"(\*\*|__)(.*?)\1")
+_MD_ITALIC = re.compile(r"(\*|_)(.*?)\1")
+_MD_HEADING = re.compile(r"^#{1,6}\s+", re.MULTILINE)
+_HTML_TAG = re.compile(r"<[^>]+>")
+_MULTI_SPACE = re.compile(r"[ \t]{2,}")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
+
+
+def strip_for_speech(text: str) -> str:
+    """Remove Markdown / code / markup that must not be read literally."""
+    s = text or ""
+    s = _CODE_FENCE.sub(" ", s)
+    s = _MD_IMAGE.sub(r"\1", s)
+    s = _MD_LINK.sub(r"\1", s)
+    s = _INLINE_CODE.sub(r"\1", s)
+    s = _MD_BOLD.sub(r"\2", s)
+    s = _MD_ITALIC.sub(r"\2", s)
+    s = _MD_HEADING.sub("", s)
+    s = _HTML_TAG.sub(" ", s)
+    s = s.replace("*", " ").replace("#", " ").replace("|", " ")
+    s = _MULTI_SPACE.sub(" ", s)
+    return s.strip()
+
+
+def split_speakable_sentences(buffer: str) -> tuple[list[str], str]:
+    """Pop complete sentences; return (sentences, remainder)."""
+    raw = buffer or ""
+    if not raw.strip():
+        return [], ""
+    parts = _SENTENCE_END.split(raw)
+    if len(parts) == 1:
+        if "\n" in raw:
+            lines = raw.split("\n")
+            done = [ln.strip() for ln in lines[:-1] if ln.strip()]
+            rem = lines[-1]
+            return done, rem
+        return [], raw
+    *complete, rem = parts
+    sentences = [p.strip() for p in complete if p.strip()]
+    return sentences, rem
+
+
+@dataclass
+class SpeechSafeState:
+    """Tracks display vs speech-authorized text for one turn.
+
+    Provisional text (before FinalResultEvent / between tool steps) is buffered
+    and is never speech-authorized until the final-result marker fires.
+    """
+
+    display_text: str = ""
+    final_answer_text: str = ""
+    spoken_text: str = ""
+    provisional_text: str = ""
+    pending_buffer: str = ""
+    final_active: bool = False
+    speech_buffer: str = ""
+    spoken_chunks: list[str] = field(default_factory=list)
+
+    def on_tool_boundary(self) -> None:
+        self.pending_buffer = ""
+        self.provisional_text = ""
+        self.final_active = False
+
+    def on_text_chunk(self, chunk: str, *, authorized_final: bool) -> str:
+        """Append chunk. Returns text newly authorized for display/speech."""
+        if not chunk:
+            return ""
+        if authorized_final or self.final_active:
+            self.final_active = True
+            self.display_text += chunk
+            self.final_answer_text += chunk
+            self.speech_buffer += chunk
+            return chunk
+        self.pending_buffer += chunk
+        self.provisional_text += chunk
+        return ""
+
+    def on_final_result_marker(self) -> str:
+        """Authorize buffered text that arrived with/just before FinalResultEvent."""
+        self.final_active = True
+        flushed = self.pending_buffer
+        self.pending_buffer = ""
+        self.provisional_text = ""
+        if flushed:
+            self.display_text += flushed
+            self.final_answer_text += flushed
+            self.speech_buffer += flushed
+        return flushed
+
+    def pop_speech_sentences(self) -> list[str]:
+        cleaned = strip_for_speech(self.speech_buffer)
+        sentences, rem = split_speakable_sentences(cleaned)
+        if not sentences:
+            return []
+        self.speech_buffer = rem
+        out: list[str] = []
+        for s in sentences:
+            if not s or s in self.spoken_chunks:
+                continue
+            if self.spoken_text.endswith(s):
+                continue
+            self.spoken_chunks.append(s)
+            self.spoken_text = (self.spoken_text + " " + s).strip()
+            out.append(s)
+        return out
+
+    def flush_remaining_speech(self) -> list[str]:
+        tail = strip_for_speech(self.speech_buffer).strip()
+        self.speech_buffer = ""
+        if not tail:
+            return []
+        if tail in self.spoken_chunks or self.spoken_text.endswith(tail):
+            return []
+        self.spoken_chunks.append(tail)
+        self.spoken_text = (self.spoken_text + " " + tail).strip()
+        return [tail]
+
+    def reconcile_final(self, model_output: str) -> None:
+        """Canonical final answer is result.output when present."""
+        out = model_output or ""
+        if not out:
+            return
+        self.final_answer_text = out
+        norm_d = self.display_text.replace("\r\n", "\n").rstrip("\n")
+        norm_o = out.replace("\r\n", "\n").rstrip("\n")
+        if norm_d != norm_o:
+            # Prefer the agent graph final output over raw stream concat.
+            self.display_text = out

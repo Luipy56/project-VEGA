@@ -41,6 +41,7 @@ from context.response_events import (
     KIND_TURN_CANCELLED,
     KIND_TURN_COMPLETED,
     KIND_TURN_FAILED,
+    KIND_SPEECH_CHUNK,
     KIND_TURN_STARTED,
     EventCallback,
     ResponseEvent,
@@ -145,6 +146,12 @@ def ledger_for(conversation_id: str) -> RequestLedger:
 
 
 def reset_pydantic_ai_session(*, reason: str = "reset") -> None:
+    try:
+        from context.tts_local import reset_tts
+
+        reset_tts(reason=reason)
+    except Exception:
+        pass
     # Drop RAM conversation + ledger. Keep the agent. Do not cancel remote Maestro.
     from context.conversation_session import get_session, new_conversation
     from context.response_events import reset_stream_state
@@ -626,18 +633,22 @@ def _run_pydantic_stream(
     epoch: int,
     on_event: EventCallback | None,
     cancel_event: Any | None,
-) -> tuple[Any, str, bool]:
+    speech: Any | None = None,
+) -> tuple[Any, str, bool, dict[str, Any]]:
     """Stream events via run_stream_events (tool lifecycle intact).
 
-    Returns (result, reconstructed_text, cancelled).
-    PartStartEvent may carry the first visible text characters; deltas continue it.
-    Thinking parts are never published.
+    Returns (result, display_text, cancelled, speech_meta).
+
+    Text is gated by FinalResultEvent: PartStart/Delta text before the marker is
+    provisional and is not published or spoken until authorized. Thinking and tool
+    payloads are never speech-safe.
     """
     import asyncio
 
     from pydantic_ai import CancellationToken
     from pydantic_ai.run import AgentRunResultEvent
     from pydantic_ai.messages import (
+        FinalResultEvent,
         FunctionToolCallEvent,
         FunctionToolResultEvent,
     )
@@ -646,15 +657,39 @@ def _run_pydantic_stream(
     run_kwargs = dict(run_kwargs)
     run_kwargs["cancellation_token"] = token
 
-    async def _consume() -> tuple[Any, str, bool]:
+    def _publish_authorized(chunk: str) -> None:
+        if not chunk:
+            return
+        _emit(
+            KIND_TEXT_DELTA,
+            conversation_id=conversation_id,
+            turn_id=turn_id,
+            epoch=epoch,
+            on_event=on_event,
+            text=chunk,
+        )
+        if speech is not None:
+            for sentence in speech.safe.pop_speech_sentences():
+                _emit(
+                    KIND_SPEECH_CHUNK,
+                    conversation_id=conversation_id,
+                    turn_id=turn_id,
+                    epoch=epoch,
+                    on_event=on_event,
+                    text=sentence,
+                )
+                speech._enqueue(sentence, "fragment")
+
+    async def _consume() -> tuple[Any, str, bool, dict[str, Any]]:
         result_holder: list[Any] = []
-        reconstructed: list[str] = []
         cancelled = False
         async with agent.run_stream_events(cleaned, **run_kwargs) as stream:
             async for event in stream:
                 if _cancel_requested(cancel_event):
                     token.cancel()
                     cancelled = True
+                    if speech is not None:
+                        speech.cancel()
                     _emit(
                         KIND_TURN_CANCELLED,
                         conversation_id=conversation_id,
@@ -663,17 +698,43 @@ def _run_pydantic_stream(
                         on_event=on_event,
                     )
                     break
+                if isinstance(event, FinalResultEvent):
+                    flushed = ""
+                    if speech is not None:
+                        flushed = speech.safe.on_final_result_marker()
+                        speech.on_final_marker()
+                    else:
+                        # Without scheduler, still authorize via a local buffer path
+                        flushed = ""
+                    if flushed:
+                        _emit(
+                            KIND_TEXT_DELTA,
+                            conversation_id=conversation_id,
+                            turn_id=turn_id,
+                            epoch=epoch,
+                            on_event=on_event,
+                            text=flushed,
+                        )
+                    continue
                 chunk = _text_chunk_from_stream_event(event)
                 if chunk:
-                    reconstructed.append(chunk)
-                    _emit(
-                        KIND_TEXT_DELTA,
-                        conversation_id=conversation_id,
-                        turn_id=turn_id,
-                        epoch=epoch,
-                        on_event=on_event,
-                        text=chunk,
-                    )
+                    if speech is not None:
+                        authorized = bool(speech.safe.final_active)
+                        got = speech.safe.on_text_chunk(
+                            chunk, authorized_final=authorized
+                        )
+                        if got:
+                            _publish_authorized(got)
+                        # else provisional: held until FinalResultEvent
+                    else:
+                        _emit(
+                            KIND_TEXT_DELTA,
+                            conversation_id=conversation_id,
+                            turn_id=turn_id,
+                            epoch=epoch,
+                            on_event=on_event,
+                            text=chunk,
+                        )
                 elif isinstance(event, FunctionToolCallEvent):
                     part = getattr(event, "part", None)
                     tool = str(
@@ -681,6 +742,8 @@ def _run_pydantic_stream(
                         or getattr(part, "name", "")
                         or ""
                     )
+                    if speech is not None:
+                        speech.on_tool_started(tool)
                     _emit(
                         KIND_TOOL_STARTED,
                         conversation_id=conversation_id,
@@ -710,6 +773,8 @@ def _run_pydantic_stream(
                         state = str(payload.get("state") or "")
                         ok = payload.get("ok") if "ok" in payload else None
                     kind = KIND_TOOL_COMPLETED if ok is not False else KIND_TOOL_FAILED
+                    if speech is not None:
+                        speech.on_tool_completed(request_id=rid, state=state)
                     _emit(
                         kind,
                         conversation_id=conversation_id,
@@ -723,12 +788,16 @@ def _run_pydantic_stream(
                     )
                 elif isinstance(event, AgentRunResultEvent):
                     result_holder.append(event.result)
-        rebuilt = "".join(reconstructed)
+        display = ""
+        meta: dict[str, Any] = {}
+        if speech is not None:
+            display = speech.safe.display_text
+            meta = speech.metrics()
         if cancelled and not result_holder:
-            return None, rebuilt, True
+            return None, display, True, meta
         if not result_holder:
             raise RuntimeError("pydantic_ai stream ended without a result")
-        return result_holder[0], rebuilt, cancelled
+        return result_holder[0], display, cancelled, meta
 
     return asyncio.run(_consume())
 
@@ -977,8 +1046,21 @@ def orchestrate_pydantic_ai_query(
             run_kwargs["message_history"] = prior_messages or None
             run_kwargs["conversation_id"] = cid or None
         cancelled_stream = False
+        speech_meta: dict[str, Any] = {}
+        speech = None
         if use_stream:
-            result, streamed_text, cancelled_stream = _run_pydantic_stream(
+            from context.speech_scheduler import SpeechScheduler, TTSConfig
+
+            speech = SpeechScheduler(
+                user_text=cleaned,
+                conversation_id=cid,
+                turn_id=turn_id,
+                epoch=epoch,
+                cfg=TTSConfig.from_prompt_config(
+                    prompt_config if isinstance(prompt_config, dict) else None
+                ),
+            )
+            result, streamed_text, cancelled_stream, speech_meta = _run_pydantic_stream(
                 agent,
                 cleaned,
                 run_kwargs=run_kwargs,
@@ -987,6 +1069,7 @@ def orchestrate_pydantic_ai_query(
                 epoch=epoch,
                 on_event=on_event,
                 cancel_event=cancel_event,
+                speech=speech,
             )
             if cancelled_stream:
                 # Do not commit partial conversation state after a local cancel.
@@ -1004,8 +1087,10 @@ def orchestrate_pydantic_ai_query(
                     raw={
                         "tool_log": deps.tool_log,
                         "streamed_text": streamed_text,
+                        "display_text": streamed_text,
                         "cancelled": True,
                         "had_result": result is not None,
+                        "speech": speech_meta,
                     },
                 )
         else:
@@ -1069,9 +1154,13 @@ def orchestrate_pydantic_ai_query(
         )
 
     model_text = str(result.output or "")
-    # Visible stream text is the answer the UI already showed (PartStart + deltas).
-    if use_stream and streamed_text:
-        text = streamed_text
+    # Canonical answer is result.output. Display/speech use FinalResult-gated stream.
+    if speech is not None:
+        speech.complete(model_output=model_text)
+        speech_meta = speech.metrics()
+        text = (speech.safe.display_text or model_text).strip()
+        streamed_text = speech.safe.display_text
+    elif use_stream and streamed_text:
         norm_s = streamed_text.replace("\r\n", "\n").rstrip("\n")
         norm_m = model_text.replace("\r\n", "\n").rstrip("\n")
         if norm_s != norm_m:
@@ -1082,8 +1171,23 @@ def orchestrate_pydantic_ai_query(
                 streamed_len=len(streamed_text),
                 model_len=len(model_text),
             )
+            text = model_text.strip() or streamed_text
+        else:
+            text = streamed_text
     else:
         text = model_text.strip()
+    if use_stream and streamed_text:
+        norm_s = streamed_text.replace("\r\n", "\n").rstrip("\n")
+        norm_m = model_text.replace("\r\n", "\n").rstrip("\n")
+        if norm_s != norm_m:
+            log_event(
+                "pydantic_ai",
+                "pydantic_ai.stream_vs_output",
+                level="INFO",
+                display_len=len(streamed_text or ""),
+                model_len=len(model_text),
+                note="display is FinalResult-gated; output is graph final",
+            )
     _emit(
         KIND_TURN_COMPLETED,
         conversation_id=cid,
@@ -1124,7 +1228,10 @@ def orchestrate_pydantic_ai_query(
             "stream": bool(stream),
             "turn_id": turn_id,
             "streamed_text": streamed_text if use_stream else "",
+            "display_text": streamed_text if use_stream else text,
+            "spoken_text": (speech_meta or {}).get("spoken_text", ""),
             "model_text": model_text if use_stream else "",
+            "speech": speech_meta,
         },
     )
 

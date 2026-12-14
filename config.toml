@@ -118,3 +118,12 @@ compact_high = 0.72
 compact_low = 0.45
 keep_recent_turns = 8
 chars_per_token = 4
+
+
+# Incremental TTS (output). Off by default until validated.
+# Enable with enabled=true or VEGA_TTS=1. Uses local macOS `say`.
+[tts]
+enabled = false
+grace_ms = 900
+# voice = "Samantha"
+# rate = 175

@@ -8,6 +8,21 @@ All notable changes to Project VEGA are documented here.
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
+## [0.0.89] — 2026-12-14
+
+### Fixed
+- Stream display/speech now gates on Pydantic AI `FinalResultEvent` so provisional text is not treated as the final answer.
+- Turn text prefers the graph final `result.output` when the raw stream would diverge.
+
+### Added
+- Speech-safe output contract (`display_text` vs speakable chunks).
+- Adaptive local TTS scheduler (fast / slow ack / long fragments) using macOS `say`.
+- TTS disabled by default (`[tts] enabled=false` / `VEGA_TTS`).
+
+### Notes
+- Thinking parts and tool payloads are never spoken.
+- No voice cloning. Mascot / session / logging rotation unchanged.
+
 ## [0.0.88] — 2026-12-14
 
 ### Fixed

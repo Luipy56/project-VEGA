@@ -18,6 +18,7 @@ KIND_TOOL_FAILED = "tool.failed"
 KIND_TURN_COMPLETED = "turn.completed"
 KIND_TURN_CANCELLED = "turn.cancelled"
 KIND_TURN_FAILED = "turn.failed"
+KIND_SPEECH_CHUNK = "assistant.speech.chunk"
 
 
 @dataclass
@@ -75,16 +76,21 @@ class TurnStreamState:
     request_id: str = ""
     tool_state: str = ""
     ttft_ms: float | None = None
+    display_text: str = ""
+    spoken_text: str = ""
     events: list[dict[str, Any]] = field(default_factory=list)
     started_at: float = field(default_factory=time.time)
 
     def snapshot(self) -> dict[str, Any]:
+        display = self.display_text or self.streamed_text
         return {
             "active": self.active,
             "phase": self.phase,
             "ack": self.ack,
             "streamed_text": self.streamed_text,
-            "text": self.streamed_text or self.ack,
+            "display_text": display,
+            "spoken_text": self.spoken_text,
+            "text": display or self.ack,
             "tool": self.tool,
             "tool_status": self.tool_status,
             "request_id": self.request_id,
@@ -163,11 +169,18 @@ def publish(event: ResponseEvent, *, on_event: EventCallback | None = None) -> b
         elif kind == KIND_TEXT_DELTA:
             if event.text:
                 _state.streamed_text += event.text
+                _state.display_text = _state.streamed_text
                 _state.phase = "streaming"
                 if _state.ttft_ms is None:
                     _state.ttft_ms = round(
                         (time.time() - _state.started_at) * 1000.0, 1
                     )
+        elif kind == KIND_SPEECH_CHUNK:
+            if event.text:
+                if _state.spoken_text:
+                    _state.spoken_text += " " + event.text
+                else:
+                    _state.spoken_text = event.text
         elif kind == KIND_TOOL_STARTED:
             _state.tool = event.tool
             _state.tool_status = "started"
@@ -185,8 +198,10 @@ def publish(event: ResponseEvent, *, on_event: EventCallback | None = None) -> b
         elif kind == KIND_TURN_COMPLETED:
             _state.phase = "finalizing"
             _state.active = False
-            if event.text and not _state.streamed_text:
-                _state.streamed_text = event.text
+            if event.text:
+                if not _state.streamed_text:
+                    _state.streamed_text = event.text
+                _state.display_text = event.text
         elif kind in {KIND_TURN_CANCELLED, KIND_TURN_FAILED}:
             _state.phase = "failed" if kind == KIND_TURN_FAILED else "cancelled"
             _state.active = False
