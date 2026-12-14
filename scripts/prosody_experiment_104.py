@@ -156,21 +156,44 @@ def plan_clauses(text: str, *, max_chars: int = 110) -> list[dict]:
         if not sent.strip():
             continue
         parts = re.split(r"(?<=[,;:])\s+", sent)
-        buf = ""
+        # Soft-split long comma-free runs at conjunctions (no meaning change).
+        expanded: list[str] = []
         for part in parts:
+            if len(part) <= max_chars:
+                expanded.append(part)
+                continue
+            soft = re.split(
+                r"\s+(?=(?:and|but|because|until|while|when|which|that)\s+)",
+                part,
+                flags=re.I,
+            )
+            if len(soft) == 1:
+                mid = len(part) // 2
+                sp = part.rfind(" ", 0, mid)
+                if sp < 20:
+                    sp = part.find(" ", mid)
+                if sp > 0:
+                    expanded.extend([part[:sp].strip(), part[sp + 1 :].strip()])
+                else:
+                    expanded.append(part)
+            else:
+                expanded.extend(s.strip() for s in soft if s.strip())
+        buf = ""
+        for part in expanded:
             candidate = (buf + " " + part).strip() if buf else part.strip()
             if buf and len(candidate) > max_chars:
-                clauses.append({"text": buf.strip(), "pause_after_ms": 120, "kind": "clause"})
+                clauses.append(
+                    {"text": buf.strip(), "pause_after_ms": 120, "kind": "clause"}
+                )
                 buf = part.strip()
             else:
                 buf = candidate
         if buf.strip():
-            # sentence-final pause unless already mid-list
-            pause = 320 if re.search(r"[.!?]\s*$", buf) or buf is parts[-1] else 160
-            # restore sentence end pause stronger
-            if re.search(r"[.!?]\x00|[.!?]$", buf) or re.search(r"[.!?]\s*$", sent):
-                pause = 320
-            clauses.append({"text": buf.strip(), "pause_after_ms": pause, "kind": "sentence"})
+            pause = 320 if re.search(r"[.!?]\s*$", sent) else 160
+            clauses.append(
+                {"text": buf.strip(), "pause_after_ms": pause, "kind": "sentence"}
+            )
+
 
     # Restore protected tokens + normalize pauses between non-final
     out: list[dict] = []

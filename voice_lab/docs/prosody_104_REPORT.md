@@ -9,9 +9,9 @@ Voice: `Daniel`. RVC Voice A: `{'index_rate': 0.5, 'protect': 0.5, 'filter_radiu
 ## Variants
 | Variant | rate | chunks | say_s | rvc_s | RVC convert Σs | say pauses | rvc pauses |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| A_baseline | None | 1 | 33.929 | 33.92 | 2.263 | 39 (5160ms) | 18 (3780ms) |
-| B_rate | 160 | 1 | 37.306 | 37.3 | 2.782 | 44 (5900ms) | 22 (4420ms) |
-| C_rate_prosody | 160 | 6 | 37.595 | 37.51 | 3.402 | 43 (6130ms) | 21 (4560ms) |
+| A_baseline | None | 1 | 33.929 | 33.92 | 1.598 | 39 (5160ms) | 18 (3780ms) |
+| B_rate | 160 | 1 | 37.306 | 37.3 | 2.626 | 44 (5900ms) | 23 (4440ms) |
+| C_rate_prosody | 160 | 7 | 37.938 | 37.85 | 3.438 | 47 (6350ms) | 24 (4760ms) |
 
 ## Files
 - `A_baseline` say: `/Users/luipy/Library/Caches/vega-voice-lab/samples/prosody_104/A_baseline_say.wav`

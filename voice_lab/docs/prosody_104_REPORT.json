@@ -15,31 +15,31 @@
       {
         "rate_arg": null,
         "duration_s": 2.94,
-        "gen_s": 0.209,
+        "gen_s": 0.203,
         "wpm_est": 204.1
       },
       {
         "rate_arg": 220,
         "duration_s": 1.852,
-        "gen_s": 0.205,
+        "gen_s": 0.206,
         "wpm_est": 323.9
       },
       {
         "rate_arg": 200,
         "duration_s": 2.165,
-        "gen_s": 0.214,
+        "gen_s": 0.203,
         "wpm_est": 277.2
       },
       {
         "rate_arg": 185,
         "duration_s": 2.627,
-        "gen_s": 0.209,
+        "gen_s": 0.205,
         "wpm_est": 228.4
       },
       {
         "rate_arg": 175,
         "duration_s": 2.94,
-        "gen_s": 0.207,
+        "gen_s": 0.206,
         "wpm_est": 204.1
       },
       {
@@ -51,31 +51,31 @@
       {
         "rate_arg": 160,
         "duration_s": 3.24,
-        "gen_s": 0.208,
+        "gen_s": 0.205,
         "wpm_est": 185.2
       },
       {
         "rate_arg": 150,
         "duration_s": 3.24,
-        "gen_s": 0.207,
+        "gen_s": 0.206,
         "wpm_est": 185.2
       },
       {
         "rate_arg": 145,
         "duration_s": 3.24,
-        "gen_s": 0.207,
+        "gen_s": 0.209,
         "wpm_est": 185.2
       },
       {
         "rate_arg": 135,
         "duration_s": 3.53,
-        "gen_s": 0.21,
+        "gen_s": 0.207,
         "wpm_est": 170.0
       },
       {
         "rate_arg": 125,
         "duration_s": 3.53,
-        "gen_s": 0.211,
+        "gen_s": 0.208,
         "wpm_est": 170.0
       }
     ]
@@ -128,10 +128,16 @@
       "chars": 94
     },
     {
-      "text": "When I speak a long uninterrupted clause without commas the pacing can feel rushed and mechanical because the synthesizer keeps driving forward until the next hard stop.",
+      "text": "When I speak a long uninterrupted clause without commas the pacing can feel rushed and mechanical",
+      "pause_after_ms": 120,
+      "kind": "clause",
+      "chars": 97
+    },
+    {
+      "text": "because the synthesizer keeps driving forward until the next hard stop.",
       "pause_after_ms": 320,
       "kind": "sentence",
-      "chars": 169
+      "chars": 71
     },
     {
       "text": "By contrast, when I name systems, sensors, and schedules in a list,",
@@ -169,10 +175,10 @@
           "text": "I am VEGA, your local assistant on Apple Silicon. Mission status is nominal, memory pressure is within limits, and the voice pipeline is active. When I speak a long uninterrupted clause without commas the pacing can feel rushed and mechanical because the synthesizer keeps driving forward until the next hard stop. By contrast, when I name systems, sensors, and schedules in a list, the commas already create small natural breaks that are easier to follow. Please listen for rhythm, breath, and whether the conversion preserves those pauses after RVC.",
           "chars": 551,
           "pause_after_ms": 0,
-          "say_gen_s": 0.351,
+          "say_gen_s": 0.353,
           "say_duration_s": 33.929,
-          "rvc_convert_s": 2.263,
-          "rvc_convert_wall_s": 2.263,
+          "rvc_convert_s": 1.598,
+          "rvc_convert_wall_s": 1.598,
           "rvc_duration_s": 33.92,
           "say_pauses": {
             "silence_db": -35.0,
@@ -348,8 +354,8 @@
         "pause_median_ms": 250,
         "pause_max_ms": 360
       },
-      "offline_total_gen_s": 3.139,
-      "offline_time_to_first_clause_audio_s": 2.643,
+      "offline_total_gen_s": 2.36,
+      "offline_time_to_first_clause_audio_s": 1.974,
       "note_ttfa": "offline_time_to_first_clause_audio_s is generation time until first chunk WAV exists; not Aqua playback latency."
     },
     "B_rate": {
@@ -368,10 +374,10 @@
           "text": "I am VEGA, your local assistant on Apple Silicon. Mission status is nominal, memory pressure is within limits, and the voice pipeline is active. When I speak a long uninterrupted clause without commas the pacing can feel rushed and mechanical because the synthesizer keeps driving forward until the next hard stop. By contrast, when I name systems, sensors, and schedules in a list, the commas already create small natural breaks that are easier to follow. Please listen for rhythm, breath, and whether the conversion preserves those pauses after RVC.",
           "chars": 551,
           "pause_after_ms": 0,
-          "say_gen_s": 0.38,
+          "say_gen_s": 0.348,
           "say_duration_s": 37.306,
-          "rvc_convert_s": 2.782,
-          "rvc_convert_wall_s": 2.783,
+          "rvc_convert_s": 2.626,
+          "rvc_convert_wall_s": 2.626,
           "rvc_duration_s": 37.3,
           "say_pauses": {
             "silence_db": -35.0,
@@ -430,7 +436,7 @@
           "rvc_pauses": {
             "silence_db": -35.0,
             "min_pause_ms": 40,
-            "pause_count": 22,
+            "pause_count": 23,
             "pauses_ms": [
               190,
               40,
@@ -438,11 +444,12 @@
               40,
               200,
               240,
-              80,
+              70,
               40,
               260,
               40,
-              60,
+              40,
+              50,
               290,
               390,
               50,
@@ -455,8 +462,8 @@
               50,
               80
             ],
-            "pause_total_ms": 4420,
-            "pause_median_ms": 240,
+            "pause_total_ms": 4440,
+            "pause_median_ms": 200,
             "pause_max_ms": 400
           }
         }
@@ -536,7 +543,7 @@
       "rvc_pause_dist": {
         "silence_db": -35.0,
         "min_pause_ms": 40,
-        "pause_count": 22,
+        "pause_count": 23,
         "pauses_ms": [
           190,
           40,
@@ -544,11 +551,12 @@
           40,
           200,
           240,
-          80,
+          70,
           40,
           260,
           40,
-          60,
+          40,
+          50,
           290,
           390,
           50,
@@ -561,12 +569,12 @@
           50,
           80
         ],
-        "pause_total_ms": 4420,
-        "pause_median_ms": 240,
+        "pause_total_ms": 4440,
+        "pause_median_ms": 200,
         "pause_max_ms": 400
       },
-      "offline_total_gen_s": 3.625,
-      "offline_time_to_first_clause_audio_s": 3.207,
+      "offline_total_gen_s": 3.426,
+      "offline_time_to_first_clause_audio_s": 3.005,
       "note_ttfa": "offline_time_to_first_clause_audio_s is generation time until first chunk WAV exists; not Aqua playback latency."
     },
     "C_rate_prosody": {
@@ -592,10 +600,16 @@
           "chars": 94
         },
         {
-          "text": "When I speak a long uninterrupted clause without commas the pacing can feel rushed and mechanical because the synthesizer keeps driving forward until the next hard stop.",
+          "text": "When I speak a long uninterrupted clause without commas the pacing can feel rushed and mechanical",
+          "pause_after_ms": 120,
+          "kind": "clause",
+          "chars": 97
+        },
+        {
+          "text": "because the synthesizer keeps driving forward until the next hard stop.",
           "pause_after_ms": 320,
           "kind": "sentence",
-          "chars": 169
+          "chars": 71
         },
         {
           "text": "By contrast, when I name systems, sensors, and schedules in a list,",
@@ -622,10 +636,10 @@
           "text": "I am VEGA, your local assistant on Apple Silicon.",
           "chars": 49,
           "pause_after_ms": 320,
-          "say_gen_s": 0.227,
+          "say_gen_s": 0.214,
           "say_duration_s": 3.417,
-          "rvc_convert_s": 0.536,
-          "rvc_convert_wall_s": 0.536,
+          "rvc_convert_s": 0.458,
+          "rvc_convert_wall_s": 0.458,
           "rvc_duration_s": 3.4,
           "say_pauses": {
             "silence_db": -35.0,
@@ -661,10 +675,10 @@
           "text": "Mission status is nominal, memory pressure is within limits, and the voice pipeline is active.",
           "chars": 94,
           "pause_after_ms": 320,
-          "say_gen_s": 0.219,
+          "say_gen_s": 0.221,
           "say_duration_s": 6.167,
-          "rvc_convert_s": 0.465,
-          "rvc_convert_wall_s": 0.465,
+          "rvc_convert_s": 0.458,
+          "rvc_convert_wall_s": 0.458,
           "rvc_duration_s": 6.16,
           "say_pauses": {
             "silence_db": -35.0,
@@ -702,33 +716,71 @@
         },
         {
           "i": 2,
-          "text": "When I speak a long uninterrupted clause without commas the pacing can feel rushed and mechanical because the synthesizer keeps driving forward until the next hard stop.",
-          "chars": 169,
-          "pause_after_ms": 320,
-          "say_gen_s": 0.245,
-          "say_duration_s": 10.16,
-          "rvc_convert_s": 0.61,
-          "rvc_convert_wall_s": 0.61,
-          "rvc_duration_s": 10.14,
+          "text": "When I speak a long uninterrupted clause without commas the pacing can feel rushed and mechanical",
+          "chars": 97,
+          "pause_after_ms": 120,
+          "say_gen_s": 0.222,
+          "say_duration_s": 5.829,
+          "rvc_convert_s": 0.356,
+          "rvc_convert_wall_s": 0.356,
+          "rvc_duration_s": 5.82,
           "say_pauses": {
             "silence_db": -35.0,
             "min_pause_ms": 40,
-            "pause_count": 11,
+            "pause_count": 10,
             "pauses_ms": [
               80,
               50,
-              90,
+              80,
               70,
               100,
-              70,
+              60,
               40,
-              100,
               50,
+              60,
+              40
+            ],
+            "pause_total_ms": 630,
+            "pause_median_ms": 60,
+            "pause_max_ms": 100
+          },
+          "rvc_pauses": {
+            "silence_db": -35.0,
+            "min_pause_ms": 40,
+            "pause_count": 2,
+            "pauses_ms": [
+              50,
+              50
+            ],
+            "pause_total_ms": 100,
+            "pause_median_ms": 50,
+            "pause_max_ms": 50
+          }
+        },
+        {
+          "i": 3,
+          "text": "because the synthesizer keeps driving forward until the next hard stop.",
+          "chars": 71,
+          "pause_after_ms": 320,
+          "say_gen_s": 0.212,
+          "say_duration_s": 4.553,
+          "rvc_convert_s": 0.366,
+          "rvc_convert_wall_s": 0.366,
+          "rvc_duration_s": 4.54,
+          "say_pauses": {
+            "silence_db": -35.0,
+            "min_pause_ms": 40,
+            "pause_count": 6,
+            "pauses_ms": [
+              110,
+              40,
+              50,
+              40,
               50,
               110
             ],
-            "pause_total_ms": 810,
-            "pause_median_ms": 70,
+            "pause_total_ms": 400,
+            "pause_median_ms": 50,
             "pause_max_ms": 110
           },
           "rvc_pauses": {
@@ -736,24 +788,24 @@
             "min_pause_ms": 40,
             "pause_count": 3,
             "pauses_ms": [
-              60,
-              50,
+              40,
+              40,
               70
             ],
-            "pause_total_ms": 180,
-            "pause_median_ms": 60,
+            "pause_total_ms": 150,
+            "pause_median_ms": 40,
             "pause_max_ms": 70
           }
         },
         {
-          "i": 3,
+          "i": 4,
           "text": "By contrast, when I name systems, sensors, and schedules in a list,",
           "chars": 67,
           "pause_after_ms": 110,
-          "say_gen_s": 0.216,
+          "say_gen_s": 0.225,
           "say_duration_s": 5.76,
-          "rvc_convert_s": 0.465,
-          "rvc_convert_wall_s": 0.465,
+          "rvc_convert_s": 0.462,
+          "rvc_convert_wall_s": 0.462,
           "rvc_duration_s": 5.74,
           "say_pauses": {
             "silence_db": -35.0,
@@ -790,14 +842,14 @@
           }
         },
         {
-          "i": 4,
+          "i": 5,
           "text": "the commas already create small natural breaks that are easier to follow.",
           "chars": 73,
           "pause_after_ms": 320,
-          "say_gen_s": 0.216,
+          "say_gen_s": 0.211,
           "say_duration_s": 4.375,
-          "rvc_convert_s": 0.798,
-          "rvc_convert_wall_s": 0.799,
+          "rvc_convert_s": 0.698,
+          "rvc_convert_wall_s": 0.698,
           "rvc_duration_s": 4.36,
           "say_pauses": {
             "silence_db": -35.0,
@@ -823,14 +875,14 @@
           }
         },
         {
-          "i": 5,
+          "i": 6,
           "text": "Please listen for rhythm, breath, and whether the conversion preserves those pauses after RVC.",
           "chars": 94,
           "pause_after_ms": 0,
-          "say_gen_s": 0.273,
+          "say_gen_s": 0.222,
           "say_duration_s": 6.327,
-          "rvc_convert_s": 0.528,
-          "rvc_convert_wall_s": 0.528,
+          "rvc_convert_s": 0.64,
+          "rvc_convert_wall_s": 0.64,
           "rvc_duration_s": 6.32,
           "say_pauses": {
             "silence_db": -35.0,
@@ -868,25 +920,25 @@
       "say_out": "/Users/luipy/Library/Caches/vega-voice-lab/samples/prosody_104/C_rate_prosody_say.wav",
       "rvc_out": "/Users/luipy/Library/Caches/vega-voice-lab/samples/prosody_104/C_rate_prosody_rvc.wav",
       "say_info": {
-        "frames": 1804583,
+        "frames": 1821000,
         "rate": 48000,
         "channels": 1,
         "sampwidth": 2,
-        "duration_s": 37.595,
-        "bytes": 3609210
+        "duration_s": 37.938,
+        "bytes": 3642044
       },
       "rvc_info": {
-        "frames": 1800480,
+        "frames": 1816800,
         "rate": 48000,
         "channels": 1,
         "sampwidth": 2,
-        "duration_s": 37.51,
-        "bytes": 3601004
+        "duration_s": 37.85,
+        "bytes": 3633644
       },
       "say_pause_dist": {
         "silence_db": -35.0,
         "min_pause_ms": 40,
-        "pause_count": 43,
+        "pause_count": 47,
         "pauses_ms": [
           220,
           40,
@@ -904,42 +956,46 @@
           410,
           70,
           50,
-          90,
+          80,
           80,
           100,
           60,
-          40,
-          100,
-          40,
-          40,
-          40,
-          40,
-          450,
+          50,
+          70,
+          160,
+          60,
+          50,
           40,
           40,
-          320,
+          50,
+          460,
+          40,
+          40,
+          50,
+          260,
           60,
           270,
           240,
-          60,
-          170,
+          50,
+          180,
           70,
           70,
-          430,
-          290,
+          440,
+          270,
           460,
+          40,
           100,
-          80,
+          60,
           60
         ],
-        "pause_total_ms": 6130,
-        "pause_median_ms": 80,
+        "pause_total_ms": 6350,
+        "pause_median_ms": 70,
         "pause_max_ms": 460
       },
       "rvc_pause_dist": {
         "silence_db": -35.0,
         "min_pause_ms": 40,
-        "pause_count": 21,
+        "pause_count": 24,
         "pauses_ms": [
           190,
           40,
@@ -949,8 +1005,11 @@
           240,
           70,
           330,
-          60,
           50,
+          50,
+          130,
+          40,
+          40,
           390,
           410,
           50,
@@ -963,12 +1022,12 @@
           60,
           90
         ],
-        "pause_total_ms": 4560,
-        "pause_median_ms": 240,
+        "pause_total_ms": 4760,
+        "pause_median_ms": 200,
         "pause_max_ms": 420
       },
-      "offline_total_gen_s": 5.342,
-      "offline_time_to_first_clause_audio_s": 0.779,
+      "offline_total_gen_s": 5.541,
+      "offline_time_to_first_clause_audio_s": 0.687,
       "note_ttfa": "offline_time_to_first_clause_audio_s is generation time until first chunk WAV exists; not Aqua playback latency."
     }
   },
@@ -979,9 +1038,9 @@
       "chunks": 1,
       "say_duration_s": 33.929,
       "rvc_duration_s": 33.92,
-      "rvc_convert_sum_s": 2.263,
-      "offline_gen_s": 3.139,
-      "offline_first_clause_s": 2.643,
+      "rvc_convert_sum_s": 1.598,
+      "offline_gen_s": 2.36,
+      "offline_first_clause_s": 1.974,
       "say_pause_count": 39,
       "rvc_pause_count": 18,
       "say_pause_total_ms": 5160,
@@ -995,29 +1054,29 @@
       "chunks": 1,
       "say_duration_s": 37.306,
       "rvc_duration_s": 37.3,
-      "rvc_convert_sum_s": 2.782,
-      "offline_gen_s": 3.625,
-      "offline_first_clause_s": 3.207,
+      "rvc_convert_sum_s": 2.626,
+      "offline_gen_s": 3.426,
+      "offline_first_clause_s": 3.005,
       "say_pause_count": 44,
-      "rvc_pause_count": 22,
+      "rvc_pause_count": 23,
       "say_pause_total_ms": 5900,
-      "rvc_pause_total_ms": 4420,
+      "rvc_pause_total_ms": 4440,
       "say_wav": "/Users/luipy/Library/Caches/vega-voice-lab/samples/prosody_104/B_rate_say.wav",
       "rvc_wav": "/Users/luipy/Library/Caches/vega-voice-lab/samples/prosody_104/B_rate_rvc.wav"
     },
     {
       "variant": "C_rate_prosody",
       "rate": 160,
-      "chunks": 6,
-      "say_duration_s": 37.595,
-      "rvc_duration_s": 37.51,
-      "rvc_convert_sum_s": 3.402,
-      "offline_gen_s": 5.342,
-      "offline_first_clause_s": 0.779,
-      "say_pause_count": 43,
-      "rvc_pause_count": 21,
-      "say_pause_total_ms": 6130,
-      "rvc_pause_total_ms": 4560,
+      "chunks": 7,
+      "say_duration_s": 37.938,
+      "rvc_duration_s": 37.85,
+      "rvc_convert_sum_s": 3.438,
+      "offline_gen_s": 5.541,
+      "offline_first_clause_s": 0.687,
+      "say_pause_count": 47,
+      "rvc_pause_count": 24,
+      "say_pause_total_ms": 6350,
+      "rvc_pause_total_ms": 4760,
       "say_wav": "/Users/luipy/Library/Caches/vega-voice-lab/samples/prosody_104/C_rate_prosody_say.wav",
       "rvc_wav": "/Users/luipy/Library/Caches/vega-voice-lab/samples/prosody_104/C_rate_prosody_rvc.wav"
     }
