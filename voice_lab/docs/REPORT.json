@@ -1,0 +1,115 @@
+{
+  "version_target": "0.0.97",
+  "hardware": {
+    "chip": "Apple M4 Max",
+    "mem_bytes": 38654705664,
+    "note": "Brief said M4 Pro 32GB; measured M4 Max ~36GB"
+  },
+  "phase0": {
+    "free_mb_start": 10919.6,
+    "swap_start": "total=3072M used~2200M",
+    "disk_free_gi": 810,
+    "ollama_models_at_start": [],
+    "qwen_size_vram_when_loaded": 7735159784
+  },
+  "model": {
+    "source": "https://huggingface.co/InductiveGrub/Vega",
+    "zip_mb": 100,
+    "files": [
+      "Vega.pth",
+      "added_IVF694_Flat_nprobe_1_Vega_v2.index"
+    ],
+    "version": "v2",
+    "sr": 40000,
+    "f0": true,
+    "license": "undeclared on HF; do not redistribute weights in git",
+    "mlx_compat": "compatible via tizee/rvc-mlx-realtime pth->npz/npz auto-convert"
+  },
+  "scenario_a_cold_short": {
+    "audio_s": 2.34,
+    "infer_s": 5.37,
+    "rtf": 2.297,
+    "load_s": 216.27,
+    "sr": 40000,
+    "max_rss_mb": 1952.7
+  },
+  "scenario_a_warm_short": {
+    "audio_s": 2.34,
+    "infer_s": 0.36,
+    "rtf": 0.155,
+    "load_s": 0.22,
+    "sr": 40000,
+    "max_rss_mb": 1274.6
+  },
+  "scenario_b_qwen_resident_short": {
+    "audio_s": 2.34,
+    "infer_s": 1.77,
+    "rtf": 0.756,
+    "load_s": 0.59,
+    "sr": 40000,
+    "max_rss_mb": 1167.5
+  },
+  "scenario_c_rvc": {
+    "audio_s": 6.54,
+    "infer_s": 1.03,
+    "rtf": 0.157,
+    "load_s": 0.3,
+    "sr": 40000,
+    "max_rss_mb": 1307.5
+  },
+  "qwen_tok_s_alone": 92.82,
+  "qwen_tok_s_during_rvc": 85.34,
+  "qwen_slowdown_pct": 8.1,
+  "samples": [
+    "chunk0_rvc.wav",
+    "chunk1_rvc.wav",
+    "chunk2_rvc.wav",
+    "en_long_rvc.wav",
+    "en_long_say.wav",
+    "en_medium_rvc.wav",
+    "en_medium_rvc_scenc.wav",
+    "en_medium_say.wav",
+    "en_short_rvc.wav",
+    "en_short_rvc_scenb.wav",
+    "en_short_rvc_warm.wav",
+    "en_short_say.wav",
+    "es_long_rvc.wav",
+    "es_long_say.wav",
+    "es_medium_rvc.wav",
+    "es_medium_say.wav",
+    "es_short_rvc.wav",
+    "es_short_say.wav"
+  ],
+  "phase3": {
+    "load_s": 0.234,
+    "chunks": [
+      {
+        "chunk": "en_short_say.wav",
+        "convert_s": 0.379,
+        "out_bytes": 187244
+      },
+      {
+        "chunk": "en_medium_say.wav",
+        "convert_s": 0.313,
+        "out_bytes": 523244
+      },
+      {
+        "chunk": "es_short_say.wav",
+        "convert_s": 0.421,
+        "out_bytes": 176044
+      }
+    ]
+  },
+  "recommendation": {
+    "verdict": "keep_as_voice_lab_do_not_default",
+    "reasons": [
+      "Warm RVC-only short infer 0.36s meets <500ms conversion target",
+      "With qwen3.5:9b resident, short infer rose to 1.77s (above ideal; near provisional 1s max only for RVC-alone)",
+      "Concurrent Qwen tok/s drop ~8% (92.8 -> 85.3) acceptable for experiment",
+      "Peak RVC RSS ~1.2-2.0 GB; HuBERT cache ~361MB on disk; no new swap growth observed in benches",
+      "Spanish uses Reed male source; quality needs human listen (EN DOOM-trained model)",
+      "Do not replace macOS say as default; optional adapter only behind flag after human listen"
+    ],
+    "phase4": "standalone lab + config stub only; no production TTS switch"
+  }
+}

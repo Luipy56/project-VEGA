@@ -135,3 +135,9 @@ voice_es = "Mónica"
 # Spoken budget for long answers (no second LLM summarizer).
 max_spoken_sentences = 4
 max_spoken_chars = 480
+
+# Experimental DOOM VEGA RVC (Voice Lab). Off by default. Weights not in git.
+[tts_rvc]
+enabled = false
+# model_dir is outside the repo on homemac:
+# model_dir = "~/Library/Caches/vega-voice-lab/models/Vega_unpacked"

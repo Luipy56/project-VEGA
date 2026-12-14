@@ -4,6 +4,19 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.97] — 2026-12-14
+
+### Added
+- Experimental Voice Lab: offline DOOM VEGA RVC v2 (MLX) conversion PoC (`voice_lab/`).
+- Provenance + measured REPORT under `voice_lab/docs/` (weights stay in `~/Library/Caches/vega-voice-lab/`).
+- `[tts_rvc] enabled = false` config stub. Default TTS remains macOS `say`.
+
+### Notes
+- Warm RVC-only short infer ~0.36s; with `qwen3.5:9b` resident ~1.77s.
+- Concurrent Qwen tok/s drop ~8% in the measured run.
+- Recommendation: keep experimental; do not promote to default production TTS yet.
+- Human speaker listen still required for timbre/intelligibility (especially Spanish).
+
 ## [0.0.96] — 2026-12-14
 
 ### Changed

@@ -49,3 +49,9 @@ version.py.bak
 agent_local_workspace/
 
 artifacts/
+
+# Voice Lab weights/runtime (homemac cache only)
+*.pth
+*.index
+voice_lab/**/*.npz
+voice_lab/**/*.npz
