@@ -125,5 +125,11 @@ chars_per_token = 4
 [tts]
 enabled = false
 grace_ms = 900
+# Fixed override (optional). Prefer language voices below.
 # voice = "Samantha"
+voice_en = "Samantha"
+voice_es = "Mónica"
 # rate = 175
+# Spoken budget for long answers (no second LLM summarizer).
+max_spoken_sentences = 4
+max_spoken_chars = 480

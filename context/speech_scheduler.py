@@ -17,7 +17,11 @@ class TTSConfig:
     enabled: bool = False
     grace_ms: float = 900.0
     voice: str | None = None
+    voice_en: str | None = None
+    voice_es: str | None = None
     rate: int | None = None
+    max_spoken_sentences: int = 4
+    max_spoken_chars: int = 480
 
     @classmethod
     def from_prompt_config(cls, prompt_config: dict[str, Any] | None) -> "TTSConfig":
@@ -28,7 +32,11 @@ class TTSConfig:
             enabled=tts_enabled(prompt_config),
             grace_ms=float(block.get("grace_ms", 900.0) or 900.0),
             voice=(str(block["voice"]) if block.get("voice") else None),
+            voice_en=(str(block["voice_en"]) if block.get("voice_en") else None),
+            voice_es=(str(block["voice_es"]) if block.get("voice_es") else None),
             rate=(int(block["rate"]) if block.get("rate") is not None else None),
+            max_spoken_sentences=int(block.get("max_spoken_sentences", 4) or 4),
+            max_spoken_chars=int(block.get("max_spoken_chars", 480) or 480),
         )
 
 
@@ -64,11 +72,20 @@ class SpeechScheduler:
         self.first_safe_text_ms: float | None = None
         self.first_audio_ms: float | None = None
 
+        self._spoken_sentence_count = 0
+        self._spoken_char_count = 0
+        self._voice_lang = "en"
         if cfg.enabled:
-            if cfg.voice or cfg.rate is not None:
-                from context.tts_local import LocalTTSBackend
+            from context.tts_local import LocalTTSBackend, resolve_voice
 
-                self.queue.backend = LocalTTSBackend(voice=cfg.voice, rate=cfg.rate)
+            voice, lang = resolve_voice(
+                text=user_text,
+                configured=cfg.voice,
+                voice_en=cfg.voice_en,
+                voice_es=cfg.voice_es,
+            )
+            self._voice_lang = lang
+            self.queue.backend = LocalTTSBackend(voice=voice, rate=cfg.rate)
             self.queue.configure_turn(conversation_id=conversation_id, epoch=epoch)
             self.queue.start()
             self._ack_timer = threading.Timer(
@@ -86,6 +103,15 @@ class SpeechScheduler:
         spoken = strip_for_speech(text)
         if not spoken:
             return
+        # Do not re-speak the acknowledgement as part of the answer.
+        last_ack = getattr(self.queue, "_last_ack", "") or ""
+        if kind != "acknowledgement" and last_ack and spoken == last_ack:
+            return
+        if kind != "acknowledgement":
+            if self._spoken_sentence_count >= self.cfg.max_spoken_sentences:
+                return
+            if self._spoken_char_count >= self.cfg.max_spoken_chars:
+                return
         ok = self.queue.enqueue(
             SpeechItem(
                 text=spoken,
@@ -95,8 +121,11 @@ class SpeechScheduler:
                 turn_id=self.turn_id,
             )
         )
+        if ok and kind != "acknowledgement":
+            self._spoken_sentence_count += 1
+            self._spoken_char_count += len(spoken)
         if ok and self.first_audio_ms is None:
-            # Approximate enqueue-as-intent; queue snapshot later has true first_audio.
+            # Enqueue intent; queue snapshot has say-process start.
             self.first_audio_ms = self._elapsed_ms()
 
     def _maybe_speak_ack(self) -> None:
@@ -183,10 +212,15 @@ class SpeechScheduler:
                 else round(self.first_safe_text_ms, 1)
             ),
             "first_audio_ms": snap.get("first_audio_ms"),
+            "first_say_start_ms": snap.get("first_say_start_ms"),
+            "speech_completed_ms": snap.get("speech_completed_ms"),
             "spoken_text": snap.get("spoken_text") or self.safe.spoken_text,
             "display_len": len(self.safe.display_text),
             "final_len": len(self.safe.final_answer_text),
             "provisional_len": len(self.safe.provisional_text),
             "ack_spoken": self._ack_spoken,
             "tool_seen": self._tool_seen,
+            "voice": snap.get("voice"),
+            "voice_lang": self._voice_lang,
+            "spoken_sentence_count": self._spoken_sentence_count,
         }

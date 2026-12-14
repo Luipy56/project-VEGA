@@ -8,6 +8,20 @@ All notable changes to Project VEGA are documented here.
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
+## [0.0.90] — 2026-12-14
+
+### Added
+- Practical voice validation path with ES/EN macOS voice selection (`Mónica` / `Samantha` defaults).
+- Separate TTS timing marks: ack ready, say process start, speech-safe text, generation complete, speech completed.
+- Spoken budget for long answers (sentence/char caps) without a second LLM.
+
+### Changed
+- Acknowledgements are not re-spoken when the final answer repeats the same line.
+
+### Notes
+- TTS remains disabled by default. GUI audible acceptance needs a human listen pass.
+- No mascot changes.
+
 ## [0.0.89] — 2026-12-14
 
 ### Fixed

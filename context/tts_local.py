@@ -12,6 +12,98 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 
+def detect_speech_language(text: str) -> str:
+    """Lightweight ES/EN hint. No second LLM."""
+    low = (text or "").casefold()
+    if not low.strip():
+        return "en"
+    # Spanish markers
+    es_hits = 0
+    for ch in "áéíóúñü¿¡":
+        es_hits += low.count(ch)
+    for w in (
+        " qué ", " que ", " cómo ", " como ", " por qué ", " gracias ",
+        " hola ", " investiga ", " explica ", " tú ", " usted ",
+        " el ", " la ", " los ", " las ", " una ", " unos ",
+    ):
+        if w in f" {low} ":
+            es_hits += 1
+    en_hits = 0
+    for w in (
+        " the ", " what ", " why ", " how ", " please ", " hello ",
+        " investigate ", " explain ", " a ", " an ", " is ",
+    ):
+        if w in f" {low} ":
+            en_hits += 1
+    if es_hits > en_hits:
+        return "es"
+    return "en"
+
+
+def list_installed_voices() -> list[tuple[str, str]]:
+    """Return [(voice_name, locale)] from `say -v ?`."""
+    if not shutil.which("say"):
+        return []
+    try:
+        out = subprocess.check_output(["say", "-v", "?"], stderr=subprocess.STDOUT, text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    rows: list[tuple[str, str]] = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line or "#" not in line:
+            continue
+        left = line.split("#", 1)[0].rstrip()
+        parts = left.rsplit(None, 1)
+        if len(parts) != 2:
+            continue
+        name, loc = parts[0].strip(), parts[1].strip()
+        rows.append((name, loc))
+    return rows
+
+
+def resolve_voice(
+    *,
+    text: str,
+    configured: str | None = None,
+    voice_en: str | None = None,
+    voice_es: str | None = None,
+) -> tuple[str | None, str]:
+    """Pick a macOS voice. Prefer explicit config, else language defaults if installed."""
+    lang = detect_speech_language(text)
+    if configured:
+        return configured, lang
+    installed = {name: loc for name, loc in list_installed_voices()}
+    preferred = []
+    if lang == "es":
+        preferred = [
+            voice_es or "",
+            "Mónica",
+            "Paulina",
+            "Eddy (Spanish (Spain))",
+            "Flo (Spanish (Spain))",
+        ]
+    else:
+        preferred = [
+            voice_en or "",
+            "Samantha",
+            "Kathy",
+            "Flo (English (US))",
+            "Daniel",
+            "Alex",
+        ]
+    for name in preferred:
+        if name and name in installed:
+            return name, lang
+    # locale fallback
+    want = "es_" if lang == "es" else "en_"
+    for name, loc in installed.items():
+        if loc.startswith(want):
+            return name, lang
+    return None, lang
+
+
+
 @dataclass
 class SpeechItem:
     text: str
@@ -30,7 +122,7 @@ class LocalTTSBackend:
         self.voice = voice
         self.rate = rate
         self._proc: subprocess.Popen[Any] | None = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def available(self) -> bool:
         return shutil.which("say") is not None
@@ -45,18 +137,18 @@ class LocalTTSBackend:
         if self.rate is not None:
             cmd.extend(["-r", str(int(self.rate))])
         cmd.append(cleaned)
+        # Stop any prior utterance without nesting Lock (avoid deadlock).
+        self.stop()
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            return False
         with self._lock:
-            self.stop()
-            try:
-                self._proc = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            except OSError:
-                self._proc = None
-                return False
-            proc = self._proc
+            self._proc = proc
         while True:
             if cancel_event is not None and cancel_event.is_set():
                 self.stop()
@@ -100,7 +192,10 @@ class SpeechQueue:
         self._spoken: list[str] = []
         self._seen: set[str] = set()
         self._first_audio_at: float | None = None
+        self._first_say_start_at: float | None = None
+        self._speech_done_at: float | None = None
         self._started_at: float | None = None
+        self._last_ack: str = ""
 
     def configure_turn(self, *, conversation_id: str, epoch: int) -> None:
         with self._lock:
@@ -133,6 +228,8 @@ class SpeechQueue:
             if text in self._seen:
                 return False
             self._seen.add(text)
+            if item.kind == "acknowledgement":
+                self._last_ack = text
             self._q.append(item)
             if self._started_at is None:
                 self._started_at = time.perf_counter()
@@ -146,6 +243,10 @@ class SpeechQueue:
             self._cancel.set()
             self._wake.set()
         self.backend.stop()
+        # Stop current audio, then allow new enqueues without a sticky cancel latch.
+        time.sleep(0.05)
+        with self._lock:
+            self._cancel.clear()
 
     def reset(self, *, reason: str = "reset") -> None:
         del reason
@@ -154,7 +255,10 @@ class SpeechQueue:
             self._spoken.clear()
             self._seen.clear()
             self._first_audio_at = None
+            self._first_say_start_at = None
+            self._speech_done_at = None
             self._started_at = None
+            self._last_ack = ""
             self._cancel.clear()
 
     def new_conversation(self, *, conversation_id: str, epoch: int) -> None:
@@ -163,19 +267,23 @@ class SpeechQueue:
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
+            def _ms(mark: float | None) -> float | None:
+                if mark is None or self._started_at is None:
+                    return None
+                return round((mark - self._started_at) * 1000.0, 1)
+
             return {
                 "queued": len(self._q),
                 "spoken_count": len(self._spoken),
                 "spoken_text": " ".join(self._spoken),
-                "first_audio_ms": (
-                    None
-                    if self._first_audio_at is None or self._started_at is None
-                    else round((self._first_audio_at - self._started_at) * 1000.0, 1)
-                ),
+                "first_audio_ms": _ms(self._first_audio_at),
+                "first_say_start_ms": _ms(self._first_say_start_at),
+                "speech_completed_ms": _ms(self._speech_done_at),
                 "epoch": self._epoch,
                 "conversation_id": self._conversation_id,
                 "backend": self.backend.name,
                 "available": self.backend.available(),
+                "voice": getattr(self.backend, "voice", None),
             }
 
     def _loop(self) -> None:
@@ -197,12 +305,17 @@ class SpeechQueue:
                     continue
                 if item.conversation_id and item.epoch != epoch:
                     continue
+                now = time.perf_counter()
+                if self._first_say_start_at is None:
+                    self._first_say_start_at = now
                 if self._first_audio_at is None:
-                    self._first_audio_at = time.perf_counter()
+                    # Best-effort: process start is the earliest measurable audio proxy.
+                    self._first_audio_at = now
                 ok = self.backend.speak(item.text, cancel_event=self._cancel)
-                if ok:
-                    with self._lock:
+                with self._lock:
+                    if ok:
                         self._spoken.append(item.text)
+                    self._speech_done_at = time.perf_counter()
                 if self._cancel.is_set():
                     break
 
