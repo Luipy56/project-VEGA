@@ -4,6 +4,18 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.104] — 2026-12-14
+
+### Changed
+- English DOOM RVC uses Prosody B speaking rate (`[tts_rvc] say_rate_en = 160`) whenever RVC is enabled.
+- No C-style artificial clause segmentation or inserted pauses.
+
+### Notes
+- Voice A RVC params unchanged (`index_rate=0.5`, `protect=0.5`, `filter_radius=3`).
+- Spanish stays native macOS `say` (scheduler rate / system default).
+- RVC remains opt-in (`[tts_rvc] enabled` / `VEGA_TTS_RVC`).
+
+
 ## [0.0.103] — 2026-12-14
 
 ### Fixed

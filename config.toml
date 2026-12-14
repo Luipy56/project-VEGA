@@ -142,6 +142,8 @@ max_spoken_chars = 480
 [tts_rvc]
 enabled = false
 voice_en_source = "Daniel"
+# Prosody B (approved): English say→RVC source rate only. Spanish ignores this.
+say_rate_en = 160
 pitch = 0
 index_rate = 0.5
 protect = 0.5

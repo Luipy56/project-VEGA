@@ -62,6 +62,33 @@ class RvcFlagTests(unittest.TestCase):
         self.assertIsInstance(be, LocalTTSBackend)
         self.assertEqual(be.name, "macos_say")
 
+    def test_prosody_b_rate_default(self) -> None:
+        cfg = rvc_config({"tts_rvc": {"enabled": True}})
+        self.assertEqual(cfg["say_rate_en"], 160)
+        be = make_tts_backend(
+            prompt_config={"tts_rvc": {"enabled": True}},
+            voice="Daniel",
+            rate=None,
+            voice_en="Daniel",
+            voice_es="Mónica",
+        )
+        self.assertIsInstance(be, DoomRvcBackend)
+        self.assertEqual(be.rate_en, 160)
+        # Spanish path keeps scheduler rate (None), not forced to 160.
+        self.assertIsNone(be.rate_es)
+
+    def test_prosody_b_rate_override(self) -> None:
+        be = make_tts_backend(
+            prompt_config={"tts_rvc": {"enabled": True, "say_rate_en": 145}},
+            voice="Daniel",
+            rate=175,
+            voice_en="Daniel",
+            voice_es="Mónica",
+        )
+        assert isinstance(be, DoomRvcBackend)
+        self.assertEqual(be.rate_en, 145)
+        self.assertEqual(be.rate_es, 175)
+
     def test_factory_returns_rvc_when_enabled(self) -> None:
         be = make_tts_backend(
             prompt_config={"tts_rvc": {"enabled": True}},

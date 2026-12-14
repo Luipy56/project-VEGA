@@ -101,3 +101,9 @@ Identical source: `en_short_say.wav` (~230 KB).
 
 Swap used stayed ~2179 MB (no new growth in this run). Full JSON: `voice_lab/docs/rvc_qwen_bench_103.json`.
 
+
+
+## Prosody B (0.0.104)
+
+When English RVC is enabled, source `say` uses **`say_rate_en = 160`** (approved Prosody B).
+Spanish native TTS is unchanged. No artificial clause pauses.

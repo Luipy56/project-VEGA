@@ -29,6 +29,8 @@ DEFAULT_INDEX = (
 )
 DEFAULT_RVC_ROOT = DEFAULT_CACHE / "rvc-mlx-realtime"
 DEFAULT_EN_SOURCE_VOICE = "Daniel"
+# Prosody B (human-approved): macOS say -r 160 for EN→RVC source only.
+DEFAULT_EN_SAY_RATE = 160
 
 _WORKER_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "rvc_warm_worker.py"
 
@@ -60,6 +62,11 @@ def rvc_config(prompt_config: dict[str, Any] | None = None) -> dict[str, Any]:
         "rvc_root": str(Path(root).expanduser()),
         "voice_en_source": str(
             block.get("voice_en_source") or DEFAULT_EN_SOURCE_VOICE
+        ),
+        "say_rate_en": int(
+            block["say_rate_en"]
+            if block.get("say_rate_en") is not None
+            else DEFAULT_EN_SAY_RATE
         ),
         "pitch": int(block.get("pitch", 0) or 0),
         "index_rate": float(block.get("index_rate", 0.5) or 0.5),
@@ -280,14 +287,18 @@ class DoomRvcBackend:
         voice_es: str | None = None,
     ) -> None:
         self.cfg = cfg
-        self.rate = rate
+        # EN RVC always uses Prosody B rate from [tts_rvc] (default 160).
+        # Spanish native say keeps the scheduler/global rate (may be None).
+        self.rate_en = int(cfg.get("say_rate_en") or DEFAULT_EN_SAY_RATE)
+        self.rate_es = rate
+        self.rate = self.rate_en  # back-compat for tests/snapshots
         self.voice_en_source = (
             voice_en_source or cfg.get("voice_en_source") or DEFAULT_EN_SOURCE_VOICE
         )
         self.voice_es = voice_es
         self.voice = voice  # display / resolve hint
-        self._say_en = LocalTTSBackend(voice=self.voice_en_source, rate=rate)
-        self._say_es = LocalTTSBackend(voice=voice_es or voice, rate=rate)
+        self._say_en = LocalTTSBackend(voice=self.voice_en_source, rate=self.rate_en)
+        self._say_es = LocalTTSBackend(voice=voice_es or voice, rate=self.rate_es)
         self._play_lock = threading.RLock()
         self._play_proc: subprocess.Popen[Any] | None = None
         self._holder = get_rvc_holder()
@@ -358,7 +369,7 @@ class DoomRvcBackend:
             _say_to_wav(
                 text=cleaned,
                 voice=self.voice_en_source,
-                rate=self.rate,
+                rate=self.rate_en,
                 out_wav=src,
             )
             if cancel_event is not None and cancel_event.is_set():
@@ -392,6 +403,7 @@ def make_tts_backend(
         return LocalTTSBackend(voice=voice, rate=rate)
     cfg = rvc_config(prompt_config)
     en_source = cfg.get("voice_en_source") or voice_en or DEFAULT_EN_SOURCE_VOICE
+    # rate arg is only for Spanish / non-RVC paths; EN uses cfg say_rate_en.
     return DoomRvcBackend(
         cfg=cfg,
         voice=voice,
