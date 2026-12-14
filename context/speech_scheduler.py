@@ -94,7 +94,7 @@ class SpeechScheduler:
         self._voice_lang = "en"
         if cfg.enabled:
             from context.tts_local import resolve_voice
-            from context.tts_rvc import make_tts_backend
+            from context.tts_qwen3 import make_tts_backend
             from listen.listening_gate import configure_listening_gate_from_tts_config
 
             configure_listening_gate_from_tts_config(
@@ -112,7 +112,7 @@ class SpeechScheduler:
                 voice_es=cfg.voice_es,
             )
             self._voice_lang = lang
-            # RVC loads only when [tts_rvc] enabled; ES stays native say.
+            # Qwen3 > RVC > say; ES stays native say. Backends load only when enabled.
             self.queue.backend = make_tts_backend(
                 prompt_config=cfg.prompt_config,
                 voice=voice,

@@ -4,6 +4,19 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.105] — 2026-12-14
+
+### Added
+- Experimental English-only native Qwen3-TTS 1.7B Base 8-bit adapter (`context/tts_qwen3.py`), opt-in via `[tts_qwen3]` / `VEGA_TTS_QWEN3`.
+- Warm MLX worker (`scripts/qwen3_tts_warm_worker.py`) with configurable idle unload; SpeechScheduler selects Qwen3 > RVC > say.
+- EN failure falls back once to DOOM RVC Voice A + Prosody B (then say); never double-plays. Spanish stays native `say`.
+- Automated accept: `scripts/accept_aqua_qwen3_105.py`; docs `docs/tts_qwen3_105.md`.
+
+### Notes
+- Disabled by default. Uses approved `excerpt_01` reference only (`excerpt_03` rejected).
+- No Prosody C segmentation. Sentence streaming remains SpeechQueue / speech_safe.
+- Branch `wt/qwen3tts-aqua-105` only — do not merge into dirty main / installed VEGA.app until human Aqua listen.
+
 ## [0.0.104] — 2026-12-14
 
 ### Changed

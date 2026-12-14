@@ -206,7 +206,7 @@ class SchedulerWiringTests(unittest.TestCase):
 
         q = SpeechQueue()
         with mock.patch(
-            "context.tts_rvc.make_tts_backend",
+            "context.tts_qwen3.make_tts_backend",
             return_value=LocalTTSBackend(voice="Daniel"),
         ) as factory:
             with mock.patch(

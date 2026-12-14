@@ -155,3 +155,21 @@ keep_warm = true
 # model_path = "~/Library/Caches/vega-voice-lab/models/Vega_unpacked/Vega.pth"
 # index_path = "~/Library/Caches/vega-voice-lab/models/Vega_unpacked/added_IVF694_Flat_nprobe_1_Vega_v2.index"
 # rvc_root = "~/Library/Caches/vega-voice-lab/rvc-mlx-realtime"
+
+# Experimental native Qwen3-TTS (Voice Lab). Off by default. Weights not in git.
+# English only when enabled; Spanish always uses native macOS say.
+# Takes priority over [tts_rvc] when both are enabled (do not warm both).
+# Env override: VEGA_TTS_QWEN3=1|0
+[tts_qwen3]
+enabled = false
+model_id = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
+# Approved ref (excerpt_01). Do not use excerpt_03.
+# ref_audio = "~/Library/Caches/vega-voice-lab/refs/excerpt_01.wav"
+# ref_text_path = "~/Library/Caches/vega-voice-lab/refs/excerpt_01.txt"
+# python_path = "~/Library/Caches/vega-voice-lab/qwen3-tts/env/.venv/bin/python"
+temperature = 0.3
+repetition_penalty = 1.3
+keep_warm = true
+idle_unload_s = 120
+fallback_rvc = true
+
