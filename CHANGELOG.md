@@ -8,6 +8,18 @@ All notable changes to Project VEGA are documented here.
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
+## [0.0.95] — 2026-12-14
+
+### Fixed
+- Self-listening protection is turn-scoped: the gate no longer releases on transient TTS queue-idle between sentence fragments.
+- Delayed Apple Speech finals after TTS ends are dropped via contaminated `session_id` ceiling, not by lengthening the resume delay alone.
+- One recognition flush (`stop`/`start` on the Apple helper) runs once at the end of the complete TTS turn.
+
+### Notes
+- Root cause of 0.0.94 speaker failure: gate released ~400 ms after `say` exit while Apple silence finals often arrive ~1 s later with wake words from VEGA's own speech.
+- Human Aqua speaker acceptance remains pending. TTS stays off by default.
+- Not AEC. No voice barge-in while speaking.
+
 ## [0.0.94] — 2026-12-14
 
 ### Added

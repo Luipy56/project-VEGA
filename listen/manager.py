@@ -127,6 +127,12 @@ class AlwaysListenManager:
             end_silence_ms=silence_seconds * 1000.0,
             on_event=self._on_event,
         )
+        try:
+            from listen.listening_gate import get_listening_gate
+
+            get_listening_gate().add_end_turn_hook(self._on_tts_speaking_turn_end)
+        except Exception:
+            pass
 
     def _active(self):
         return self._whisper if self.engine == "whisper" else self._apple
@@ -497,9 +503,9 @@ class AlwaysListenManager:
             text = str(event.get("text") or "").strip()
             if not text:
                 return
-            # Half-duplex: while VEGA TTS is playing (or in resume delay), drop
-            # transcriptions before wake / Extended / ambient / Maestro.
-            if self._listening_gate_should_drop(et, text):
+            # Half-duplex: while VEGA TTS is playing (or stale echo session),
+            # drop transcriptions before wake / Extended / ambient / Maestro.
+            if self._listening_gate_should_drop(et, text, event):
                 return
             # Whisper emits finals only; Apple may emit partials for UI.
             self.last_text = text
@@ -724,24 +730,58 @@ class AlwaysListenManager:
         self._extended_watch = t
         t.start()
 
-    def _listening_gate_should_drop(self, event_type: str, text: str) -> bool:
+    def _listening_gate_should_drop(
+        self, event_type: str, text: str, event: dict[str, Any] | None = None
+    ) -> bool:
         """True when self-listening protection must discard this transcription."""
         try:
             from listen.listening_gate import get_listening_gate
 
             gate = get_listening_gate()
-            if not gate.should_drop_transcription():
+            session_id = None if not event else event.get("session_id")
+            # Always record sessions observed while the speaking turn is open.
+            if session_id is not None:
+                gate.note_recognition_session(session_id)
+            if not gate.should_drop_transcription(session_id=session_id):
                 return False
             gate.record_drop(
                 event_type=event_type,
                 text_len=len(text or ""),
                 reason="tts_playback",
+                session_id=session_id,
             )
             # Stale wake arm from echo must not fire after release.
             self._clear_wake_arm()
             return True
         except Exception:
             return False
+
+    def _on_tts_speaking_turn_end(self, reason: str) -> None:
+        """One recognition flush at end of the complete TTS turn (not per fragment)."""
+        self._clear_wake_arm()
+        self._generation += 1
+        flushed = False
+        if self.enabled and not self._stopping and self.engine == "apple":
+            try:
+                flushed = bool(self._apple.restart_recognition())
+            except Exception as exc:  # noqa: BLE001
+                log_event(
+                    "always",
+                    "listening_gate.recognition_flush_failed",
+                    level="WARNING",
+                    reason=reason,
+                    error=str(exc),
+                    engine=self.engine,
+                )
+        log_event(
+            "always",
+            "listening_gate.recognition_flushed",
+            level="INFO",
+            reason=reason,
+            flushed=flushed,
+            generation=self._generation,
+            engine=self.engine,
+        )
 
     def invalidate_recognition(self, *, reason: str = "invalidate") -> None:
         """Drop stale wake/Extended state after New Conversation or TTS recovery."""
@@ -753,6 +793,11 @@ class AlwaysListenManager:
             get_listening_gate().force_release(reason=reason)
         except Exception:
             pass
+        if self.enabled and not self._stopping and self.engine == "apple":
+            try:
+                self._apple.restart_recognition()
+            except Exception:
+                pass
         log_event(
             "always",
             "listening_gate.recognition_invalidated",

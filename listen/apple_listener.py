@@ -126,6 +126,41 @@ class AppleListenerProcess:
             except Exception:
                 pass
 
+    def restart_recognition(self) -> bool:
+        """One-shot recognition flush without killing the helper process.
+
+        Sends soft ``stop`` then ``start`` so SFSpeechRecognizer begins a new
+        session id. Used once at the end of a TTS speaking turn so delayed
+        finals from the echo session cannot reach wake routing.
+        """
+        with self._lock:
+            proc = self._proc
+            if not proc or proc.poll() is not None or not proc.stdin:
+                return False
+            try:
+                proc.stdin.write("stop\n")
+                proc.stdin.flush()
+            except Exception:
+                return False
+        time.sleep(0.05)
+        with self._lock:
+            proc = self._proc
+            if not proc or proc.poll() is not None or not proc.stdin:
+                return False
+            try:
+                proc.stdin.write("start\n")
+                proc.stdin.flush()
+            except Exception:
+                return False
+        log_event(
+            "listener_proc",
+            "listener.recognition_flushed",
+            level="INFO",
+            child_pid=proc.pid,
+            reason="tts_turn_end",
+        )
+        return True
+
     def shutdown(self) -> None:
         self.stop()
 

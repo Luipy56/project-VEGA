@@ -127,10 +127,11 @@ class ListeningGate094Tests(unittest.TestCase):
 
     def test_06_adjacent_chunks_no_listen_gap(self) -> None:
         self.gate.activate(reason="chunk1")
-        self.gate.schedule_release(reason="between")
-        # Next chunk cancels pending release.
+        # 0.0.95: queue-idle between fragments must NOT end the turn.
+        self.gate.note_queue_idle(reason="between")
         self.gate.note_playback_activity(reason="chunk2")
         self.assertTrue(self.gate.is_suppressing())
+        self.assertTrue(self.gate.snapshot()["turn_open"])
         self.assertFalse(self.gate.snapshot()["release_pending"])
         self._final("VEGA should stay gated")
         self.assertEqual(self.commands, [])

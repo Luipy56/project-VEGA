@@ -196,11 +196,14 @@ class SpeechQueue:
         self._speech_done_at: float | None = None
         self._started_at: float | None = None
         self._last_ack: str = ""
+        self._speaking = False
+        self._speech_turn_complete = False
 
     def configure_turn(self, *, conversation_id: str, epoch: int) -> None:
         with self._lock:
             self._conversation_id = conversation_id
             self._epoch = epoch
+            self._speech_turn_complete = False
 
     def start(self) -> None:
         with self._lock:
@@ -259,11 +262,19 @@ class SpeechQueue:
         except Exception:
             pass
 
-    def _gate_schedule_release(self, *, reason: str) -> None:
+    def _gate_note_queue_idle(self, *, reason: str) -> None:
         try:
             from listen.listening_gate import get_listening_gate
 
-            get_listening_gate().schedule_release(reason=reason)
+            get_listening_gate().note_queue_idle(reason=reason)
+        except Exception:
+            pass
+
+    def _gate_end_turn(self, *, reason: str) -> None:
+        try:
+            from listen.listening_gate import get_listening_gate
+
+            get_listening_gate().end_turn(reason=reason)
         except Exception:
             pass
 
@@ -275,9 +286,20 @@ class SpeechQueue:
         except Exception:
             pass
 
+    def mark_speech_turn_complete(self, *, reason: str = "scheduler_complete") -> None:
+        """Scheduler finished enqueueing; end gate only after the queue drains."""
+        with self._lock:
+            self._speech_turn_complete = True
+            drained = (not self._q) and (not self._speaking) and (not self._cancel.is_set())
+        if drained:
+            self._gate_end_turn(reason=reason)
+        else:
+            self._wake.set()
+
     def cancel(self) -> None:
         with self._lock:
             self._q.clear()
+            self._speech_turn_complete = True
             self._cancel.set()
             self._wake.set()
         self.backend.stop()
@@ -285,6 +307,7 @@ class SpeechQueue:
         time.sleep(0.05)
         with self._lock:
             self._cancel.clear()
+            self._speaking = False
         self._gate_force_release(reason="tts_cancel")
 
     def reset(self, *, reason: str = "reset") -> None:
@@ -298,6 +321,8 @@ class SpeechQueue:
             self._started_at = None
             self._last_ack = ""
             self._cancel.clear()
+            self._speaking = False
+            self._speech_turn_complete = False
         self._gate_force_release(reason=f"tts_reset:{reason}")
 
     def new_conversation(self, *, conversation_id: str, epoch: int) -> None:
@@ -356,6 +381,8 @@ class SpeechQueue:
                 self._gate_note_activity()
                 ok = False
                 speak_error = False
+                with self._lock:
+                    self._speaking = True
                 try:
                     ok = self.backend.speak(item.text, cancel_event=self._cancel)
                 except Exception:
@@ -363,10 +390,12 @@ class SpeechQueue:
                     # Never leave Always Listening gated after a TTS crash.
                     self._gate_force_release(reason="tts_speak_exception")
                 with self._lock:
+                    self._speaking = False
                     if ok:
                         self._spoken.append(item.text)
                     self._speech_done_at = time.perf_counter()
                     more = bool(self._q) and not self._cancel.is_set()
+                    turn_done = bool(self._speech_turn_complete) and not more
                 if self._cancel.is_set():
                     self._gate_force_release(reason="tts_cancelled_mid_speak")
                     break
@@ -374,12 +403,18 @@ class SpeechQueue:
                     # Drain remaining items for this turn; listening already restored.
                     with self._lock:
                         self._q.clear()
+                        self._speech_turn_complete = False
                     break
                 if more:
                     self._gate_note_activity()
+                elif turn_done:
+                    # Full assistant turn finished playing — close gate once.
+                    with self._lock:
+                        self._speech_turn_complete = False
+                    self._gate_end_turn(reason="ok" if ok else "speak_failed")
                 else:
-                    # Queue drained after this utterance — start resume delay.
-                    self._gate_schedule_release(
+                    # Queue idle between incremental fragments: keep gate open.
+                    self._gate_note_queue_idle(
                         reason="ok" if ok else "speak_failed"
                     )
 

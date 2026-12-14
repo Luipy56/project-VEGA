@@ -1,29 +1,39 @@
-"""Half-duplex self-listening protection for Always Listening.
+"""Half-duplex self-listening protection (turn-scoped).
 
-While VEGA TTS is playing, transcription delivery is gated in Python before
-wake-word / Extended / ambient-buffer / command routing. The Apple Speech
-subprocess may keep running; this module does not stop or restart it.
+0.0.94 released the gate 400 ms after the TTS *queue* went idle. Apple Speech
+often finalizes echo ~1 s after audio ends, so wake words in VEGA's own speech
+leaked through after release.
+
+0.0.95 keeps the gate open for the full assistant speaking turn (not per
+queue-idle gap), then:
+
+1. Records contaminated Apple ``session_id`` values seen while speaking.
+2. Optionally flushes recognition once at turn end (callback hook).
+3. Drops delayed callbacks whose ``session_id`` is still contaminated, even
+   after the resume delay.
 """
 
 from __future__ import annotations
 
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from listen.logging_util import log_event
 
 DEFAULT_RESUME_DELAY_MS = 400
 
+EndTurnHook = Callable[[str], None]
+
 
 class ListeningGate:
-    """Transcription delivery gate driven by real TTS playback lifecycle."""
+    """Transcription delivery gate driven by a TTS *speaking turn*."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._protection_enabled = True
         self._resume_delay_ms = DEFAULT_RESUME_DELAY_MS
-        self._active = False
+        self._turn_open = False
         self._release_timer: threading.Timer | None = None
         self._generation = 0
         self._speaking_generation = 0
@@ -32,6 +42,10 @@ class ListeningGate:
         self._activated_at: float | None = None
         self._drop_count = 0
         self._last_drop_log = 0.0
+        self._blocked_sessions: set[int] = set()
+        self._session_ceiling: int | None = None
+        self._end_turn_hooks: list[EndTurnHook] = []
+        self._timeline: list[dict[str, Any]] = []
 
     def configure(
         self,
@@ -49,12 +63,27 @@ class ListeningGate:
                     delay = DEFAULT_RESUME_DELAY_MS
                 self._resume_delay_ms = max(0, min(5000, delay))
 
+    def add_end_turn_hook(self, hook: EndTurnHook) -> None:
+        with self._lock:
+            if hook not in self._end_turn_hooks:
+                self._end_turn_hooks.append(hook)
+
+    def set_end_turn_hook(self, hook: EndTurnHook | None) -> None:
+        """Replace hooks with a single listener (AlwaysListenManager)."""
+        with self._lock:
+            self._end_turn_hooks = [] if hook is None else [hook]
+
+    def clear_end_turn_hooks(self) -> None:
+        with self._lock:
+            self._end_turn_hooks.clear()
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
                 "protection_enabled": self._protection_enabled,
                 "resume_delay_ms": self._resume_delay_ms,
-                "active": self._active,
+                "turn_open": self._turn_open,
+                "active": self._turn_open,
                 "suppressing": self._suppressing_unlocked(),
                 "generation": self._generation,
                 "speaking_generation": self._speaking_generation,
@@ -62,12 +91,31 @@ class ListeningGate:
                 "interaction_id": self._interaction_id,
                 "drop_count": self._drop_count,
                 "release_pending": self._release_timer is not None,
+                "session_ceiling": self._session_ceiling,
+                "blocked_session_count": len(self._blocked_sessions),
             }
+
+    def timeline_snapshot(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self._timeline[-80:])
+
+    def _mark(self, event: str, **fields: Any) -> None:
+        row = {
+            "t_mono": round(time.monotonic(), 4),
+            "event": event,
+            "generation": self._generation,
+            "speaking_generation": self._speaking_generation,
+            "turn_open": self._turn_open,
+            **fields,
+        }
+        self._timeline.append(row)
+        if len(self._timeline) > 200:
+            self._timeline = self._timeline[-120:]
 
     def _suppressing_unlocked(self) -> bool:
         if not self._protection_enabled:
             return False
-        return self._active or self._release_timer is not None
+        return self._turn_open or self._release_timer is not None
 
     def is_suppressing(self) -> bool:
         with self._lock:
@@ -82,29 +130,29 @@ class ListeningGate:
             except Exception:
                 pass
 
-    def activate(
+    def begin_turn(
         self,
         *,
         reason: str,
         conversation_id: str = "",
         interaction_id: str = "",
     ) -> bool:
-        """Arm the gate before audio starts. Safe to call for adjacent chunks."""
+        """Open (or keep) the speaking-turn gate. Idempotent within a turn."""
         with self._lock:
             if not self._protection_enabled:
                 return False
             self._cancel_timer_unlocked()
-            already = self._active
             if conversation_id:
                 self._conversation_id = conversation_id
             if interaction_id:
                 self._interaction_id = interaction_id
-            if not already:
-                self._active = True
+            if not self._turn_open:
+                self._turn_open = True
                 self._generation += 1
                 self._speaking_generation = self._generation
                 self._activated_at = time.monotonic()
                 self._drop_count = 0
+                self._mark("listening_gate.activated", reason=reason)
                 log_event(
                     "voice",
                     "listening_gate.activated",
@@ -114,26 +162,100 @@ class ListeningGate:
                     conversation_id=self._conversation_id or None,
                     interaction_id=self._interaction_id or None,
                 )
+            else:
+                self._mark("listening_gate.turn_hold", reason=reason)
             return True
 
+    # Back-compat name used by SpeechQueue 0.0.94 call sites.
+    def activate(
+        self,
+        *,
+        reason: str,
+        conversation_id: str = "",
+        interaction_id: str = "",
+    ) -> bool:
+        return self.begin_turn(
+            reason=reason,
+            conversation_id=conversation_id,
+            interaction_id=interaction_id,
+        )
+
     def note_playback_activity(self, *, reason: str = "chunk") -> None:
-        """Keep the gate active across adjacent sentence fragments."""
+        """Fragment activity: cancel any premature release; keep turn open."""
         with self._lock:
-            if not self._protection_enabled or not self._active:
+            if not self._protection_enabled or not self._turn_open:
                 return
             self._cancel_timer_unlocked()
-            del reason
+            self._mark("listening_gate.chunk_hold", reason=reason)
 
-    def schedule_release(self, *, reason: str) -> None:
-        """After final audio, wait resume_delay_ms then release."""
+    def note_queue_idle(self, *, reason: str = "queue_idle") -> None:
+        """Queue drained but speaking turn may still be open — do *not* release."""
+        with self._lock:
+            if not self._turn_open:
+                return
+            self._cancel_timer_unlocked()
+            self._mark("listening_gate.queue_idle_hold", reason=reason)
+            log_event(
+                "voice",
+                "listening_gate.queue_idle_hold",
+                level="DEBUG",
+                reason=reason,
+                generation=self._speaking_generation,
+                conversation_id=self._conversation_id or None,
+                interaction_id=self._interaction_id or None,
+                rate_limit_s=1.0,
+            )
+
+    def note_recognition_session(self, session_id: Any) -> None:
+        """Record Apple session ids observed during the speaking turn."""
+        try:
+            sid = int(session_id)
+        except (TypeError, ValueError):
+            return
         with self._lock:
             if not self._protection_enabled:
                 return
-            if not self._active and self._release_timer is None:
+            if not (self._turn_open or self._release_timer is not None):
+                return
+            self._blocked_sessions.add(sid)
+            if self._session_ceiling is None or sid > self._session_ceiling:
+                self._session_ceiling = sid
+
+    def end_turn(self, *, reason: str) -> None:
+        """Close the speaking turn: flush hook, then schedule resume delay."""
+        hooks: list[EndTurnHook] = []
+        with self._lock:
+            if not self._protection_enabled:
+                return
+            if not self._turn_open and self._release_timer is None:
                 return
             self._cancel_timer_unlocked()
+            # Turn is closing: stay suppressing until delay fires.
+            self._turn_open = False
+            self._mark("listening_gate.turn_ended", reason=reason)
+            log_event(
+                "voice",
+                "listening_gate.turn_ended",
+                level="INFO",
+                reason=reason,
+                generation=self._speaking_generation,
+                session_ceiling=self._session_ceiling,
+                blocked_session_count=len(self._blocked_sessions),
+                conversation_id=self._conversation_id or None,
+                interaction_id=self._interaction_id or None,
+            )
+            hooks = list(self._end_turn_hooks)
             delay_s = self._resume_delay_ms / 1000.0
             gen = self._speaking_generation
+
+        for hook in hooks:
+            try:
+                hook(reason)
+            except Exception:
+                pass
+
+        with self._lock:
+            self._cancel_timer_unlocked()
             log_event(
                 "voice",
                 "listening_gate.release_scheduled",
@@ -144,6 +266,11 @@ class ListeningGate:
                 conversation_id=self._conversation_id or None,
                 interaction_id=self._interaction_id or None,
             )
+            self._mark(
+                "listening_gate.release_scheduled",
+                reason=reason,
+                delay_ms=self._resume_delay_ms,
+            )
 
             def _fire() -> None:
                 self._release(reason=f"delay:{reason}", expected_generation=gen)
@@ -151,24 +278,41 @@ class ListeningGate:
             t = threading.Timer(delay_s, _fire)
             t.daemon = True
             self._release_timer = t
-            # Keep suppressing until timer fires (active may stay True).
             t.start()
+
+    def schedule_release(self, *, reason: str) -> None:
+        """Deprecated 0.0.94 API — maps to end_turn (turn-scoped close)."""
+        self.end_turn(reason=reason)
 
     def force_release(self, *, reason: str) -> None:
         """Immediate release (cancel / failure / new conversation / TTS off)."""
+        hooks: list[EndTurnHook] = []
         with self._lock:
             self._cancel_timer_unlocked()
+            if self._turn_open:
+                self._turn_open = False
+                hooks = list(self._end_turn_hooks)
+        for hook in hooks:
+            try:
+                hook(reason)
+            except Exception:
+                pass
         self._release(reason=reason, expected_generation=None)
 
     def _release(self, *, reason: str, expected_generation: int | None) -> None:
         with self._lock:
             if expected_generation is not None and expected_generation != self._speaking_generation:
                 return
-            was = self._active or self._release_timer is not None
+            was = self._turn_open or self._release_timer is not None
             self._cancel_timer_unlocked()
-            self._active = False
-            if was:
+            self._turn_open = False
+            if was or reason.startswith("delay:") or reason.startswith("tts_"):
                 self._generation += 1
+                self._mark(
+                    "listening_gate.released",
+                    reason=reason,
+                    session_ceiling=self._session_ceiling,
+                )
                 log_event(
                     "voice",
                     "listening_gate.released",
@@ -177,22 +321,59 @@ class ListeningGate:
                     generation=self._generation,
                     speaking_generation=self._speaking_generation,
                     drop_count=self._drop_count,
+                    session_ceiling=self._session_ceiling,
                     conversation_id=self._conversation_id or None,
                     interaction_id=self._interaction_id or None,
                 )
             self._speaking_generation = self._generation
 
-    def should_drop_transcription(self) -> bool:
-        return self.is_suppressing()
-
-    def record_drop(self, *, event_type: str, text_len: int = 0, reason: str = "gated") -> None:
+    def should_drop_transcription(self, *, session_id: Any = None) -> bool:
         with self._lock:
+            if not self._protection_enabled:
+                return False
+            if self._turn_open or self._release_timer is not None:
+                return True
+            sid: int | None
+            try:
+                sid = int(session_id) if session_id is not None else None
+            except (TypeError, ValueError):
+                sid = None
+            if sid is not None:
+                if sid in self._blocked_sessions:
+                    return True
+                if self._session_ceiling is not None and sid <= self._session_ceiling:
+                    return True
+            return False
+
+    def record_drop(
+        self,
+        *,
+        event_type: str,
+        text_len: int = 0,
+        reason: str = "gated",
+        session_id: Any = None,
+    ) -> None:
+        with self._lock:
+            if session_id is not None:
+                try:
+                    sid = int(session_id)
+                    self._blocked_sessions.add(sid)
+                    if self._session_ceiling is None or sid > self._session_ceiling:
+                        self._session_ceiling = sid
+                except (TypeError, ValueError):
+                    pass
             self._drop_count += 1
             now = time.monotonic()
-            # Avoid per-fragment spam; log at most ~2/sec unless first drop.
             if self._drop_count > 1 and (now - self._last_drop_log) < 0.5:
                 return
             self._last_drop_log = now
+            self._mark(
+                "listening_gate.transcription_dropped",
+                reason=reason,
+                event_type=event_type,
+                text_len=text_len,
+                session_id=session_id,
+            )
             log_event(
                 "voice",
                 "listening_gate.transcription_dropped",
@@ -200,6 +381,7 @@ class ListeningGate:
                 reason=reason,
                 event_type=event_type,
                 text_len=text_len,
+                session_id=session_id,
                 generation=self._speaking_generation,
                 drop_count=self._drop_count,
                 conversation_id=self._conversation_id or None,
@@ -221,11 +403,11 @@ def get_listening_gate() -> ListeningGate:
 
 
 def reset_listening_gate_for_tests() -> ListeningGate:
-    """Replace the singleton (unit tests only)."""
     global _gate
     with _gate_lock:
         if _gate is not None:
             try:
+                _gate.clear_end_turn_hooks()
                 _gate.force_release(reason="test_reset")
             except Exception:
                 pass
@@ -234,7 +416,6 @@ def reset_listening_gate_for_tests() -> ListeningGate:
 
 
 def configure_listening_gate_from_tts_config(prompt_config: dict[str, Any] | None) -> ListeningGate:
-    """Apply [tts] self-listening keys from raw config."""
     gate = get_listening_gate()
     block: dict[str, Any] = {}
     if isinstance(prompt_config, dict) and isinstance(prompt_config.get("tts"), dict):

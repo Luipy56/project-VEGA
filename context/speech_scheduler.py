@@ -212,6 +212,9 @@ class SpeechScheduler:
         snap = self.queue.snapshot()
         if snap.get("first_audio_ms") is not None:
             self.first_audio_ms = snap["first_audio_ms"]
+        # Close the half-duplex turn only after playback drains (not on queue gaps).
+        if self.cfg.enabled:
+            self.queue.mark_speech_turn_complete(reason="scheduler_complete")
 
     def cancel(self) -> None:
         with self._lock:
