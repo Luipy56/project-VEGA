@@ -8,6 +8,14 @@ All notable changes to Project VEGA are documented here.
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
+## [0.0.91] — 2026-12-14
+
+### Added
+- Settings → Input toggle **Speak replies** for local TTS (`[tts] enabled`), persisted to `config.toml`.
+
+### Notes
+- Default remains off. Voices stay `Mónica` / `Samantha` unless configured.
+
 ## [0.0.90] — 2026-12-14
 
 ### Added

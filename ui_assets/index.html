@@ -284,6 +284,12 @@
       </div>
 
       <div class="settings-pane" id="settings-pane-input" role="tabpanel" aria-labelledby="settings-tab-input" hidden>
+        <label class="toggle settings-toggle" title="Speak assistant replies with local macOS voices">
+          <input type="checkbox" id="tts-enabled" />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text" id="tts-enabled-label">Speak replies</span>
+        </label>
+        <p class="settings-hint" id="tts-hint">Uses macOS say (Mónica / Samantha). Off by default.</p>
         <p class="settings-hint">Manual mic button only (not Always Listening).</p>
         <div class="speech-options" role="radiogroup" aria-label="Speech input mode">
           <label class="speech-option">
@@ -312,7 +318,7 @@
           <span class="toggle-track" aria-hidden="true"></span>
           <span class="toggle-text">Animated Mascot</span>
         </label>
-        <label class="toggle settings-toggle" title="Idle blink / glance / scan when focused">
+        <label class="toggle settings-toggle" title="Idle gaze / blink / personality when focused">
           <input type="checkbox" id="mascot-ambient" checked />
           <span class="toggle-track" aria-hidden="true"></span>
           <span class="toggle-text">Ambient Animations</span>
@@ -339,9 +345,12 @@
             <option value="muted">Muted</option>
           </select>
           <div class="settings-actions mascot-preview-actions">
+            <button type="button" class="btn ghost compact" id="mascot-gesture-relaxed" data-gesture="idle_relaxed">Relaxed</button>
+            <button type="button" class="btn ghost compact" id="mascot-gesture-observe" data-gesture="observing">Observe</button>
+            <button type="button" class="btn ghost compact" id="mascot-gesture-curious" data-gesture="curious">Curious</button>
+            <button type="button" class="btn ghost compact" id="mascot-gesture-search" data-gesture="searching">Search</button>
             <button type="button" class="btn ghost compact" id="mascot-gesture-blink" data-gesture="blink">Blink</button>
-            <button type="button" class="btn ghost compact" id="mascot-gesture-glance" data-gesture="glance">Glance</button>
-            <button type="button" class="btn ghost compact" id="mascot-gesture-scan" data-gesture="scan">Scan</button>
+            <button type="button" class="btn ghost compact" id="mascot-gesture-double-blink" data-gesture="doubleBlink">Double blink</button>
           </div>
           <p class="settings-hint">Speaking preview only — no TTS side effects. Clear force to resume live mapping.</p>
         </div>

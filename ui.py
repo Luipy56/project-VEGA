@@ -36,6 +36,7 @@ from context import (
     minutes_to_seconds,
     seconds_to_minutes,
     update_context_toml,
+    update_tts_toml,
     update_vema_toml,
 )
 from context.agent_local_orchestrate import clear_agent_local_conversation
@@ -184,6 +185,7 @@ class VegaApi:
             "context_retention_minutes": ctx["retention_minutes"],
             "context_fragment_count": ctx["fragment_count"],
             **{f"vema_{k}": v for k, v in self.get_vema_settings().items()},
+            **{f"tts_{k}": v for k, v in self.get_tts_settings().items()},
         }
 
     def get_speech_status(self) -> dict[str, Any]:
@@ -719,6 +721,41 @@ class VegaApi:
         except Exception as exc:  # noqa: BLE001
             return {**snap, "error": str(exc)}
         return snap
+
+    def get_tts_settings(self) -> dict[str, Any]:
+        from context.tts_local import tts_enabled
+
+        raw = self.service.config.raw.get("tts", {}) or {}
+        return {
+            "enabled": bool(tts_enabled(self.service.config.raw)),
+            "voice_en": str(raw.get("voice_en") or "Samantha"),
+            "voice_es": str(raw.get("voice_es") or "Mónica"),
+        }
+
+    def set_tts_enabled(self, enabled: bool) -> dict[str, Any]:
+        """Opt-in spoken replies (local macOS say). Default off."""
+        want = bool(enabled)
+        raw = self.service.config.raw.setdefault("tts", {})
+        raw["enabled"] = want
+        # Settings win over a sticky process env for this session.
+        import os
+
+        if want:
+            os.environ["VEGA_TTS"] = "1"
+        else:
+            os.environ["VEGA_TTS"] = "0"
+            try:
+                from context.tts_local import reset_tts
+
+                reset_tts(reason="settings_off")
+            except Exception:
+                pass
+        try:
+            update_tts_toml(self._config_path, enabled=want)
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_tts_settings(), "error": str(exc)}
+        return self.get_tts_settings()
+
 
     def show_window(self) -> bool:
         window = self._window_holder.get("window")

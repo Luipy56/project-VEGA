@@ -8,6 +8,7 @@ from context.config_io import (
     minutes_to_seconds,
     seconds_to_minutes,
     update_context_toml,
+    update_tts_toml,
     update_vema_toml,
 )
 from context.maestro_client import (
@@ -196,6 +197,7 @@ __all__ = [
     "seconds_to_minutes",
     "serialize_structured_payload",
     "update_context_toml",
+    "update_tts_toml",
     "update_vema_toml",
     "validate_llm_response_obj",
 ]

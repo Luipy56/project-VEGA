@@ -1,4 +1,4 @@
-"""Tiny config.toml helpers for Phase 2 [context] / [vema] prefs."""
+"""Tiny config.toml helpers for Phase 2 [context] / [vema] / [tts] prefs."""
 
 from __future__ import annotations
 
@@ -116,4 +116,16 @@ def update_vema_toml(
         text = _set_in_section(text, "vema", "dry_run", _toml_bool(bool(dry_run)))
     if ollama_model is not None:
         text = _set_in_section(text, "vema", "ollama_model", _toml_string(str(ollama_model)))
+    path.write_text(text, encoding="utf-8")
+
+
+def update_tts_toml(
+    path: Path,
+    *,
+    enabled: bool | None = None,
+) -> None:
+    """Patch [tts] keys in place; create the section if missing."""
+    text = path.read_text(encoding="utf-8")
+    if enabled is not None:
+        text = _set_in_section(text, "tts", "enabled", _toml_bool(bool(enabled)))
     path.write_text(text, encoding="utf-8")

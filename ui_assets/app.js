@@ -119,6 +119,9 @@
     contextRetentionLabel: document.getElementById("context-retention-label"),
     contextClearBtn: document.getElementById("context-clear-btn"),
     contextClearStatus: document.getElementById("context-clear-status"),
+    ttsEnabled: document.getElementById("tts-enabled"),
+    ttsEnabledLabel: document.getElementById("tts-enabled-label"),
+    ttsHint: document.getElementById("tts-hint"),
     vemaEnabled: document.getElementById("vema-enabled"),
     vemaEnabledLabel: document.getElementById("vema-enabled-label"),
     vemaPrivacyHint: document.getElementById("vema-privacy-hint"),
@@ -224,7 +227,7 @@
       response_source: mascotResponseSource,
       outcome_state: mascotOutcomeState,
       executed: !!mascotExecuted,
-      speaking_playback: false, // TTS not wired yet
+      speaking_playback: false, // mascot preview force; live TTS is Settings → Input
       muted: false,
       ...(extra || {}),
     };
@@ -1091,6 +1094,11 @@
     }
   }
 
+  function applyTtsSettings(info) {
+    if (!info) return;
+    if (els.ttsEnabled) els.ttsEnabled.checked = !!info.enabled;
+  }
+
   function applyVemaSettings(info) {
     if (!info) return;
     if (els.vemaEnabled) els.vemaEnabled.checked = !!info.enabled;
@@ -1156,6 +1164,9 @@
         dry_run: info.vema_dry_run,
         ollama_model: info.vema_ollama_model,
         transport: info.vema_transport,
+      });
+      applyTtsSettings({
+        enabled: info.tts_enabled,
       });
       els.dWorker.textContent = info.worker_pid ? `pid ${info.worker_pid}` : "none";
       if (info.ollaya_ok === false) {
@@ -1432,6 +1443,19 @@
         flashContextStatus(copy.cleared);
       } catch (err) {
         flashContextStatus(String(err));
+      }
+    });
+  }
+
+  if (els.ttsEnabled) {
+    els.ttsEnabled.addEventListener("change", async () => {
+      if (!apiReady()) return;
+      const want = !!els.ttsEnabled.checked;
+      try {
+        const info = await window.pywebview.api.set_tts_enabled(want);
+        applyTtsSettings(info);
+      } catch (err) {
+        els.ttsEnabled.checked = false;
       }
     });
   }
