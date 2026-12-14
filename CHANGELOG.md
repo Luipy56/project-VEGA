@@ -4,6 +4,32 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.100] — 2026-12-14
+
+### Fixed
+- Companion collapse: run NSWindow chrome/shadow/setFrame on the Cocoa main thread (fixes AppKit EXC_BREAKPOINT when pressing compact).
+
+## [0.0.99] — 2026-12-14
+
+### Fixed
+- `config_io._set_in_section` no longer glues new keys onto a non-empty `[ui]` header (`[ui]key = …`); recovers glued headers and merges duplicate `[ui]` blocks before patching.
+- Restored parseable `config.toml` `[ui]` after companion prefs write corruption (unblocked `load_config` / `test_core` / smoke).
+
+## [0.0.98] — 2026-12-14
+
+### Added
+- Interaction ↔ Companion presentation modes on the same pywebview/`NSWindow` (~480 ms native frame morph).
+- Companion: mascot-only compact window (~128×128), ~130% mascot scale, drag, double-click / menu / keyboard expand.
+- Optional Always on Top (default off) + persisted mode/positions in `[ui]`.
+- Docs: `docs/companion-mode.md`; tests: `tests/test_ui_presentation.py`.
+
+### Fixed
+- `update_*_toml` empty-section insert no longer glues `key = value` onto the `[section]` header line.
+
+### Notes
+- Dev animation lab / slow-mo knobs remain out of scope.
+- Operator visual QA on Aqua still required for morph feel.
+
 ## [0.0.97] — 2026-12-14
 
 ### Added

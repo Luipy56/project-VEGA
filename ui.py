@@ -37,7 +37,24 @@ from context import (
     seconds_to_minutes,
     update_context_toml,
     update_tts_toml,
+    update_ui_toml,
     update_vema_toml,
+)
+from ui_presentation import (
+    COMPANION_HEIGHT,
+    COMPANION_MIN_SIZE,
+    COMPANION_WIDTH,
+    INTERACTION_MIN_SIZE,
+    MODE_COLLAPSING,
+    MODE_COMPANION,
+    MODE_EXPANDING,
+    MODE_INTERACTION,
+    clamp_topleft_frame,
+    companion_frame_from_interaction,
+    next_presentation_state,
+    normalize_mode,
+    prefs_from_ui_mapping,
+    transition_duration_ms,
 )
 from context.agent_local_orchestrate import clear_agent_local_conversation
 from context.pydantic_ai_backend import (
@@ -120,6 +137,38 @@ def _vega_main_installer_class():
     return _VegaMainInstallerCls
 
 
+
+def _run_on_main_sync(fn, *, timeout: float = 5.0):
+    """Run ``fn`` on the Cocoa main thread; AppKit forbids window mutations elsewhere.
+
+    pywebview exposes API methods on a worker thread. Companion chrome / setFrame
+    must hop to main or AppKit traps with "Must only be used from the main thread"
+    (NSWindow shadow / frame updates).
+    """
+    from Foundation import NSThread
+    from PyObjCTools import AppHelper
+
+    if NSThread.isMainThread():
+        return fn()
+
+    box: dict[str, Any] = {}
+    done = threading.Event()
+
+    def _wrap() -> None:
+        try:
+            box["value"] = fn()
+        except Exception as exc:  # noqa: BLE001
+            box["error"] = exc
+        finally:
+            done.set()
+
+    AppHelper.callAfter(_wrap)
+    if not done.wait(timeout):
+        raise TimeoutError("timed out waiting for Cocoa main thread")
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
 class VegaApi:
     """Methods exposed to the WebKit page via pywebview.api."""
 
@@ -150,6 +199,11 @@ class VegaApi:
         self._compact_height = int(service.config.ui.get("window_height", 580))
         self._details_height = int(service.config.ui.get("window_height_details", 700))
         self._width = int(service.config.ui.get("window_width", 480))
+        self._presentation_mode = normalize_mode(
+            service.config.ui.get("presentation_mode", MODE_INTERACTION)
+        )
+        self._presentation_lock = threading.Lock()
+        self._companion_menu_target = None
 
     def bootstrap(self) -> dict[str, Any]:
         ok, msg = self.service.client.reachable()
@@ -186,6 +240,7 @@ class VegaApi:
             "context_fragment_count": ctx["fragment_count"],
             **{f"vema_{k}": v for k, v in self.get_vema_settings().items()},
             **{f"tts_{k}": v for k, v in self.get_tts_settings().items()},
+            "presentation": self.get_presentation(),
         }
 
     def get_speech_status(self) -> dict[str, Any]:
@@ -430,6 +485,12 @@ class VegaApi:
         }
 
     def set_details_open(self, open_: bool) -> None:
+        if self._presentation_mode in {
+            MODE_COMPANION,
+            MODE_COLLAPSING,
+            MODE_EXPANDING,
+        }:
+            return
         window = self._window_holder.get("window")
         if window is None:
             return
@@ -806,6 +867,469 @@ class VegaApi:
         except Exception:
             return False
 
+    # —— Presentation (Interaction ↔ Companion) ——————————————————————
+
+    def get_presentation(self) -> dict[str, Any]:
+        prefs = prefs_from_ui_mapping(self.service.config.ui)
+        prefs["mode"] = self._presentation_mode
+        geom = self.get_window_geometry()
+        prefs["current"] = geom
+        return prefs
+
+    def get_window_geometry(self) -> dict[str, Any]:
+        window = self._window_holder.get("window")
+        if window is None:
+            return {"x": None, "y": None, "width": None, "height": None}
+        try:
+            return {
+                "x": int(window.x),
+                "y": int(window.y),
+                "width": int(window.width),
+                "height": int(window.height),
+            }
+        except Exception:  # noqa: BLE001
+            return {"x": None, "y": None, "width": None, "height": None}
+
+    def _ns_window(self) -> Any:
+        window = self._window_holder.get("window")
+        if window is None:
+            return None
+        native = getattr(window, "native", None)
+        if native is not None:
+            return native
+        try:
+            from webview.platforms import cocoa
+
+            bv = cocoa.BrowserView.instances.get(window.uid)
+            return bv.window if bv is not None else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _screen_frames_cocoa(self) -> list[tuple[float, float, float, float]]:
+        try:
+            import AppKit
+
+            out: list[tuple[float, float, float, float]] = []
+            for scr in AppKit.NSScreen.screens():
+                f = scr.frame()
+                out.append(
+                    (
+                        float(f.origin.x),
+                        float(f.origin.y),
+                        float(f.size.width),
+                        float(f.size.height),
+                    )
+                )
+            return out
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _set_min_size(self, width: int, height: int) -> None:
+        nsw = self._ns_window()
+        if nsw is not None:
+            def _mins() -> None:
+                import AppKit
+
+                nsw.setMinSize_(AppKit.NSSize(float(width), float(height)))
+
+            try:
+                _run_on_main_sync(_mins)
+            except Exception:  # noqa: BLE001
+                pass
+        window = self._window_holder.get("window")
+        if window is not None:
+            try:
+                window.min_size = (int(width), int(height))
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _apply_companion_chrome(self, companion: bool) -> None:
+        """Hide/show traffic lights and tighten min size for Companion.
+
+        AppKit mutations must run on the Cocoa main thread — pywebview API
+        methods run on a worker. Off-main setHasShadow_/titlebar aborts with
+        EXC_BREAKPOINT "Must only be used from the main thread".
+        """
+        if companion:
+            self._set_min_size(*COMPANION_MIN_SIZE)
+        else:
+            self._set_min_size(*INTERACTION_MIN_SIZE)
+        nsw = self._ns_window()
+        if nsw is None:
+            return
+
+        def _apply() -> None:
+            import AppKit
+
+            if companion:
+                try:
+                    nsw.setTitlebarAppearsTransparent_(True)
+                    nsw.setTitleVisibility_(AppKit.NSWindowTitleHidden)
+                except Exception:  # noqa: BLE001
+                    pass
+                for btn in (
+                    AppKit.NSWindowCloseButton,
+                    AppKit.NSWindowMiniaturizeButton,
+                    AppKit.NSWindowZoomButton,
+                ):
+                    try:
+                        b = nsw.standardWindowButton_(btn)
+                        if b is not None:
+                            b.setHidden_(True)
+                    except Exception:  # noqa: BLE001
+                        pass
+                try:
+                    nsw.setHasShadow_(True)
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                try:
+                    nsw.setTitlebarAppearsTransparent_(False)
+                    nsw.setTitleVisibility_(AppKit.NSWindowTitleVisible)
+                except Exception:  # noqa: BLE001
+                    pass
+                for btn in (
+                    AppKit.NSWindowCloseButton,
+                    AppKit.NSWindowMiniaturizeButton,
+                    AppKit.NSWindowZoomButton,
+                ):
+                    try:
+                        b = nsw.standardWindowButton_(btn)
+                        if b is not None:
+                            b.setHidden_(False)
+                    except Exception:  # noqa: BLE001
+                        pass
+
+        try:
+            _run_on_main_sync(_apply)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def set_native_frame(
+        self,
+        x: float,
+        y: float,
+        width: float,
+        height: float,
+        *,
+        animate: bool = False,
+        duration_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Set NSWindow frame from pywebview top-left (x, y) coordinates."""
+        screens = self._screen_frames_cocoa()
+        cx, cy, cw, ch = clamp_topleft_frame(
+            float(x), float(y), float(width), float(height), screens
+        )
+        nsw = self._ns_window()
+        if nsw is None:
+            window = self._window_holder.get("window")
+            if window is not None:
+                try:
+                    window.resize(int(cw), int(ch))
+                    window.move(int(cx), int(cy))
+                except Exception:  # noqa: BLE001
+                    pass
+            return {"ok": False, "x": cx, "y": cy, "width": cw, "height": ch}
+
+        try:
+            import AppKit
+            from Foundation import NSThread
+            from PyObjCTools import AppHelper
+
+            primary = screens[0] if screens else (0.0, 0.0, 0.0, 900.0)
+            primary_h = float(primary[3])
+            primary_oy = float(primary[1])
+            cocoa_y = primary_oy + primary_h - cy - ch
+            frame = AppKit.NSMakeRect(float(cx), float(cocoa_y), float(cw), float(ch))
+            dur = max(0.0, float(duration_ms or 0) / 1000.0)
+
+            def _apply() -> None:
+                if animate and dur > 0.01:
+                    AppKit.NSAnimationContext.beginGrouping()
+                    try:
+                        AppKit.NSAnimationContext.currentContext().setDuration_(dur)
+                        nsw.animator().setFrame_display_(frame, True)
+                    finally:
+                        AppKit.NSAnimationContext.endGrouping()
+                else:
+                    nsw.setFrame_display_(frame, True)
+
+            # Sync hop — async callAfter races companion chrome and can miss frames.
+            _run_on_main_sync(_apply)
+            return {"ok": True, "x": cx, "y": cy, "width": cw, "height": ch, "animate": animate}
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "ok": False,
+                "error": str(exc),
+                "x": cx,
+                "y": cy,
+                "width": cw,
+                "height": ch,
+            }
+
+    def begin_presentation_transition(
+        self, want_companion: bool, reduced_motion: bool = False
+    ) -> dict[str, Any]:
+        """Start Interaction↔Companion morph; returns targets + duration for JS sync."""
+        with self._presentation_lock:
+            want = bool(want_companion)
+            current = self._presentation_mode
+            next_mode = next_presentation_state(current, want)
+            if next_mode in {MODE_INTERACTION, MODE_COMPANION} and next_mode == current:
+                return {
+                    "ok": True,
+                    "mode": current,
+                    "noop": True,
+                    "duration_ms": 0,
+                    "presentation": self.get_presentation(),
+                }
+
+            geom = self.get_window_geometry()
+            gx = float(geom["x"] if geom["x"] is not None else 0)
+            gy = float(geom["y"] if geom["y"] is not None else 0)
+            gw = float(geom["width"] if geom["width"] is not None else self._width)
+            gh = float(
+                geom["height"] if geom["height"] is not None else self._compact_height
+            )
+
+            prefs = prefs_from_ui_mapping(self.service.config.ui)
+            duration = transition_duration_ms(bool(reduced_motion))
+            screens = self._screen_frames_cocoa()
+
+            if want:
+                saved = None
+                if prefs["companion_x"] is not None and prefs["companion_y"] is not None:
+                    saved = (prefs["companion_x"], prefs["companion_y"])
+                tx, ty, tw, th = companion_frame_from_interaction(
+                    gx, gy, gw, gh, saved_xy=saved
+                )
+                # Remember interaction geometry before collapsing.
+                try:
+                    update_ui_toml(
+                        self._config_path,
+                        interaction_x=gx,
+                        interaction_y=gy,
+                        window_width=int(gw),
+                        window_height=int(gh),
+                    )
+                    self.service.config.raw.setdefault("ui", {})
+                    self.service.config.raw["ui"]["interaction_x"] = gx
+                    self.service.config.raw["ui"]["interaction_y"] = gy
+                    self.service.config.raw["ui"]["window_width"] = int(gw)
+                    self.service.config.raw["ui"]["window_height"] = int(gh)
+                except Exception:  # noqa: BLE001
+                    pass
+                self._presentation_mode = MODE_COLLAPSING
+                self._apply_companion_chrome(True)
+            else:
+                iw = float(prefs["interaction_width"] or self._width)
+                ih = float(prefs["interaction_height"] or self._compact_height)
+                if prefs["interaction_x"] is not None and prefs["interaction_y"] is not None:
+                    tx, ty = float(prefs["interaction_x"]), float(prefs["interaction_y"])
+                else:
+                    # Expand around current companion centre.
+                    tx = gx + gw / 2.0 - iw / 2.0
+                    ty = gy + gh / 2.0 - ih / 2.0
+                tw, th = iw, ih
+                try:
+                    update_ui_toml(
+                        self._config_path,
+                        companion_x=gx,
+                        companion_y=gy,
+                    )
+                    self.service.config.raw.setdefault("ui", {})
+                    self.service.config.raw["ui"]["companion_x"] = gx
+                    self.service.config.raw["ui"]["companion_y"] = gy
+                except Exception:  # noqa: BLE001
+                    pass
+                self._presentation_mode = MODE_EXPANDING
+                self._apply_companion_chrome(False)
+
+            tx, ty, tw, th = clamp_topleft_frame(tx, ty, tw, th, screens)
+            native = self.set_native_frame(
+                tx, ty, tw, th, animate=True, duration_ms=duration
+            )
+            return {
+                "ok": True,
+                "noop": False,
+                "mode": self._presentation_mode,
+                "want_companion": want,
+                "duration_ms": duration,
+                "from": {"x": gx, "y": gy, "width": gw, "height": gh},
+                "to": {"x": tx, "y": ty, "width": tw, "height": th},
+                "native": native,
+                "presentation": self.get_presentation(),
+            }
+
+    def complete_presentation_transition(self, companion: bool) -> dict[str, Any]:
+        """Mark transition settled and persist mode + geometry."""
+        with self._presentation_lock:
+            settled = MODE_COMPANION if companion else MODE_INTERACTION
+            self._presentation_mode = settled
+            self._apply_companion_chrome(settled == MODE_COMPANION)
+            geom = self.get_window_geometry()
+            try:
+                if settled == MODE_COMPANION:
+                    update_ui_toml(
+                        self._config_path,
+                        presentation_mode=MODE_COMPANION,
+                        companion_x=geom.get("x"),
+                        companion_y=geom.get("y"),
+                    )
+                else:
+                    update_ui_toml(
+                        self._config_path,
+                        presentation_mode=MODE_INTERACTION,
+                        interaction_x=geom.get("x"),
+                        interaction_y=geom.get("y"),
+                        window_width=geom.get("width"),
+                        window_height=geom.get("height"),
+                    )
+                ui = self.service.config.raw.setdefault("ui", {})
+                ui["presentation_mode"] = settled
+                if geom.get("x") is not None:
+                    key = "companion_x" if companion else "interaction_x"
+                    ui[key] = geom["x"]
+                if geom.get("y") is not None:
+                    key = "companion_y" if companion else "interaction_y"
+                    ui[key] = geom["y"]
+                if not companion:
+                    if geom.get("width") is not None:
+                        ui["window_width"] = int(geom["width"])
+                        self._width = int(geom["width"])
+                    if geom.get("height") is not None:
+                        ui["window_height"] = int(geom["height"])
+                        self._compact_height = int(geom["height"])
+            except Exception as exc:  # noqa: BLE001
+                return {"ok": False, "error": str(exc), "presentation": self.get_presentation()}
+            return {"ok": True, "presentation": self.get_presentation()}
+
+    def set_always_on_top(self, enabled: bool) -> dict[str, Any]:
+        want = bool(enabled)
+        window = self._window_holder.get("window")
+        if window is not None:
+            try:
+                window.on_top = want
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            update_ui_toml(self._config_path, always_on_top=want)
+            self.service.config.raw.setdefault("ui", {})["always_on_top"] = want
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_presentation(), "error": str(exc)}
+        return self.get_presentation()
+
+    def persist_companion_position(self) -> dict[str, Any]:
+        geom = self.get_window_geometry()
+        if geom.get("x") is None or geom.get("y") is None:
+            return {"ok": False, "presentation": self.get_presentation()}
+        try:
+            update_ui_toml(
+                self._config_path,
+                companion_x=geom["x"],
+                companion_y=geom["y"],
+            )
+            ui = self.service.config.raw.setdefault("ui", {})
+            ui["companion_x"] = geom["x"]
+            ui["companion_y"] = geom["y"]
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "presentation": self.get_presentation()}
+
+    def show_companion_menu(self) -> bool:
+        """Native context menu: Expand · Always on Top · Settings · Quit."""
+        try:
+            import AppKit
+            from Foundation import NSNumber, NSThread
+            from PyObjCTools import AppHelper
+        except Exception:
+            return False
+
+        Target = _vega_menu_target_class()
+
+        def _expand(_sender=None) -> None:
+            # JS listens via poll; also poke evaluate_js when safe.
+            self._window_holder["presentation_menu_action"] = "expand"
+
+        def _toggle_aot(_sender=None) -> None:
+            cur = bool(self.service.config.ui.get("always_on_top", False))
+            self.set_always_on_top(not cur)
+            self._window_holder["presentation_menu_action"] = "aot"
+
+        def _settings(_sender=None) -> None:
+            self._window_holder["presentation_menu_action"] = "settings"
+
+        def _quit(_sender=None) -> None:
+            self.quit_vega()
+
+        def _build_and_pop() -> None:
+            callbacks = [_expand, _toggle_aot, _settings, _quit]
+            # Retain callbacks on the class list used by VegaMenuTarget.
+            start = len(Target._callbacks)
+            Target._callbacks.extend(callbacks)
+            menu = AppKit.NSMenu.alloc().init()
+            labels = [
+                ("Expand VEGA", start + 0, ""),
+                ("Always on Top", start + 1, ""),
+                ("Settings…", start + 2, ""),
+                ("Quit VEGA", start + 3, "q"),
+            ]
+            target = Target.alloc().init()
+            self._companion_menu_target = target
+            for title, idx, key in labels:
+                item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
+                    title, "act:", key
+                )
+                item.setTarget_(target)
+                item.setRepresentedObject_(NSNumber.numberWithInteger_(idx))
+                if title == "Always on Top":
+                    on = bool(self.service.config.ui.get("always_on_top", False))
+                    item.setState_(
+                        AppKit.NSControlStateValueOn if on else AppKit.NSControlStateValueOff
+                    )
+                menu.addItem_(item)
+                if title == "Settings…":
+                    menu.addItem_(AppKit.NSMenuItem.separatorItem())
+
+            view = None
+            nsw = self._ns_window()
+            if nsw is not None:
+                view = nsw.contentView()
+            mouse = AppKit.NSEvent.mouseLocation()
+            if view is not None:
+                local = view.window().convertPointFromScreen_(mouse)
+                local = view.convertPoint_fromView_(local, None)
+                menu.popUpMenuPositioningItem_atLocation_inView_(None, local, view)
+            else:
+                menu.popUpMenuPositioningItem_atLocation_inView_(
+                    None, AppKit.NSPoint(mouse.x, mouse.y), None
+                )
+
+        if NSThread.isMainThread():
+            _build_and_pop()
+        else:
+            AppHelper.callAfter(_build_and_pop)
+        return True
+
+    def poll_presentation_menu_action(self) -> dict[str, Any]:
+        action = self._window_holder.pop("presentation_menu_action", None)
+        return {"action": action, "presentation": self.get_presentation()}
+
+    def quit_vega(self) -> bool:
+        window = self._window_holder.get("window")
+        try:
+            if window is not None:
+                window.destroy()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            import AppKit
+
+            AppKit.NSApp.terminate_(None)
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
 
 def run_app(service: CommandService) -> int:
     try:
@@ -974,9 +1498,19 @@ def run_app(service: CommandService) -> int:
     )
     atexit.register(always.shutdown)
 
-    width = int(service.config.ui.get("window_width", 480))
-    height = int(service.config.ui.get("window_height", 580))
-    on_top = bool(service.config.ui.get("always_on_top", False))
+    ui_prefs = prefs_from_ui_mapping(service.config.ui)
+    start_companion = ui_prefs["mode"] == MODE_COMPANION
+    if start_companion:
+        width = int(COMPANION_WIDTH)
+        height = int(COMPANION_HEIGHT)
+        min_size = COMPANION_MIN_SIZE
+    else:
+        width = int(ui_prefs["interaction_width"])
+        height = int(ui_prefs["interaction_height"])
+        min_size = INTERACTION_MIN_SIZE
+    on_top = bool(ui_prefs["always_on_top"])
+    start_x = ui_prefs["companion_x"] if start_companion else ui_prefs["interaction_x"]
+    start_y = ui_prefs["companion_y"] if start_companion else ui_prefs["interaction_y"]
 
     api = VegaApi(
         service,
@@ -990,23 +1524,37 @@ def run_app(service: CommandService) -> int:
 
     entry = str(INDEX.resolve())
 
-    window = webview.create_window(
-        title=f"VEGA {format_version()}",
-        url=entry,
-        js_api=api,
-        width=width,
-        height=height,
-        min_size=(420, 480),
-        resizable=True,
-        on_top=on_top,
-        text_select=True,
-        confirm_close=False,
-        background_color="#1c1c1e",
-        transparent=True,
-        vibrancy=True,
-        shadow=True,
-    )
+    window_kwargs: dict[str, Any] = {
+        "title": f"VEGA {format_version()}",
+        "url": entry,
+        "js_api": api,
+        "width": width,
+        "height": height,
+        "min_size": min_size,
+        "resizable": True,
+        "on_top": on_top,
+        "text_select": True,
+        "confirm_close": False,
+        "background_color": "#1c1c1e",
+        "transparent": True,
+        "vibrancy": True,
+        "shadow": True,
+    }
+    if start_x is not None and start_y is not None:
+        window_kwargs["x"] = int(start_x)
+        window_kwargs["y"] = int(start_y)
+
+    window = webview.create_window(**window_kwargs)
     holder["window"] = window
+    if start_companion:
+
+        def _apply_start_companion_chrome(*_args: Any) -> None:
+            api._apply_companion_chrome(True)
+
+        try:
+            window.events.shown += _apply_start_companion_chrome
+        except Exception:  # noqa: BLE001
+            pass
 
     def _on_closing() -> bool:
         # Always allow close. Never trap the operator behind Always Listening.
