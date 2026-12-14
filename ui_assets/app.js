@@ -90,9 +90,12 @@
     dLlm: document.getElementById("d-llm"),
     dLlmMs: document.getElementById("d-llm-ms"),
     settingsBtn: document.getElementById("settings-btn"),
+    companionBtn: document.getElementById("companion-btn"),
+    companionExpand: document.getElementById("companion-expand-btn"),
     settingsPanel: document.getElementById("settings-panel"),
     settingsBackdrop: document.getElementById("settings-backdrop"),
     settingsClose: document.getElementById("settings-close"),
+    mascotSlot: document.getElementById("mascot-slot"),
     alwaysListen: document.getElementById("always-listen"),
     alwaysListenMain: document.getElementById("always-listen-main"),
     alwaysHint: document.getElementById("always-listen-hint"),
@@ -1172,6 +1175,281 @@
   };
 
 
+  // —— Presentation (Interaction ↔ Companion) ——————————————————————
+  const PRES = {
+    INTERACTION: "interaction",
+    COLLAPSING: "collapsing",
+    COMPANION: "companion",
+    EXPANDING: "expanding",
+  };
+  let presentationMode = PRES.INTERACTION;
+  let presentationTimer = null;
+  let presentationMenuTimer = null;
+  let companionDragMoved = false;
+  let companionPtr = null;
+  let openSettingsAfterExpand = false;
+
+  function prefersReducedMotion() {
+    try {
+      if (mascot && mascot.getPrefs && mascot.getPrefs().reducedMotion) return true;
+      return !!(
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setPresentationDom(mode) {
+    presentationMode = mode;
+    document.body.setAttribute("data-presentation", mode);
+    document.body.classList.toggle("reduced-motion", prefersReducedMotion());
+    const scale =
+      mode === PRES.COMPANION || mode === PRES.COLLAPSING
+        ? "var(--companion-mascot-scale)"
+        : "1";
+    document.documentElement.style.setProperty(
+      "--active-mascot-scale",
+      scale
+    );
+  }
+
+  function settledCompanion() {
+    return presentationMode === PRES.COMPANION;
+  }
+
+  function inFlight() {
+    return (
+      presentationMode === PRES.COLLAPSING ||
+      presentationMode === PRES.EXPANDING
+    );
+  }
+
+  async function requestPresentation(wantCompanion) {
+    if (!apiReady() || !window.pywebview.api.begin_presentation_transition) {
+      // Offline / browser preview: DOM-only toggle.
+      setPresentationDom(wantCompanion ? PRES.COMPANION : PRES.INTERACTION);
+      return;
+    }
+    if (presentationTimer != null) {
+      clearTimeout(presentationTimer);
+      presentationTimer = null;
+    }
+    const reduced = prefersReducedMotion();
+    setPresentationDom(wantCompanion ? PRES.COLLAPSING : PRES.EXPANDING);
+    if (wantCompanion && settingsOpen) setSettingsOpen(false);
+    let info = null;
+    try {
+      info = await window.pywebview.api.begin_presentation_transition(
+        !!wantCompanion,
+        reduced
+      );
+    } catch (_) {
+      setPresentationDom(wantCompanion ? PRES.COMPANION : PRES.INTERACTION);
+      return;
+    }
+    if (info && info.noop) {
+      setPresentationDom(wantCompanion ? PRES.COMPANION : PRES.INTERACTION);
+      return;
+    }
+    const ms = Math.max(0, Number((info && info.duration_ms) || 480));
+    presentationTimer = setTimeout(async () => {
+      presentationTimer = null;
+      try {
+        if (window.pywebview.api.complete_presentation_transition) {
+          await window.pywebview.api.complete_presentation_transition(
+            !!wantCompanion
+          );
+        }
+      } catch (_) {
+        /* ignore */
+      }
+      setPresentationDom(wantCompanion ? PRES.COMPANION : PRES.INTERACTION);
+      if (!wantCompanion && openSettingsAfterExpand) {
+        openSettingsAfterExpand = false;
+        openSettings();
+      }
+      if (!wantCompanion) focusCommand();
+    }, ms);
+  }
+
+  function togglePresentation() {
+    const wantCompanion =
+      presentationMode === PRES.INTERACTION ||
+      presentationMode === PRES.EXPANDING;
+    requestPresentation(wantCompanion);
+  }
+
+  function expandPresentation(openSettingsToo) {
+    if (openSettingsToo) openSettingsAfterExpand = true;
+    if (
+      presentationMode === PRES.INTERACTION ||
+      presentationMode === PRES.EXPANDING
+    ) {
+      if (openSettingsAfterExpand) {
+        openSettingsAfterExpand = false;
+        openSettings();
+      }
+      return;
+    }
+    requestPresentation(false);
+  }
+
+  function collapsePresentation() {
+    if (
+      presentationMode === PRES.COMPANION ||
+      presentationMode === PRES.COLLAPSING
+    ) {
+      return;
+    }
+    requestPresentation(true);
+  }
+
+  function applyPresentationBootstrap(pres) {
+    if (!pres) return;
+    const mode =
+      String(pres.mode || PRES.INTERACTION).toLowerCase() === PRES.COMPANION
+        ? PRES.COMPANION
+        : PRES.INTERACTION;
+    if (pres.companion_mascot_scale) {
+      document.documentElement.style.setProperty(
+        "--companion-mascot-scale",
+        String(pres.companion_mascot_scale)
+      );
+    }
+    if (pres.corner_radius) {
+      document.documentElement.style.setProperty(
+        "--companion-radius",
+        `${pres.corner_radius}px`
+      );
+    }
+    if (pres.transition_ms) {
+      document.documentElement.style.setProperty(
+        "--presentation-ms",
+        `${pres.transition_ms}ms`
+      );
+    }
+    setPresentationDom(mode);
+  }
+
+  function startPresentationMenuPoll() {
+    if (presentationMenuTimer != null) return;
+    presentationMenuTimer = setInterval(async () => {
+      if (!apiReady() || !window.pywebview.api.poll_presentation_menu_action) {
+        return;
+      }
+      try {
+        const snap = await window.pywebview.api.poll_presentation_menu_action();
+        const action = snap && snap.action;
+        if (!action) return;
+        if (action === "expand") expandPresentation(false);
+        else if (action === "settings") expandPresentation(true);
+        else if (action === "aot") {
+          /* Always on Top toggled in Python; nothing else required. */
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }, 400);
+  }
+
+  function bindPresentationControls() {
+    if (els.companionBtn) {
+      els.companionBtn.addEventListener("click", () => {
+        collapsePresentation();
+      });
+    }
+    if (els.companionExpand) {
+      els.companionExpand.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        expandPresentation(false);
+      });
+    }
+
+    const slot = els.mascotSlot;
+    if (slot) {
+      let companionClickTimer = null;
+      slot.addEventListener("pointerdown", (ev) => {
+        if (!settledCompanion() && !inFlight()) return;
+        companionDragMoved = false;
+        companionPtr = { x: ev.clientX, y: ev.clientY };
+      });
+      slot.addEventListener("pointermove", (ev) => {
+        if (!companionPtr) return;
+        const dx = ev.clientX - companionPtr.x;
+        const dy = ev.clientY - companionPtr.y;
+        if (dx * dx + dy * dy > 16) companionDragMoved = true;
+      });
+      slot.addEventListener("pointerup", () => {
+        const wasDrag = companionDragMoved;
+        companionPtr = null;
+        if (settledCompanion() && wasDrag) {
+          if (
+            apiReady() &&
+            window.pywebview.api.persist_companion_position
+          ) {
+            window.pywebview.api.persist_companion_position().catch(() => {});
+          }
+          return;
+        }
+        // Single tap expands (dblclick is unreliable on WKWebView + canvas).
+        if (settledCompanion() && !wasDrag) {
+          if (companionClickTimer) clearTimeout(companionClickTimer);
+          companionClickTimer = setTimeout(() => {
+            companionClickTimer = null;
+            expandPresentation(false);
+          }, 220);
+        }
+      });
+      slot.addEventListener("dblclick", (ev) => {
+        if (companionClickTimer) {
+          clearTimeout(companionClickTimer);
+          companionClickTimer = null;
+        }
+        if (companionDragMoved) return;
+        if (!settledCompanion() && presentationMode !== PRES.COLLAPSING) return;
+        ev.preventDefault();
+        expandPresentation(false);
+      });
+      slot.addEventListener("contextmenu", (ev) => {
+        if (!settledCompanion() && presentationMode !== PRES.COLLAPSING) return;
+        ev.preventDefault();
+        if (apiReady() && window.pywebview.api.show_companion_menu) {
+          window.pywebview.api.show_companion_menu().catch(() => {});
+        }
+      });
+    }
+
+    document.addEventListener("keydown", (event) => {
+      const meta = event.metaKey || event.ctrlKey;
+      // Expand Companion: Escape or ⌘⇧E
+      if (
+        (event.key === "Escape" ||
+          (meta && event.shiftKey && event.key.toLowerCase() === "e")) &&
+        (settledCompanion() || presentationMode === PRES.COLLAPSING)
+      ) {
+        event.preventDefault();
+        expandPresentation(false);
+        return;
+      }
+      // Collapse: ⌘⇧C
+      if (
+        meta &&
+        event.shiftKey &&
+        event.key.toLowerCase() === "c" &&
+        (presentationMode === PRES.INTERACTION ||
+          presentationMode === PRES.EXPANDING)
+      ) {
+        event.preventDefault();
+        collapsePresentation();
+      }
+    });
+
+    startPresentationMenuPoll();
+  }
+
   async function bootstrap() {
     if (!apiReady()) return;
     try {
@@ -1211,6 +1489,7 @@
       applyTtsSettings({
         enabled: info.tts_enabled,
       });
+      applyPresentationBootstrap(info.presentation);
       els.dWorker.textContent = info.worker_pid ? `pid ${info.worker_pid}` : "none";
       if (info.ollaya_ok === false) {
         setStatus("error", "Ollaya offline");
@@ -1607,6 +1886,8 @@
   }
 
   initMascot();
+  bindPresentationControls();
+  document.body.setAttribute("data-presentation", presentationMode);
 
   const modePreview = document.getElementById("mode-preview");
   const modeExecute = document.getElementById("mode-execute");

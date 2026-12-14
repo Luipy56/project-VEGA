@@ -1657,3 +1657,188 @@ body {
   padding: 12px;
   max-height: calc(100% - 40px);
 }
+
+/* —— Companion presentation mode ———————————————————————————————— */
+:root {
+  --presentation-ms: 480ms;
+  --presentation-fade-ms: 160ms;
+  --companion-radius: 28px;
+  --companion-mascot-scale: 1.15;
+}
+
+body[data-presentation="collapsing"] .brand,
+body[data-presentation="collapsing"] .header-right,
+body[data-presentation="collapsing"] .composer,
+body[data-presentation="collapsing"] .toolbar,
+body[data-presentation="collapsing"] .result-card,
+body[data-presentation="collapsing"] .response-panel,
+body[data-presentation="collapsing"] .details,
+body[data-presentation="companion"] .brand,
+body[data-presentation="companion"] .header-right,
+body[data-presentation="companion"] .composer,
+body[data-presentation="companion"] .toolbar,
+body[data-presentation="companion"] .result-card,
+body[data-presentation="companion"] .response-panel,
+body[data-presentation="companion"] .details,
+body[data-presentation="expanding"] .brand,
+body[data-presentation="expanding"] .header-right,
+body[data-presentation="expanding"] .composer,
+body[data-presentation="expanding"] .toolbar,
+body[data-presentation="expanding"] .result-card,
+body[data-presentation="expanding"] .response-panel,
+body[data-presentation="expanding"] .details {
+  transition:
+    opacity var(--presentation-fade-ms) ease-out,
+    visibility var(--presentation-fade-ms) ease-out;
+}
+
+body[data-presentation="collapsing"] .brand,
+body[data-presentation="collapsing"] .header-right,
+body[data-presentation="collapsing"] .composer,
+body[data-presentation="collapsing"] .toolbar,
+body[data-presentation="collapsing"] .result-card,
+body[data-presentation="collapsing"] .response-panel,
+body[data-presentation="collapsing"] .details,
+body[data-presentation="companion"] .brand,
+body[data-presentation="companion"] .header-right,
+body[data-presentation="companion"] .composer,
+body[data-presentation="companion"] .toolbar,
+body[data-presentation="companion"] .result-card,
+body[data-presentation="companion"] .response-panel,
+body[data-presentation="companion"] .details,
+body[data-presentation="companion"] #settings-panel,
+body[data-presentation="companion"] #settings-backdrop {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+body[data-presentation="expanding"] .brand,
+body[data-presentation="expanding"] .header-right,
+body[data-presentation="expanding"] .composer,
+body[data-presentation="expanding"] .toolbar,
+body[data-presentation="expanding"] .result-card,
+body[data-presentation="expanding"] .response-panel,
+body[data-presentation="expanding"] .details,
+body[data-presentation="interaction"] .brand,
+body[data-presentation="interaction"] .header-right,
+body[data-presentation="interaction"] .composer,
+body[data-presentation="interaction"] .toolbar,
+body[data-presentation="interaction"] .result-card,
+body[data-presentation="interaction"] .response-panel,
+body[data-presentation="interaction"] .details {
+  opacity: 1;
+  visibility: visible;
+}
+
+body[data-presentation="companion"],
+body[data-presentation="collapsing"] {
+  overflow: hidden;
+}
+
+body[data-presentation="companion"] .shell,
+body[data-presentation="collapsing"] .shell {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  -webkit-app-region: drag;
+}
+
+body[data-presentation="companion"] .header,
+body[data-presentation="collapsing"] .header {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  margin: 0;
+  grid-template-columns: 1fr;
+  -webkit-app-region: drag;
+}
+
+body[data-presentation="companion"] .header-mascot,
+body[data-presentation="collapsing"] .header-mascot,
+body[data-presentation="expanding"] .header-mascot {
+  transition:
+    transform var(--presentation-ms) cubic-bezier(0.22, 1, 0.36, 1),
+    width var(--presentation-ms) cubic-bezier(0.22, 1, 0.36, 1),
+    height var(--presentation-ms) cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+}
+
+body[data-presentation="companion"] .header-mascot,
+body[data-presentation="collapsing"] .header-mascot {
+  transform: scale(var(--companion-mascot-scale));
+  transform-origin: center center;
+}
+
+body[data-presentation="companion"] .shell {
+  border-radius: var(--companion-radius);
+}
+
+body[data-presentation="companion"]::before {
+  border-radius: var(--companion-radius);
+}
+
+body.reduced-motion,
+body.reduced-motion[data-presentation] {
+  --presentation-ms: 120ms;
+  --presentation-fade-ms: 80ms;
+}
+
+body.reduced-motion .header-mascot,
+body.reduced-motion .brand,
+body.reduced-motion .header-right,
+body.reduced-motion .composer,
+body.reduced-motion .toolbar,
+body.reduced-motion .result-card,
+body.reduced-motion .response-panel,
+body.reduced-motion .details {
+  transition: none !important;
+}
+
+.companion-btn {
+  -webkit-app-region: no-drag;
+}
+
+.companion-expand-btn {
+  display: none;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 40;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 0;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(120, 220, 255, 0.95);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+}
+
+.companion-expand-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+body[data-presentation="companion"] .companion-expand-btn,
+body[data-presentation="collapsing"] .companion-expand-btn {
+  display: inline-flex;
+}
+
+body[data-presentation="companion"] .header-mascot,
+body[data-presentation="collapsing"] .header-mascot {
+  width: 168px;
+  height: 168px;
+}
+
+body[data-presentation="companion"] .mascot-canvas,
+body[data-presentation="collapsing"] .mascot-canvas {
+  width: 128px !important;
+  height: 128px !important;
+}
+

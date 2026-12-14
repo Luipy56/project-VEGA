@@ -4,6 +4,11 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.101] — 2026-12-14
+
+### Fixed
+- Companion Mode larger (200×200) so the mascot is not clipped; added an expand button and tap-to-expand (WKWebView dblclick was unreliable).
+
 ## [0.0.100] — 2026-12-14
 
 ### Fixed
