@@ -850,6 +850,7 @@ def orchestrate_pydantic_ai_query(
     stream: bool = True,
 ) -> OrchestrationResult:
     """Run one user turn through Pydantic AI with native tools + conversation memory."""
+    global _conversation, _conversation_id, _last_tool_log
     from pydantic_ai import Conversation
     from pydantic_ai.usage import UsageLimits
 

@@ -8,6 +8,14 @@ All notable changes to Project VEGA are documented here.
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
+## [0.0.93] — 2026-12-14
+
+### Fixed
+- Declare `global _conversation` in the Pydantic AI orchestrate path so the module conversation pointer stays aligned with the session object (eval instrumentation previously read a stale blank Conversation).
+
+### Notes
+- Verifies 0.0.90-style cumulative limits still fail on turn 7; offset limits keep `effective_request_limit = carried + budget`.
+
 ## [0.0.92] — 2026-12-14
 
 ### Fixed
