@@ -497,6 +497,10 @@ class AlwaysListenManager:
             text = str(event.get("text") or "").strip()
             if not text:
                 return
+            # Half-duplex: while VEGA TTS is playing (or in resume delay), drop
+            # transcriptions before wake / Extended / ambient / Maestro.
+            if self._listening_gate_should_drop(et, text):
+                return
             # Whisper emits finals only; Apple may emit partials for UI.
             self.last_text = text
             if et == "partial":
@@ -719,6 +723,44 @@ class AlwaysListenManager:
         t.daemon = True
         self._extended_watch = t
         t.start()
+
+    def _listening_gate_should_drop(self, event_type: str, text: str) -> bool:
+        """True when self-listening protection must discard this transcription."""
+        try:
+            from listen.listening_gate import get_listening_gate
+
+            gate = get_listening_gate()
+            if not gate.should_drop_transcription():
+                return False
+            gate.record_drop(
+                event_type=event_type,
+                text_len=len(text or ""),
+                reason="tts_playback",
+            )
+            # Stale wake arm from echo must not fire after release.
+            self._clear_wake_arm()
+            return True
+        except Exception:
+            return False
+
+    def invalidate_recognition(self, *, reason: str = "invalidate") -> None:
+        """Drop stale wake/Extended state after New Conversation or TTS recovery."""
+        self._clear_wake_arm()
+        self._generation += 1
+        try:
+            from listen.listening_gate import get_listening_gate
+
+            get_listening_gate().force_release(reason=reason)
+        except Exception:
+            pass
+        log_event(
+            "always",
+            "listening_gate.recognition_invalidated",
+            level="INFO",
+            reason=reason,
+            generation=self._generation,
+            engine=self.engine,
+        )
 
     def _wake_is_armed(self) -> bool:
         return time.monotonic() < float(self._wake_armed_until or 0.0)

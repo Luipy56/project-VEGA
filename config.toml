@@ -78,7 +78,7 @@ ollama_timeout_seconds = 60
 [vema]
 base_url = "http://127.0.0.1:18765"
 token = ""
-enabled = true
+enabled = false
 transport = "http"
 dry_run = false
 # Live Smart Session Client: ordinary work uses /vema/v1/work without prefer=create.
@@ -123,7 +123,9 @@ chars_per_token = 4
 # Incremental TTS (output). Off by default until validated.
 # Enable with enabled=true or VEGA_TTS=1. Uses local macOS `say`.
 [tts]
-enabled = false
+enabled = true
+self_listening_protection = true
+listening_resume_delay_ms = 400
 grace_ms = 900
 # Fixed override (optional). Prefer language voices below.
 # voice = "Samantha"

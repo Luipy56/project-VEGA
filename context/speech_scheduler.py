@@ -22,12 +22,19 @@ class TTSConfig:
     rate: int | None = None
     max_spoken_sentences: int = 4
     max_spoken_chars: int = 480
+    self_listening_protection: bool = True
+    listening_resume_delay_ms: int = 400
 
     @classmethod
     def from_prompt_config(cls, prompt_config: dict[str, Any] | None) -> "TTSConfig":
         block = {}
         if isinstance(prompt_config, dict) and isinstance(prompt_config.get("tts"), dict):
             block = prompt_config["tts"]
+        delay_raw = block.get("listening_resume_delay_ms", 400)
+        try:
+            delay_ms = int(delay_raw)
+        except (TypeError, ValueError):
+            delay_ms = 400
         return cls(
             enabled=tts_enabled(prompt_config),
             grace_ms=float(block.get("grace_ms", 900.0) or 900.0),
@@ -37,6 +44,10 @@ class TTSConfig:
             rate=(int(block["rate"]) if block.get("rate") is not None else None),
             max_spoken_sentences=int(block.get("max_spoken_sentences", 4) or 4),
             max_spoken_chars=int(block.get("max_spoken_chars", 480) or 480),
+            self_listening_protection=bool(
+                block.get("self_listening_protection", True)
+            ),
+            listening_resume_delay_ms=max(0, min(5000, delay_ms)),
         )
 
 
@@ -77,7 +88,16 @@ class SpeechScheduler:
         self._voice_lang = "en"
         if cfg.enabled:
             from context.tts_local import LocalTTSBackend, resolve_voice
+            from listen.listening_gate import configure_listening_gate_from_tts_config
 
+            configure_listening_gate_from_tts_config(
+                {
+                    "tts": {
+                        "self_listening_protection": cfg.self_listening_protection,
+                        "listening_resume_delay_ms": cfg.listening_resume_delay_ms,
+                    }
+                }
+            )
             voice, lang = resolve_voice(
                 text=user_text,
                 configured=cfg.voice,

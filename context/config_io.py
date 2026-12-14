@@ -123,9 +123,25 @@ def update_tts_toml(
     path: Path,
     *,
     enabled: bool | None = None,
+    self_listening_protection: bool | None = None,
+    listening_resume_delay_ms: int | float | None = None,
 ) -> None:
     """Patch [tts] keys in place; create the section if missing."""
     text = path.read_text(encoding="utf-8")
     if enabled is not None:
         text = _set_in_section(text, "tts", "enabled", _toml_bool(bool(enabled)))
+    if self_listening_protection is not None:
+        text = _set_in_section(
+            text,
+            "tts",
+            "self_listening_protection",
+            _toml_bool(bool(self_listening_protection)),
+        )
+    if listening_resume_delay_ms is not None:
+        text = _set_in_section(
+            text,
+            "tts",
+            "listening_resume_delay_ms",
+            _toml_number(int(listening_resume_delay_ms)),
+        )
     path.write_text(text, encoding="utf-8")

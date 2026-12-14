@@ -8,6 +8,16 @@ All notable changes to Project VEGA are documented here.
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
+## [0.0.94] — 2026-12-14
+
+### Added
+- Half-duplex self-listening protection: while TTS plays, Always Listening drops partial/final transcriptions before wake, Extended Voice, ambient context, Laya, Qwen, or Maestro.
+- `[tts] self_listening_protection` (default true) and `listening_resume_delay_ms` (default 400).
+
+### Notes
+- Does not stop/restart Apple Speech. No acoustic echo cancellation. Voice barge-in while speaking is not supported in this release.
+- Gate is driven by real `SpeechQueue` playback lifecycle (activate before `say`, hold across fragments, release after delay).
+
 ## [0.0.93] — 2026-12-14
 
 ### Fixed

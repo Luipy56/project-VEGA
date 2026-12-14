@@ -233,9 +233,47 @@ class SpeechQueue:
             self._q.append(item)
             if self._started_at is None:
                 self._started_at = time.perf_counter()
+        # Arm half-duplex gate as soon as speech is queued (before say starts).
+        self._gate_activate(item)
         self._wake.set()
         self.start()
         return True
+
+    def _gate_activate(self, item: SpeechItem) -> None:
+        try:
+            from listen.listening_gate import get_listening_gate
+
+            get_listening_gate().activate(
+                reason=f"enqueue:{item.kind}",
+                conversation_id=item.conversation_id or self._conversation_id,
+                interaction_id=item.turn_id or "",
+            )
+        except Exception:
+            pass
+
+    def _gate_note_activity(self) -> None:
+        try:
+            from listen.listening_gate import get_listening_gate
+
+            get_listening_gate().note_playback_activity(reason="speak_chunk")
+        except Exception:
+            pass
+
+    def _gate_schedule_release(self, *, reason: str) -> None:
+        try:
+            from listen.listening_gate import get_listening_gate
+
+            get_listening_gate().schedule_release(reason=reason)
+        except Exception:
+            pass
+
+    def _gate_force_release(self, *, reason: str) -> None:
+        try:
+            from listen.listening_gate import get_listening_gate
+
+            get_listening_gate().force_release(reason=reason)
+        except Exception:
+            pass
 
     def cancel(self) -> None:
         with self._lock:
@@ -247,9 +285,9 @@ class SpeechQueue:
         time.sleep(0.05)
         with self._lock:
             self._cancel.clear()
+        self._gate_force_release(reason="tts_cancel")
 
     def reset(self, *, reason: str = "reset") -> None:
-        del reason
         self.cancel()
         with self._lock:
             self._spoken.clear()
@@ -260,10 +298,12 @@ class SpeechQueue:
             self._started_at = None
             self._last_ack = ""
             self._cancel.clear()
+        self._gate_force_release(reason=f"tts_reset:{reason}")
 
     def new_conversation(self, *, conversation_id: str, epoch: int) -> None:
         self.reset(reason="new_conversation")
         self.configure_turn(conversation_id=conversation_id, epoch=epoch)
+        self._gate_force_release(reason="new_conversation")
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -311,13 +351,37 @@ class SpeechQueue:
                 if self._first_audio_at is None:
                     # Best-effort: process start is the earliest measurable audio proxy.
                     self._first_audio_at = now
-                ok = self.backend.speak(item.text, cancel_event=self._cancel)
+                # Re-assert gate immediately before audio (covers adjacent fragments).
+                self._gate_activate(item)
+                self._gate_note_activity()
+                ok = False
+                speak_error = False
+                try:
+                    ok = self.backend.speak(item.text, cancel_event=self._cancel)
+                except Exception:
+                    speak_error = True
+                    # Never leave Always Listening gated after a TTS crash.
+                    self._gate_force_release(reason="tts_speak_exception")
                 with self._lock:
                     if ok:
                         self._spoken.append(item.text)
                     self._speech_done_at = time.perf_counter()
+                    more = bool(self._q) and not self._cancel.is_set()
                 if self._cancel.is_set():
+                    self._gate_force_release(reason="tts_cancelled_mid_speak")
                     break
+                if speak_error:
+                    # Drain remaining items for this turn; listening already restored.
+                    with self._lock:
+                        self._q.clear()
+                    break
+                if more:
+                    self._gate_note_activity()
+                else:
+                    # Queue drained after this utterance — start resume delay.
+                    self._gate_schedule_release(
+                        reason="ok" if ok else "speak_failed"
+                    )
 
 
 _queue: SpeechQueue | None = None
@@ -347,3 +411,9 @@ def tts_enabled(prompt_config: dict[str, Any] | None = None) -> bool:
 
 def reset_tts(*, reason: str = "reset") -> None:
     get_speech_queue().reset(reason=reason)
+    try:
+        from listen.listening_gate import get_listening_gate
+
+        get_listening_gate().force_release(reason=f"reset_tts:{reason}")
+    except Exception:
+        pass

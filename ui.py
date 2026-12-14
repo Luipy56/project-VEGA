@@ -217,6 +217,10 @@ class VegaApi:
             reset_stream_state()
         except Exception:
             pass
+        try:
+            self.always.invalidate_recognition(reason="new_conversation")
+        except Exception:
+            pass
         reset_pydantic_ai_session(reason="operator")
         try:
             clear_agent_local_conversation()
@@ -730,6 +734,12 @@ class VegaApi:
             "enabled": bool(tts_enabled(self.service.config.raw)),
             "voice_en": str(raw.get("voice_en") or "Samantha"),
             "voice_es": str(raw.get("voice_es") or "Mónica"),
+            "self_listening_protection": bool(
+                raw.get("self_listening_protection", True)
+            ),
+            "listening_resume_delay_ms": int(
+                raw.get("listening_resume_delay_ms", 400) or 400
+            ),
         }
 
     def set_tts_enabled(self, enabled: bool) -> dict[str, Any]:
