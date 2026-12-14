@@ -337,8 +337,14 @@ class SpeechQueue:
                     return None
                 return round((mark - self._started_at) * 1000.0, 1)
 
+            queued = len(self._q)
+            speaking = bool(self._speaking)
             return {
-                "queued": len(self._q),
+                "queued": queued,
+                "speaking": speaking,
+                # True while say() runs or chunks remain (mascot Speaking).
+                "active": speaking or queued > 0,
+                "speech_turn_complete": bool(self._speech_turn_complete),
                 "spoken_count": len(self._spoken),
                 "spoken_text": " ".join(self._spoken),
                 "first_audio_ms": _ms(self._first_audio_at),

@@ -205,6 +205,8 @@
   let mascotResponseSource = null;
   let mascotOutcomeState = null;
   let mascotExecuted = false;
+  let mascotSpeakingLive = false;
+  let ttsPlaybackTimer = null;
   let mascotAlways = {
     enabled: false,
     phase: "disabled",
@@ -227,7 +229,7 @@
       response_source: mascotResponseSource,
       outcome_state: mascotOutcomeState,
       executed: !!mascotExecuted,
-      speaking_playback: false, // mascot preview force; live TTS is Settings → Input
+      speaking_playback: !!mascotSpeakingLive,
       muted: false,
       ...(extra || {}),
     };
@@ -313,6 +315,43 @@
     }
   }
 
+  function stopTtsPlaybackPoll() {
+    if (ttsPlaybackTimer != null) {
+      clearInterval(ttsPlaybackTimer);
+      ttsPlaybackTimer = null;
+    }
+  }
+
+  function applyTtsPlayback(snap) {
+    if (!snap) return;
+    const next = !!snap.speaking_playback;
+    if (next !== mascotSpeakingLive) {
+      mascotSpeakingLive = next;
+      syncMascot();
+    } else if (next) {
+      // Keep Speaking fresher while amplitude is procedural.
+      syncMascot();
+    }
+    if (!next && !busy) {
+      stopTtsPlaybackPoll();
+    }
+  }
+
+  function startTtsPlaybackPoll() {
+    if (ttsPlaybackTimer != null) return;
+    if (!apiReady() || !window.pywebview.api.get_tts_playback) return;
+    ttsPlaybackTimer = setInterval(async () => {
+      if (!apiReady() || !window.pywebview.api.get_tts_playback) return;
+      try {
+        const snap = await window.pywebview.api.get_tts_playback();
+        applyTtsPlayback(snap);
+      } catch (_) {
+        /* ignore */
+      }
+    }, 120);
+  }
+
+
   function startResponseProgressPoll(generation) {
     stopResponseProgressPoll();
     responseProgressTimer = setInterval(async () => {
@@ -325,6 +364,7 @@
         if (!RESPONSE_IN_PROGRESS.has(phase)) return;
         mascotOrchPhase = phase;
         mascotResponsePhase = phase;
+        startTtsPlaybackPoll();
         syncMascot();
         const live =
           (snap.streamed_text && String(snap.streamed_text)) ||
@@ -631,6 +671,7 @@
     const gen = beginResponseGeneration();
     setResponsePanel("thinking", "Thinking…", "", gen);
     startResponseProgressPoll(gen);
+    startTtsPlaybackPoll();
 
     try {
       const outcome = await window.pywebview.api.submit(text, !!els.execute.checked);
@@ -665,6 +706,7 @@
       );
     } finally {
       stopResponseProgressPoll();
+      startTtsPlaybackPoll();
       setBusy(false);
       focusCommand();
     }
@@ -1126,6 +1168,7 @@
     const gen = beginResponseGeneration();
     lastAppliedGeneration = gen;
     applyOutcome({ ...payload, from_always_listen: true }, gen);
+    startTtsPlaybackPoll();
   };
 
 
@@ -1295,6 +1338,13 @@
       try {
         const info = await window.pywebview.api.get_always_listen();
         applyAlwaysListen(info);
+        if (window.pywebview.api.get_tts_playback) {
+          try {
+            const tts = await window.pywebview.api.get_tts_playback();
+            applyTtsPlayback(tts);
+            if (tts && tts.speaking_playback) startTtsPlaybackPoll();
+          } catch (_e) { /* ignore */ }
+        }
         if (info && info.last_result && window.vegaAlwaysResult) {
           const seq = Number(info.always_result_seq || info.last_result.always_result_seq || 0);
           if (!seq || seq !== lastAlwaysResultSeq) {

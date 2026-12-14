@@ -726,6 +726,34 @@ class VegaApi:
             return {**snap, "error": str(exc)}
         return snap
 
+    def get_tts_playback(self) -> dict[str, Any]:
+        """Live TTS playback for mascot Speaking (poll-friendly)."""
+        from context.tts_local import get_speech_queue, tts_enabled
+
+        enabled = bool(tts_enabled(self.service.config.raw))
+        snap = get_speech_queue().snapshot()
+        turn_open = False
+        try:
+            from listen.listening_gate import get_listening_gate
+
+            gate = get_listening_gate().snapshot()
+            turn_open = bool(gate.get("turn_open") or gate.get("active"))
+        except Exception:
+            turn_open = False
+        speaking = bool(snap.get("speaking"))
+        queued = int(snap.get("queued") or 0)
+        # Keep Speaking geometry for the whole assistant turn (incl. gaps
+        # between sentence chunks), not only while `say` holds the process.
+        active = bool(snap.get("active")) or (enabled and turn_open)
+        return {
+            "enabled": enabled,
+            "speaking": speaking,
+            "queued": queued,
+            "turn_open": turn_open,
+            "active": active,
+            "speaking_playback": bool(enabled and active),
+        }
+
     def get_tts_settings(self) -> dict[str, Any]:
         from context.tts_local import tts_enabled
 

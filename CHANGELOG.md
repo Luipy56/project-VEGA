@@ -4,6 +4,11 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.96] — 2026-12-14
+
+### Changed
+- Wire live TTS playback to the header mascot Speaking state (`get_tts_playback` → `speaking_playback`).
+
 ### WIP (AutoAgents mascot — not yet committed)
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.

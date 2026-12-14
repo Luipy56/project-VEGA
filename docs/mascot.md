@@ -31,19 +31,20 @@ Variants: **Executing** (faster segments + pulse), **Delegating** (cooler segmen
 
 Eyes are drawn in screen space so they stay upright while the ring rotates.
 
-## Eye personality (Astro Bot energy)
+## Eye personality (organic gaze)
 
-Ambient Idle gestures are tuned to be **plainly visible within a few seconds** of watching — curious, snappy, alive (personality of motion only; not Sony IP art):
+Ambient Idle motion is a **character** layer (saccade + fixation + persistent gaze), not a sinusoidal icon wiggle:
 
-| Gesture | Behaviour |
-|---------|-----------|
-| Blink / double-blink | Sharp lid close; occasional double |
-| Glance | Large L/R/up/down travel, brief hold, ease home |
-| Scan | Horizontal sweep with light vertical wave |
-| Saccade | Short micro-snap off-centre then home |
-| Breath | Subtle ring scale pulse |
+| Layer | Behaviour |
+|-------|-----------|
+| Gaze | Discrete targets, fast saccades (~60–150 ms), fixation holds; **no auto-return to centre** |
+| Searching | Multi-target sequence with variable fixations (replaces pendulum `scan`) |
+| Blink | Independent asymmetric close/hold/open; may fire during fixation; double-blink rare |
+| Behaviors | Weighted scheduler: `idle_relaxed` ~40%, `observing` ~25%, `attention_shift` ~15%, `curious` ~10%, `searching` ~7% |
+| Expression | Subtle independent eye height scales (hard-capped asymmetry) for curiosity |
+| Ring breath | Slow Idle ring drift + soft scale breath; eyes/ring stay independent |
 
-Amplitudes live in the `AMBIENT` constants at the top of `mascot.js`. Ambient off / Reduced Motion keep correct static-ish state geometry without sad grey Idle.
+Soft interrupt: ambient yields from the **current pose** into Listening/Thinking/etc. (no snap to neutral). Tunables: `GAZE` / `BLINK` / `BEHAVIOR` / `EXPR` in `mascot.js`. Ambient off / Reduced Motion keep correct static-ish state geometry.
 
 ## Signal → state (priority high → low)
 
@@ -79,7 +80,7 @@ Rules of note:
 
 ## Developer preview
 
-Settings → Appearance → force state dropdown + Blink / Glance / Scan. Forces visual state only — no mic, LLM, Maestro, or speech side effects. Preview should demo lively eyes without TTS.
+Settings → Appearance → force state dropdown + behavior buttons (Relaxed / Observe / Curious / Search / Blink / Double blink). Forces visual state or ambient gestures only — no mic, LLM, Maestro, or speech side effects. Full animation lab (speed multiplier, live knobs, seed UI) is deferred.
 
 ## Eye ratio (operator lock 2026-12-13)
 
@@ -92,3 +93,13 @@ Reference: [`mascot-eye-ratio-ref.png`](mascot-eye-ratio-ref.png).
 ## Idle ring motion
 
 Idle keeps a **slow continuous ring drift** (~16s/rev) so the gap never freezes as a letter C, plus a gentle breath between ambient eye gestures. Reduced Motion / unfocused still slow the drift.
+
+## Speaking / TTS (live)
+
+Production **Speaking** geometry is driven by `speaking_playback` from `VegaApi.get_tts_playback()`:
+
+- `SpeechQueue.speaking` / queued chunks, and/or listening-gate `turn_open` while `[tts] enabled`
+- UI polls ~120 ms during replies / when playback is active
+- Developer preview `force_state=speaking` remains separate (no real TTS)
+
+Amplitude is still procedural (`speakAmp`) until a meter exists for `say`.
