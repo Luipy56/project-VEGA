@@ -11,7 +11,7 @@
 
 ## Storage (not in git)
 
-
+ holds , , , and .
 
 Do not commit .pth, .index, HuBERT/RMVPE caches, or the isolated .venv.
 
