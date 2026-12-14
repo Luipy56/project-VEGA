@@ -14,6 +14,8 @@ Procedural cyan **ring + rectangular eyes** in the liquid-glass header. Visual r
 
 Brand PNG mark (`vega-mark-white.png`) stays on the left. Mascot sits centered in the header grid.
 
+**Companion Mode** (see [`companion-mode.md`](companion-mode.md)) keeps this same canvas instance while the native window morphs; presentation scale/slot is CSS-only and does not remount or reset gaze/blink/ring state.
+
 ## Presence (size + colour)
 
 - Canvas **128 CSS px** (DPR capped at 2). Header slot ~130×130; `window_height` bumped slightly so the larger mascot does not crush chrome.
