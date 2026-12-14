@@ -32,6 +32,23 @@ from context.pydantic_ai_ids import (
     tool_error,
 )
 from listen.logging_util import log_event
+from context.response_events import (
+    KIND_ACK,
+    KIND_TEXT_DELTA,
+    KIND_TOOL_COMPLETED,
+    KIND_TOOL_FAILED,
+    KIND_TOOL_STARTED,
+    KIND_TURN_CANCELLED,
+    KIND_TURN_COMPLETED,
+    KIND_TURN_FAILED,
+    KIND_TURN_STARTED,
+    EventCallback,
+    ResponseEvent,
+    begin_stream,
+    cheap_acknowledgement,
+    end_stream,
+    publish,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +147,9 @@ def ledger_for(conversation_id: str) -> RequestLedger:
 def reset_pydantic_ai_session(*, reason: str = "reset") -> None:
     # Drop RAM conversation + ledger. Keep the agent. Do not cancel remote Maestro.
     from context.conversation_session import get_session, new_conversation
+    from context.response_events import reset_stream_state
+
+    reset_stream_state()
 
     global _conversation, _conversation_id
     with _lock:
@@ -531,14 +551,151 @@ def _status_reply(payload: dict[str, Any], rid: str) -> str:
     return f"Maestro reports {rid} is {state}."
 
 
+
+def _emit(
+    kind: str,
+    *,
+    conversation_id: str,
+    turn_id: str,
+    epoch: int,
+    on_event: EventCallback | None,
+    text: str = "",
+    tool: str = "",
+    request_id: str = "",
+    state: str = "",
+    ok: bool | None = None,
+) -> None:
+    publish(
+        ResponseEvent(
+            kind=kind,
+            conversation_id=conversation_id,
+            turn_id=turn_id,
+            epoch=epoch,
+            text=text,
+            tool=tool,
+            request_id=request_id,
+            state=state,
+            ok=ok,
+        ),
+        on_event=on_event,
+    )
+
+
+def _run_pydantic_stream(
+    agent: Any,
+    cleaned: str,
+    *,
+    run_kwargs: dict[str, Any],
+    conversation_id: str,
+    turn_id: str,
+    epoch: int,
+    on_event: EventCallback | None,
+    cancel_event: Any | None,
+) -> Any:
+    """Stream events via run_stream_events (tool lifecycle intact)."""
+    import asyncio
+
+    from pydantic_ai import CancellationToken
+    from pydantic_ai.run import AgentRunResultEvent
+    from pydantic_ai.messages import (
+        FunctionToolCallEvent,
+        FunctionToolResultEvent,
+        PartDeltaEvent,
+        TextPartDelta,
+    )
+
+    token = CancellationToken()
+    run_kwargs = dict(run_kwargs)
+    run_kwargs["cancellation_token"] = token
+
+    async def _consume() -> Any:
+        result_holder: list[Any] = []
+        async with agent.run_stream_events(cleaned, **run_kwargs) as stream:
+            async for event in stream:
+                if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
+                    token.cancel()
+                    _emit(
+                        KIND_TURN_CANCELLED,
+                        conversation_id=conversation_id,
+                        turn_id=turn_id,
+                        epoch=epoch,
+                        on_event=on_event,
+                    )
+                    break
+                if isinstance(event, PartDeltaEvent):
+                    delta = getattr(event, "delta", None)
+                    chunk = ""
+                    if isinstance(delta, TextPartDelta):
+                        chunk = str(getattr(delta, "content_delta", "") or "")
+                    elif delta is not None and getattr(delta, "part_delta_kind", "") == "text":
+                        chunk = str(getattr(delta, "content_delta", "") or "")
+                    if chunk:
+                        _emit(
+                            KIND_TEXT_DELTA,
+                            conversation_id=conversation_id,
+                            turn_id=turn_id,
+                            epoch=epoch,
+                            on_event=on_event,
+                            text=chunk,
+                        )
+                elif isinstance(event, FunctionToolCallEvent):
+                    part = getattr(event, "part", None)
+                    tool = str(getattr(part, "tool_name", "") or getattr(part, "name", "") or "")
+                    _emit(
+                        KIND_TOOL_STARTED,
+                        conversation_id=conversation_id,
+                        turn_id=turn_id,
+                        epoch=epoch,
+                        on_event=on_event,
+                        tool=tool,
+                    )
+                elif isinstance(event, FunctionToolResultEvent):
+                    part = getattr(event, "part", None)
+                    tool = str(getattr(part, "tool_name", "") or getattr(part, "name", "") or "")
+                    content = getattr(event, "content", None)
+                    rid = ""
+                    state = ""
+                    ok = None
+                    raw = content if isinstance(content, str) else str(content or "")
+                    try:
+                        payload = json.loads(raw) if raw.strip().startswith("{") else {}
+                    except json.JSONDecodeError:
+                        payload = {}
+                    if isinstance(payload, dict):
+                        rid = str(payload.get("request_id") or "")
+                        state = str(payload.get("state") or "")
+                        ok = payload.get("ok") if "ok" in payload else None
+                    kind = KIND_TOOL_COMPLETED if ok is not False else KIND_TOOL_FAILED
+                    _emit(
+                        kind,
+                        conversation_id=conversation_id,
+                        turn_id=turn_id,
+                        epoch=epoch,
+                        on_event=on_event,
+                        tool=tool,
+                        request_id=rid,
+                        state=state,
+                        ok=False if ok is False else True,
+                    )
+                elif isinstance(event, AgentRunResultEvent):
+                    result_holder.append(event.result)
+        if not result_holder:
+            raise RuntimeError("pydantic_ai stream ended without a result")
+        return result_holder[0]
+
+    return asyncio.run(_consume())
+
+
 def orchestrate_pydantic_ai_query(
     buffer: Any,
     query: str,
     *,
     prompt_config: Mapping[str, Any] | None = None,
     on_phase: Callable[[str, int], None] | None = None,
+    on_event: EventCallback | None = None,
     mock_handlers: dict[str, Callable[..., str]] | None = None,
     cancel_event: Any | None = None,
+    stream: bool = True,
 ) -> OrchestrationResult:
     """Run one user turn through Pydantic AI with native tools + conversation memory."""
     from pydantic_ai import Conversation
@@ -639,6 +796,25 @@ def orchestrate_pydantic_ai_query(
         ledger=ledger_for(cid),
         conversation_id=cid,
     )
+    turn_id = uuid.uuid4().hex[:12]
+    begin_stream(conversation_id=cid, turn_id=turn_id, epoch=epoch)
+    _emit(
+        KIND_TURN_STARTED,
+        conversation_id=cid,
+        turn_id=turn_id,
+        epoch=epoch,
+        on_event=on_event,
+    )
+    ack = cheap_acknowledgement(cleaned)
+    _emit(
+        KIND_ACK,
+        conversation_id=cid,
+        turn_id=turn_id,
+        epoch=epoch,
+        on_event=on_event,
+        text=ack,
+    )
+    _phase("acknowledging")
     if work_status_question(cleaned):
         explicit = _REQ_IN_TEXT.search(cleaned)
         rid = explicit.group(0) if explicit else ""
@@ -650,6 +826,15 @@ def orchestrate_pydantic_ai_query(
                 "I don't have a request id for that in this conversation. "
                 "Name the project to investigate, or give the request id."
             )
+            _emit(
+                KIND_TURN_COMPLETED,
+                conversation_id=cid,
+                turn_id=turn_id,
+                epoch=epoch,
+                on_event=on_event,
+                text=msg,
+            )
+            end_stream()
             record_vega_turn(cleaned, msg)
             return OrchestrationResult(
                 ok=True,
@@ -662,6 +847,14 @@ def orchestrate_pydantic_ai_query(
                 prompt_version="pydantic_ai",
                 raw={"tool_log": []},
             )
+        _emit(
+            KIND_TOOL_STARTED,
+            conversation_id=cid,
+            turn_id=turn_id,
+            epoch=epoch,
+            on_event=on_event,
+            tool="maestro_request_status",
+        )
         out = _dispatch_tool(
             deps, "maestro_request_status", {"request_id": rid}
         )
@@ -672,9 +865,38 @@ def orchestrate_pydantic_ai_query(
         if not isinstance(payload, dict):
             payload = {}
         text = _status_reply(payload, rid)
+        _emit(
+            KIND_TOOL_COMPLETED if payload.get("ok") is not False else KIND_TOOL_FAILED,
+            conversation_id=cid,
+            turn_id=turn_id,
+            epoch=epoch,
+            on_event=on_event,
+            tool="maestro_request_status",
+            request_id=rid,
+            state=str(payload.get("state") or ""),
+            ok=False if payload.get("ok") is False else True,
+        )
+        # Stream the verified answer as text deltas for GUI consumers.
+        _emit(
+            KIND_TEXT_DELTA,
+            conversation_id=cid,
+            turn_id=turn_id,
+            epoch=epoch,
+            on_event=on_event,
+            text=text,
+        )
         with _lock:
             _last_tool_log = list(deps.tool_log)
         finish_turn(epoch=epoch, ok=True)
+        _emit(
+            KIND_TURN_COMPLETED,
+            conversation_id=cid,
+            turn_id=turn_id,
+            epoch=epoch,
+            on_event=on_event,
+            text=text,
+        )
+        end_stream()
         record_vega_turn(cleaned, text)
         return OrchestrationResult(
             ok=True,
@@ -704,7 +926,20 @@ def orchestrate_pydantic_ai_query(
         else:
             run_kwargs["message_history"] = prior_messages or None
             run_kwargs["conversation_id"] = cid or None
-        result = agent.run_sync(cleaned, **run_kwargs)
+        use_stream = bool(stream)
+        if use_stream:
+            result = _run_pydantic_stream(
+                agent,
+                cleaned,
+                run_kwargs=run_kwargs,
+                conversation_id=cid,
+                turn_id=turn_id,
+                epoch=epoch,
+                on_event=on_event,
+                cancel_event=cancel_event,
+            )
+        else:
+            result = agent.run_sync(cleaned, **run_kwargs)
         new_conv = result.conversation or Conversation(
             messages=list(result.all_messages()),
             conversation_id=str(result.conversation_id or cid or uuid.uuid4()),
@@ -715,6 +950,14 @@ def orchestrate_pydantic_ai_query(
             or cid
         )
         if not finish_turn(epoch=epoch, ok=True):
+            _emit(
+                KIND_TURN_CANCELLED,
+                conversation_id=cid,
+                turn_id=turn_id,
+                epoch=epoch,
+                on_event=on_event,
+            )
+            end_stream()
             return OrchestrationResult(
                 ok=True,
                 text="",
@@ -734,6 +977,15 @@ def orchestrate_pydantic_ai_query(
     except Exception as exc:  # noqa: BLE001
         logger.exception("pydantic_ai run failed")
         finish_turn(epoch=epoch, ok=False)
+        _emit(
+            KIND_TURN_FAILED,
+            conversation_id=cid,
+            turn_id=turn_id,
+            epoch=epoch,
+            on_event=on_event,
+            text=str(exc),
+        )
+        end_stream()
         return OrchestrationResult(
             ok=False,
             text="",
@@ -747,6 +999,15 @@ def orchestrate_pydantic_ai_query(
         )
 
     text = str(result.output or "").strip()
+    _emit(
+        KIND_TURN_COMPLETED,
+        conversation_id=cid,
+        turn_id=turn_id,
+        epoch=epoch,
+        on_event=on_event,
+        text=text,
+    )
+    end_stream()
     with _lock:
         _last_tool_log = list(deps.tool_log)
     tool_names = [t[0] for t in deps.tool_log]
@@ -775,6 +1036,8 @@ def orchestrate_pydantic_ai_query(
             "tool_log": deps.tool_log,
             "conversation_id": cid,
             "usage": str(getattr(result, "usage", "")),
+            "stream": bool(stream),
+            "turn_id": turn_id,
         },
     )
 

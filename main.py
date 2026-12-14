@@ -192,10 +192,44 @@ class CommandService:
                 "iteration": 0,
                 "request_id": None,
             }
+        try:
+            from context.response_events import end_stream
+
+            end_stream(active=False)
+        except Exception:
+            pass
 
     def get_orch_progress(self) -> dict[str, Any]:
         with self._orch_progress_lock:
-            return dict(self._orch_progress)
+            snap = dict(self._orch_progress)
+        try:
+            from context.response_events import get_stream_snapshot
+
+            stream = get_stream_snapshot()
+        except Exception:
+            stream = {}
+        if stream.get("active") or stream.get("streamed_text") or stream.get("ack"):
+            phase = stream.get("phase") or snap.get("phase")
+            snap.update(
+                {
+                    "phase": phase,
+                    "streamed_text": stream.get("streamed_text") or "",
+                    "ack": stream.get("ack") or "",
+                    "text": stream.get("text")
+                    or stream.get("streamed_text")
+                    or stream.get("ack")
+                    or "",
+                    "tool": stream.get("tool") or "",
+                    "tool_status": stream.get("tool_status") or "",
+                    "tool_state": stream.get("tool_state") or "",
+                    "conversation_id": stream.get("conversation_id") or "",
+                    "turn_id": stream.get("turn_id") or "",
+                    "epoch": stream.get("epoch"),
+                    "ttft_ms": stream.get("ttft_ms"),
+                    "active": bool(stream.get("active") or snap.get("active")),
+                }
+            )
+        return snap
 
     def attach_context(
         self,

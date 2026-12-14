@@ -209,6 +209,12 @@ class VegaApi:
 
     def new_conversation(self) -> dict[str, Any]:
         # Fresh RAM conversation. Does not stop listen or clear the voice buffer.
+        try:
+            from context.response_events import reset_stream_state
+
+            reset_stream_state()
+        except Exception:
+            pass
         reset_pydantic_ai_session(reason="operator")
         try:
             clear_agent_local_conversation()
@@ -388,13 +394,31 @@ class VegaApi:
         snap = self.service.get_orch_progress()
         active = bool(snap.get("active"))
         raw_phase = snap.get("phase")
-        phase = map_orch_phase(str(raw_phase)) if active and raw_phase else None
+        streamed = str(snap.get("streamed_text") or "")
+        ack = str(snap.get("ack") or "")
+        # Keep legacy phase mapping for placeholders, but allow stream phases through.
+        mapped = map_orch_phase(str(raw_phase)) if active and raw_phase else None
+        phase = str(raw_phase or mapped or "") if active else None
+        if streamed:
+            display = streamed
+        elif ack and phase in {"acknowledging", "thinking", "tool", None, ""}:
+            display = ack
+        else:
+            display = placeholder_for_phase(mapped) if mapped else (ack or "")
         return {
             "active": active,
-            "phase": phase,
+            "phase": phase or mapped,
             "iteration": int(snap.get("iteration") or 0),
             "request_id": snap.get("request_id"),
-            "text": placeholder_for_phase(phase) if phase else "",
+            "text": display,
+            "streamed_text": streamed,
+            "ack": ack,
+            "tool": snap.get("tool") or "",
+            "tool_status": snap.get("tool_status") or "",
+            "tool_state": snap.get("tool_state") or "",
+            "ttft_ms": snap.get("ttft_ms"),
+            "conversation_id": snap.get("conversation_id") or "",
+            "turn_id": snap.get("turn_id") or "",
             "source_label": "Qwen" if active else "",
             "source": SOURCE_QWEN if active else "none",
         }

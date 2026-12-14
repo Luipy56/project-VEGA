@@ -26,16 +26,23 @@
   const RESPONSE_PHASE_LABELS = {
     idle: "Idle",
     thinking: "Thinking",
+    acknowledging: "Working",
+    streaming: "Responding",
+    tool: "Working with Maestro",
     retrieving: "Retrieving context",
     finalizing: "Finalizing",
     generating: "Thinking", // legacy alias
     completed: "Completed",
     failed: "Failed",
+    cancelled: "Cancelled",
     timeout: "Timeout",
   };
 
   const RESPONSE_PHASE_PLACEHOLDERS = {
     thinking: "Thinking…",
+    acknowledging: "Working…",
+    streaming: "Responding…",
+    tool: "Working with Maestro…",
     retrieving: "Retrieving additional context…",
     finalizing: "Finalizing…",
     generating: "Thinking…",
@@ -43,6 +50,9 @@
 
   const RESPONSE_IN_PROGRESS = new Set([
     "thinking",
+    "acknowledging",
+    "streaming",
+    "tool",
     "retrieving",
     "finalizing",
     "generating",
@@ -313,9 +323,13 @@
         mascotOrchPhase = phase;
         mascotResponsePhase = phase;
         syncMascot();
+        const live =
+          (snap.streamed_text && String(snap.streamed_text)) ||
+          (snap.text && String(snap.text)) ||
+          "";
         setResponsePanel(
           phase,
-          snap.text || RESPONSE_PHASE_PLACEHOLDERS[phase] || "",
+          live || RESPONSE_PHASE_PLACEHOLDERS[phase] || "",
           snap.source_label || "Qwen",
           generation
         );
@@ -346,11 +360,17 @@
     if (els.responseBody) {
       let body;
       if (RESPONSE_IN_PROGRESS.has(key)) {
-        // Never show intermediate LLM drafts during orchestration.
-        body =
-          RESPONSE_PHASE_PLACEHOLDERS[key] ||
-          text ||
-          "Thinking…";
+        // Show streamed assistant text when available; otherwise placeholders.
+        const live = (text && String(text).trim()) || "";
+        const looksLikePlaceholder = !live || live.endsWith("…") || live.endsWith("...");
+        if (live && (key === "streaming" || key === "acknowledging" || key === "tool" || !looksLikePlaceholder)) {
+          body = live;
+        } else {
+          body =
+            RESPONSE_PHASE_PLACEHOLDERS[key] ||
+            live ||
+            "Thinking…";
+        }
       } else if (text && String(text).length) {
         body = String(text);
       } else {

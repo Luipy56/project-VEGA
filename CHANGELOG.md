@@ -8,6 +8,16 @@ All notable changes to Project VEGA are documented here.
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
+## [0.0.87] — 2026-12-14
+
+### Added
+- Incremental Pydantic AI responses via `run_stream_events` (tool lifecycle preserved).
+- Response-event contract and GUI progress fields for acknowledgements, text deltas, and tool activity.
+
+### Notes
+- Acknowledgements are deterministic and do not claim Maestro acceptance early.
+- TTS is not included. Sync `stream=False` remains available.
+
 ## [0.0.86] — 2026-12-13
 
 ### Fixed
