@@ -1,4 +1,4 @@
-"""Tiny config.toml helpers for Phase 2 [context] / [vema] / [tts] prefs."""
+"""Tiny config.toml helpers for Phase 2 [context] / [vema] / [tts] / [tts_rvc] prefs."""
 
 from __future__ import annotations
 
@@ -143,5 +143,19 @@ def update_tts_toml(
             "tts",
             "listening_resume_delay_ms",
             _toml_number(int(listening_resume_delay_ms)),
+        )
+    path.write_text(text, encoding="utf-8")
+
+
+def update_tts_rvc_toml(
+    path: Path,
+    *,
+    enabled: bool | None = None,
+) -> None:
+    """Patch [tts_rvc] enabled flag; create the section if missing."""
+    text = path.read_text(encoding="utf-8")
+    if enabled is not None:
+        text = _set_in_section(
+            text, "tts_rvc", "enabled", _toml_bool(bool(enabled))
         )
     path.write_text(text, encoding="utf-8")

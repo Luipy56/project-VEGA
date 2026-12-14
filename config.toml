@@ -137,7 +137,19 @@ max_spoken_sentences = 4
 max_spoken_chars = 480
 
 # Experimental DOOM VEGA RVC (Voice Lab). Off by default. Weights not in git.
+# English only when enabled; Spanish always uses native macOS say.
+# Env override: VEGA_TTS_RVC=1|0
 [tts_rvc]
 enabled = false
-# model_dir is outside the repo on homemac:
-# model_dir = "~/Library/Caches/vega-voice-lab/models/Vega_unpacked"
+voice_en_source = "Daniel"
+pitch = 0
+index_rate = 0.5
+protect = 0.5
+filter_radius = 3
+f0_method = "rmvpe"
+fp16 = true
+keep_warm = true
+# Paths default to ~/Library/Caches/vega-voice-lab/ (override only if needed):
+# model_path = "~/Library/Caches/vega-voice-lab/models/Vega_unpacked/Vega.pth"
+# index_path = "~/Library/Caches/vega-voice-lab/models/Vega_unpacked/added_IVF694_Flat_nprobe_1_Vega_v2.index"
+# rvc_root = "~/Library/Caches/vega-voice-lab/rvc-mlx-realtime"
