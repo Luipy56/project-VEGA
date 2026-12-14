@@ -15,11 +15,11 @@ From the isolated worktree `~/Repos/project-VEGA-wt-qwen3tts-aqua` (branch `wt/q
 
 ```bash
 cd ~/Repos/project-VEGA-wt-qwen3tts-aqua
-export VEGA_TTS=1
-export VEGA_TTS_QWEN3=1
-export VEGA_TTS_RVC=0
-# launch Aqua the same way you normally do from this tree, e.g.:
-python3 main.py
+# Needs the project .venv (Python ≥3.11). Bare /usr/bin/python3 is 3.9 and fails on tomllib.
+./scripts/launch_qwen3_aqua.sh
+# equivalent:
+#   export VEGA_TTS=1 VEGA_TTS_QWEN3=1 VEGA_TTS_RVC=0
+#   ./run.sh
 ```
 
 Or set in a **local** config override (do not commit enabled=true to shared defaults):
