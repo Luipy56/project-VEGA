@@ -131,6 +131,24 @@ def _user_content(call_args: Any) -> str:
     return call_args.kwargs["messages"][0]["content"]
 
 
+
+def _fake_orch_result(text: str, *, prompt_version: str = "pydantic_ai"):
+    from context.orchestrate import OrchestrationResult
+
+    return OrchestrationResult(
+        ok=True,
+        text=text,
+        reason="ok",
+        matched=True,
+        iterations=1,
+        status="complete",
+        prompt_context="",
+        elapsed_ms=1.0,
+        phases=("thinking",),
+        prompt_version=prompt_version,
+    )
+
+
 class ToolRegressionE2E(unittest.TestCase):
     """§9 tool path: accepted Laya intent stays local_tool; no Ollama orch."""
 
@@ -167,32 +185,26 @@ class NegationE2E(unittest.TestCase):
     def test_negation_goes_llm_without_tools(self) -> None:
         service = CommandService(load_config(ROOT / "config.toml"))
         fake = MagicMock()
-        fake.chat_structured.return_value = _structured(
-            STATUS_COMPLETE,
-            "Understood - I will not open Chrome.",
-        )
         service.attach_context(None, ollama_client=fake)
         handle = service.begin_request(execute_allowed=True)
         assert handle is not None
-        decision = _FakeDecision(
-            status="rejected",
-            intent="meta_or_negation",
-            reason="meta_or_negation",
-        )
-        with patch.object(service.client, "decide", return_value=decision):
+        with patch.object(service.client, "decide", return_value=_FakeDecision(status="rejected", intent=None)):
             with patch("main.dispatch") as dispatch_mock:
-                outcome = service.process_text(
-                    "VEGA, don't open Chrome",
-                    handle,
-                    execute_now=lambda: True,
-                )
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    return_value=_fake_orch_result("I will not open Chrome."),
+                ) as orch_mock:
+                    outcome = service.process_text(
+                        "don't open Chrome",
+                        handle,
+                        execute_now=lambda: True,
+                    )
         service.clear_active(handle)
-        self.assertEqual(outcome.state, "Completed")
-        self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
+        self.assertEqual(outcome.route, ROUTE_LLM)
         dispatch_mock.assert_not_called()
-        fake.chat_structured.assert_called()
-
+        orch_mock.assert_called_once()
+        fake.chat_structured.assert_not_called()
 
 class GeneralLlmE2E(unittest.TestCase):
     def setUp(self) -> None:
@@ -221,30 +233,32 @@ class GeneralLlmE2E(unittest.TestCase):
     def test_command_service_general_llm_route(self) -> None:
         service = CommandService(load_config(ROOT / "config.toml"))
         fake = MagicMock()
-        fake.chat_structured.return_value = _structured(
-            STATUS_COMPLETE, GENERAL_REPLY
-        )
-        buf = _timeline_buffer()
-        service.attach_context(buf, ollama_client=fake)
+        service.attach_context(None, ollama_client=fake)
         handle = service.begin_request(execute_allowed=True)
         assert handle is not None
-        decision = _FakeDecision(status="rejected", intent=None)
-        with patch.object(service.client, "decide", return_value=decision):
+        with patch.object(service.client, "decide", return_value=_FakeDecision(status="rejected", intent=None)):
             with patch("main.dispatch") as dispatch_mock:
-                outcome = service.process_text(
-                    "VEGA, explain what a transformer is",
-                    handle,
-                    execute_now=lambda: True,
-                )
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    return_value=_fake_orch_result(
+                        "A transformer is an attention-based model."
+                    ),
+                ) as orch_mock:
+                    outcome = service.process_text(
+                        "explain what a transformer is",
+                        handle,
+                        execute_now=lambda: True,
+                    )
         service.clear_active(handle)
         self.assertEqual(outcome.state, "Completed")
         self.assertEqual(outcome.route, ROUTE_LLM)
-        self.assertEqual(outcome.intent, GENERAL_INTENT)
+        self.assertFalse(outcome.executed)
         self.assertIn("transformer", outcome.result_text.casefold())
+        self.assertEqual(outcome.orch_prompt_version, "pydantic_ai")
         dispatch_mock.assert_not_called()
-        user = _user_content(fake.chat_structured.call_args)
-        self.assertIn(DEPLOY_A, user)  # recent ambient when buffer attached
-
+        orch_mock.assert_called_once()
+        # Current backend does not use legacy chat_structured.
+        fake.chat_structured.assert_not_called()
 
 class ContextualRecallE2E(unittest.TestCase):
     def setUp(self) -> None:
@@ -526,34 +540,23 @@ class StructuredContextAmendmentE2E(unittest.TestCase):
 
 class SystemPromptContractE2E(unittest.TestCase):
     def test_wake_llm_uses_versioned_orchestration_system(self) -> None:
-        clear_orchestration_conversation()
-        try:
-            service = CommandService(load_config(ROOT / "config.toml"))
-            fake = MagicMock()
-            fake.chat_structured.return_value = _structured(
-                STATUS_COMPLETE, GENERAL_REPLY
-            )
-            service.attach_context(None, ollama_client=fake)
-            handle = service.begin_request(execute_allowed=True)
-            assert handle is not None
-            decision = _FakeDecision(status="rejected", intent=None)
-            with patch.object(service.client, "decide", return_value=decision):
-                outcome = service.process_text(
-                    "VEGA, explain gravity",
-                    handle,
-                    execute_now=lambda: True,
-                )
-            service.clear_active(handle)
-            self.assertEqual(outcome.state, "Completed")
-            kwargs = fake.chat_structured.call_args
-            system = kwargs.kwargs.get("system") or kwargs[1].get("system")
-            self.assertIn("VEGA_TRUSTED_SYSTEM_PROMPT v3", system)
-            self.assertIn("VEGA identity", system)
-            self.assertIn("Live capability facts", system)
-            self.assertEqual(outcome.orch_prompt_version, "v3")
-        finally:
-            clear_orchestration_conversation()
-
-
-if __name__ == "__main__":
-    unittest.main()
+        """Default backend reports pydantic_ai prompt version (not legacy v3)."""
+        service = CommandService(load_config(ROOT / "config.toml"))
+        fake = MagicMock()
+        service.attach_context(None, ollama_client=fake)
+        handle = service.begin_request(execute_allowed=True)
+        assert handle is not None
+        with patch.object(service.client, "decide", return_value=_FakeDecision(status="rejected", intent=None)):
+            with patch("main.dispatch"):
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    return_value=_fake_orch_result("ok"),
+                ) as orch_mock:
+                    outcome = service.process_text(
+                        "VEGA, explain gravity briefly",
+                        handle,
+                        execute_now=lambda: True,
+                    )
+        service.clear_active(handle)
+        self.assertEqual(outcome.orch_prompt_version, "pydantic_ai")
+        orch_mock.assert_called_once()

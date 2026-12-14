@@ -160,88 +160,131 @@ class AnswerGeneralTests(unittest.TestCase):
         self.assertFalse(got.ok)
 
 
+
+def _fake_orch_result(text: str, *, prompt_version: str = "pydantic_ai"):
+    from context.orchestrate import OrchestrationResult
+
+    return OrchestrationResult(
+        ok=True,
+        text=text,
+        reason="ok",
+        matched=True,
+        iterations=1,
+        status="complete",
+        prompt_context="",
+        elapsed_ms=1.0,
+        phases=("thinking",),
+        prompt_version=prompt_version,
+    )
+
+
 class CommandServiceGeneralTests(unittest.TestCase):
     def setUp(self) -> None:
         self.service = CommandService(load_config(ROOT / "config.toml"))
 
     def test_general_path_when_laya_rejects(self) -> None:
         fake_ollama = MagicMock()
-        fake_ollama.chat_structured.return_value = _ok_structured()
         self.service.attach_context(None, ollama_client=fake_ollama)
         handle = self.service.begin_request(execute_allowed=True)
         assert handle is not None
         decision = _FakeDecision(status="rejected", intent=None)
         with patch.object(self.service.client, "decide", return_value=decision):
             with patch("main.dispatch") as dispatch_mock:
-                outcome = self.service.process_text(
-                    "explain what a transformer is",
-                    handle,
-                    execute_now=lambda: True,
-                )
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    return_value=_fake_orch_result(
+                        "A transformer is a neural sequence model."
+                    ),
+                ) as orch_mock:
+                    outcome = self.service.process_text(
+                        "explain what a transformer is",
+                        handle,
+                        execute_now=lambda: True,
+                    )
         self.service.clear_active(handle)
         self.assertEqual(outcome.state, "Completed")
         self.assertEqual(outcome.intent, GENERAL_INTENT)
         self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
         self.assertIn("transformer", outcome.result_text.casefold())
+        self.assertEqual(outcome.orch_prompt_version, "pydantic_ai")
         dispatch_mock.assert_not_called()
-        fake_ollama.chat_structured.assert_called_once()
+        orch_mock.assert_called_once()
+        fake_ollama.chat_structured.assert_not_called()
 
     def test_context_phrase_uses_orchestration(self) -> None:
-        """FEAT 2504: reminder phrasing uses bounded orchestration (structured)."""
+        """Reminder phrasing routes llm → pydantic_ai orchestration (no tools)."""
+        from context.buffer import ContextConfig, TemporalBuffer
+
+        buf = TemporalBuffer(ContextConfig(enabled=True, hard_gap_seconds=120.0))
+        buf.append("talking about transformers and attention", engine="apple")
         fake_ollama = MagicMock()
-        fake_ollama.chat_structured.return_value = _ok_structured(
-            "You were talking about transformers."
-        )
-        self.service.attach_context(None, ollama_client=fake_ollama)
+        self.service.attach_context(buf, ollama_client=fake_ollama)
         handle = self.service.begin_request(execute_allowed=True)
         assert handle is not None
         decision = _FakeDecision(status="rejected", intent=None)
+
+        def _orch(buffer, query, **kwargs):
+            # Prove ambient buffer reaches the current backend entrypoint.
+            self.assertIs(buffer, buf)
+            self.assertIn("saying", query.casefold())
+            frags = buffer.list()
+            self.assertTrue(any("transformers" in f.text for f in frags))
+            return _fake_orch_result("You were talking about transformers.")
+
         with patch.object(self.service.client, "decide", return_value=decision):
             with patch("main.dispatch") as dispatch_mock:
-                outcome = self.service.process_text(
-                    "what was I saying",
-                    handle,
-                    execute_now=lambda: True,
-                )
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    side_effect=_orch,
+                ) as orch_mock:
+                    outcome = self.service.process_text(
+                        "what was I saying",
+                        handle,
+                        execute_now=lambda: True,
+                    )
         self.service.clear_active(handle)
         self.assertEqual(outcome.state, "Completed")
         self.assertEqual(outcome.intent, GENERAL_INTENT)
         self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
+        self.assertIn("transformers", outcome.result_text.casefold())
+        self.assertEqual(outcome.orch_prompt_version, "pydantic_ai")
         dispatch_mock.assert_not_called()
-        fake_ollama.chat_structured.assert_called_once()
-        kwargs = fake_ollama.chat_structured.call_args
-        system = kwargs.kwargs.get("system") or kwargs[1].get("system")
-        self.assertIsInstance(system, str)
-        self.assertIn("Never invent or execute tool calls", system)
-        # Transport line is injected from config (may say live/disabled).
-        self.assertTrue(
-            "disabled" in system.casefold() or "live transport" in system.casefold()
-        )
+        orch_mock.assert_called_once()
+        fake_ollama.chat_structured.assert_not_called()
 
     def test_negation_does_not_execute(self) -> None:
+        """Negation must never dispatch tools; llm path may answer without tools."""
         fake_ollama = MagicMock()
-        fake_ollama.chat_structured.return_value = _ok_structured(
-            "Understood - I will not open Chrome."
-        )
         self.service.attach_context(None, ollama_client=fake_ollama)
         handle = self.service.begin_request(execute_allowed=True)
         assert handle is not None
-        decision = _FakeDecision(status="rejected", intent="meta_or_negation")
+        decision = _FakeDecision(
+            status="rejected",
+            intent="meta_or_negation",
+            reason="meta_or_negation",
+        )
         with patch.object(self.service.client, "decide", return_value=decision):
             with patch("main.dispatch") as dispatch_mock:
-                outcome = self.service.process_text(
-                    "don't open Chrome",
-                    handle,
-                    execute_now=lambda: True,
-                )
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    return_value=_fake_orch_result(
+                        "Understood — I will not open Chrome."
+                    ),
+                ) as orch_mock:
+                    outcome = self.service.process_text(
+                        "don't open Chrome",
+                        handle,
+                        execute_now=lambda: True,
+                    )
         self.service.clear_active(handle)
         self.assertEqual(outcome.state, "Completed")
         self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
         dispatch_mock.assert_not_called()
-        fake_ollama.chat_structured.assert_called_once()
+        orch_mock.assert_called_once()
+        fake_ollama.chat_structured.assert_not_called()
 
     def test_tool_accept_sets_local_tool_route(self) -> None:
         handle = self.service.begin_request(execute_allowed=False)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 import unittest
+
+from listen.listening_gate import reset_listening_gate_for_tests
 from pathlib import Path
 from unittest import mock
 
@@ -15,6 +17,9 @@ from speech.manager import MODE_DICTATION, MODE_WHISPER, SpeechManager, speech_d
 
 
 class SpeechIsolationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        reset_listening_gate_for_tests()
+
     def test_default_mode_is_dictation(self) -> None:
         mgr = SpeechManager(mode=MODE_DICTATION)
         self.assertEqual(mgr.mode, MODE_DICTATION)

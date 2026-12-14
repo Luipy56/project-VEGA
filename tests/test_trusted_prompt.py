@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -146,44 +146,45 @@ class OrchestrationIdentityWireTests(unittest.TestCase):
         self.assertIn("VEGA identity", system)
 
     def test_command_service_exposes_prompt_version(self) -> None:
+        from context.orchestrate import OrchestrationResult
+
         service = CommandService(load_config(ROOT / "config.toml"))
         fake = MagicMock()
-        fake.chat_structured.return_value = _structured("VEGA helps locally.")
         service.attach_context(None, ollama_client=fake)
         handle = service.begin_request(execute_allowed=True)
         assert handle is not None
-
-        class _Dec:
-            status = "rejected"
-            intent = None
-            model_score = 0.1
-            confidence = 0.1
-            reason = "unknown"
-            decide_ms = 1.0
-            server_eval_ms = None
-            raw = {}
-
-        from unittest.mock import patch
-
-        with patch.object(service.client, "decide", return_value=_Dec()):
-            outcome = service.process_text(
-                "VEGA, explain what a transformer is",
-                handle,
-                execute_now=lambda: True,
-            )
+        decision = MagicMock(
+            status="rejected",
+            intent=None,
+            model_score=0.1,
+            confidence=0.1,
+            reason="unknown",
+            decide_ms=1.0,
+            server_eval_ms=None,
+            raw={},
+        )
+        with patch.object(service.client, "decide", return_value=decision):
+            with patch("main.dispatch"):
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    return_value=OrchestrationResult(
+                        ok=True,
+                        text="hello",
+                        reason="ok",
+                        iterations=1,
+                        status="complete",
+                        elapsed_ms=1.0,
+                        phases=("thinking",),
+                        prompt_version="pydantic_ai",
+                    ),
+                ):
+                    outcome = service.process_text(
+                        "explain gravity",
+                        handle,
+                        execute_now=lambda: True,
+                    )
         service.clear_active(handle)
-        self.assertEqual(
-            outcome.state,
-            "Completed",
-            msg=f"route={outcome.route!r} text={outcome.result_text!r}",
-        )
-        self.assertEqual(outcome.orch_prompt_version, "v3")
-        system = fake.chat_structured.call_args.kwargs.get("system") or ""
-        model = str(
-            (service.config.raw.get("context") or {}).get("ollama_model") or ""
-        )
-        if model:
-            self.assertIn(model, system)
+        self.assertEqual(outcome.orch_prompt_version, "pydantic_ai")
 
     def test_diagnostics_include_prompt_version(self) -> None:
         diag = build_orch_diagnostics(

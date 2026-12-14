@@ -176,48 +176,59 @@ class CommandServiceRouterTests(unittest.TestCase):
         fake_client.chat.assert_not_called()
 
     def test_context_phrase_routes_llm_via_orchestration(self) -> None:
-        """FEAT 2504: reminder phrasing is llm → hybrid retrieve + structured loop."""
-        clock = {"t": 50.0}
+        """FEAT 2504: reminder phrasing is llm → pydantic_ai with buffer."""
+        from context.buffer import ContextConfig, TemporalBuffer
+        from context.orchestrate import OrchestrationResult
 
-        def now() -> float:
-            return clock["t"]
-
-        buf = TemporalBuffer(ContextConfig(enabled=True, hard_gap_seconds=120.0), clock=now)
-        buf.append("working on the phase two router", engine="test", ts=50.0)
-        fake_ollama = MagicMock()
-        fake_ollama.chat_structured.return_value = _ok_structured(
-            "You were working on the phase two router."
-        )
-        self.service.attach_context(buf, ollama_client=fake_ollama)
-
-        handle = self.service.begin_request(execute_allowed=True)
+        buf = TemporalBuffer(ContextConfig(enabled=True, hard_gap_seconds=120.0))
+        buf.append("phase two router notes for later recall", engine="apple")
+        fake = MagicMock()
+        service = CommandService(load_config(ROOT / "config.toml"))
+        service.attach_context(buf, ollama_client=fake)
+        handle = service.begin_request(execute_allowed=True)
         assert handle is not None
-        decision = _FakeDecision(
+        decision = MagicMock(
             status="rejected",
             intent=None,
             model_score=0.1,
             confidence=0.1,
             reason="unknown",
+            decide_ms=1.0,
+            server_eval_ms=None,
+            raw={},
         )
-        with patch.object(self.service.client, "decide", return_value=decision):
+
+        def _orch(buffer, query, **kwargs):
+            self.assertIs(buffer, buf)
+            self.assertTrue(any("phase two router" in f.text for f in buffer.list()))
+            return OrchestrationResult(
+                ok=True,
+                text="You mentioned phase two router notes.",
+                reason="ok",
+                iterations=1,
+                status="complete",
+                elapsed_ms=1.0,
+                phases=("retrieving",),
+                prompt_version="pydantic_ai",
+            )
+
+        with patch.object(service.client, "decide", return_value=decision):
             with patch("main.dispatch") as dispatch_mock:
-                outcome = self.service.process_text(
-                    "what was I saying", handle, execute_now=lambda: True
-                )
-        self.service.clear_active(handle)
-        self.assertEqual(outcome.state, "Completed")
-        self.assertEqual(outcome.intent, GENERAL_INTENT)
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    side_effect=_orch,
+                ):
+                    outcome = service.process_text(
+                        "what was I saying",
+                        handle,
+                        execute_now=lambda: True,
+                    )
+        service.clear_active(handle)
         self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
         self.assertIn("phase two router", outcome.result_text)
         dispatch_mock.assert_not_called()
-        fake_ollama.chat_structured.assert_called_once()
-        kwargs = fake_ollama.chat_structured.call_args
-        system = kwargs.kwargs.get("system") or kwargs[1].get("system")
-        self.assertEqual(system, ORCHESTRATION_SYSTEM_PROMPT)
-        user = kwargs.args[0][0]["content"]
-        self.assertIn("UNTRUSTED TRANSCRIPT DATA", user)
-        self.assertIn("phase two router", user)
+        fake.chat_structured.assert_not_called()
 
     def test_answer_context_query_still_refuses_disabled(self) -> None:
         """Direct retrieve helper still gates on buffer enabled (orchestration later)."""

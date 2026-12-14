@@ -79,8 +79,18 @@ def load_config(path: Path | None = None) -> AppConfig:
     with cfg_path.open("rb") as f:
         data = tomllib.load(f)
     # Optional local secrets/overrides (gitignored), e.g. [vema] token.
+    # Under VEGA_TEST_MODE, skip local merge so developer TTS/VEMA prefs cannot
+    # contaminate unit tests (ListeningGate / live Qwen3 worker side effects).
+    import os
+
+    test_mode = (os.environ.get("VEGA_TEST_MODE") or "").strip().casefold() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
     local_path = cfg_path.with_name("config.local.toml")
-    if local_path.is_file():
+    if local_path.is_file() and not test_mode:
         try:
             with local_path.open("rb") as f:
                 local = tomllib.load(f)
