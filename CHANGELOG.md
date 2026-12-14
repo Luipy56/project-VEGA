@@ -4,6 +4,20 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.103] — 2026-12-14
+
+### Added
+- Experimental English-only DOOM VEGA RVC TTS adapter (`context/tts_rvc.py`), opt-in via `[tts_rvc]` / `VEGA_TTS_RVC`.
+- SpeechScheduler uses `make_tts_backend` (RVC off by default; Spanish stays native `say`).
+- Warm single-engine holder; convert/play on SpeechQueue worker (not Aqua UI thread).
+- Scripts: `scripts/bench_rvc_qwen.py`, `scripts/gen_en_tuning_samples.py`; docs `docs/tts_rvc_103.md`.
+
+### Notes
+- Default TTS remains macOS `say`. RVC failure falls back once (no duplicated audio).
+- Branch `wt/rvc-0.0.103` only — do not merge into a dirty main GUI checkout until verified.
+- Reuses Voice Lab cache/model/MLX; no new training.
+
+
 ## [0.0.102] — 2026-12-14
 
 ### Fixed

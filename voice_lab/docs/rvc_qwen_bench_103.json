@@ -1,0 +1,66 @@
+{
+  "version": "0.0.103",
+  "sample": "/Users/luipy/Library/Caches/vega-voice-lab/samples/en_short_say.wav",
+  "sample_bytes": 230624,
+  "pre_mem": {
+    "free_mb": 9363.0,
+    "inactive_mb": 10657.7,
+    "wired_mb": 2429.9,
+    "compressor_pages_mb": 2359.3,
+    "swap": "total = 3072.00M  used = 2179.38M  free = 892.62M  (encrypted)"
+  },
+  "scenarios": {
+    "A_qwen_unloaded": {
+      "load_s": 0.655,
+      "infer_s": 0.153,
+      "wall_s": 0.153,
+      "holder_load_s": 0.21741445799125358,
+      "mem": {
+        "free_mb": 4819.6,
+        "inactive_mb": 10962.5,
+        "wired_mb": 6331.3,
+        "compressor_pages_mb": 2359.3,
+        "swap": "total = 3072.00M  used = 2179.38M  free = 892.62M  (encrypted)"
+      },
+      "out": "/Users/luipy/Library/Caches/vega-voice-lab/bench/bench_a_unloaded.wav"
+    },
+    "B_qwen_resident": {
+      "infer_s": 0.219,
+      "mem": {
+        "free_mb": 107.8,
+        "inactive_mb": 9122.2,
+        "wired_mb": 13837.1,
+        "compressor_pages_mb": 3179.3,
+        "swap": "total = 3072.00M  used = 2179.38M  free = 892.62M  (encrypted)"
+      },
+      "out": "/Users/luipy/Library/Caches/vega-voice-lab/bench/bench_b_resident.wav"
+    },
+    "C_qwen_generating": {
+      "infer_s": 0.177,
+      "wall_s": 0.177,
+      "qwen_eval_count": 120,
+      "qwen_eval_duration_ns": 1729462000,
+      "qwen_tok_s": 69.39,
+      "qwen_error": null,
+      "mem": {
+        "free_mb": 675.4,
+        "inactive_mb": 10601.2,
+        "wired_mb": 10346.0,
+        "compressor_pages_mb": 3324.8,
+        "swap": "total = 3072.00M  used = 2179.38M  free = 892.62M  (encrypted)"
+      },
+      "out": "/Users/luipy/Library/Caches/vega-voice-lab/bench/bench_c_generating.wav"
+    }
+  },
+  "qwen_prime_eval_count": 8,
+  "qwen_prime_eval_duration_ns": 682876666,
+  "qwen_tok_s_alone": 93.21,
+  "qwen_alone_eval_count": 120,
+  "post_mem": {
+    "free_mb": 380.7,
+    "inactive_mb": 10820.0,
+    "wired_mb": 10287.5,
+    "compressor_pages_mb": 3315.5,
+    "swap": "total = 3072.00M  used = 2179.38M  free = 892.62M  (encrypted)"
+  }
+}
