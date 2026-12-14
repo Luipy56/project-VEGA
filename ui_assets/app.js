@@ -1186,6 +1186,7 @@
   let presentationTimer = null;
   let presentationMenuTimer = null;
   let companionDragMoved = false;
+  let interactionDocumentTitle = document.title || "VEGA";
   let companionPtr = null;
   let openSettingsAfterExpand = false;
 
@@ -1218,10 +1219,12 @@
       els.mascotSlot.title =
         mode === PRES.COMPANION || mode === PRES.COLLAPSING ? "" : "VEGA";
     }
-    document.title =
-      mode === PRES.COMPANION || mode === PRES.COLLAPSING
-        ? " "
-        : document.title.replace(/^\s+$/, "VEGA") || document.title;
+    if (mode === PRES.COMPANION || mode === PRES.COLLAPSING) {
+      if (document.title.trim()) interactionDocumentTitle = document.title;
+      document.title = " ";
+    } else if (interactionDocumentTitle) {
+      document.title = interactionDocumentTitle;
+    }
   }
 
   function settledCompanion() {
