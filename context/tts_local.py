@@ -14,26 +14,33 @@ from typing import Any, Callable
 
 def detect_speech_language(text: str) -> str:
     """Lightweight ES/EN hint. No second LLM."""
-    low = (text or "").casefold()
-    if not low.strip():
+    import re
+
+    raw = (text or "").casefold()
+    if not raw.strip():
         return "en"
+    # Punctuation must not break word markers ("Hola." vs " hola ").
+    low = re.sub(r"[^\wáéíóúñü]+", " ", raw, flags=re.UNICODE)
+    low = f" {low.strip()} "
     # Spanish markers
     es_hits = 0
     for ch in "áéíóúñü¿¡":
-        es_hits += low.count(ch)
+        es_hits += raw.count(ch)
     for w in (
         " qué ", " que ", " cómo ", " como ", " por qué ", " gracias ",
         " hola ", " investiga ", " explica ", " tú ", " usted ",
         " el ", " la ", " los ", " las ", " una ", " unos ",
+        " soy ", " sistemas ", " nominales ", " prueba ", " escucha ",
     ):
-        if w in f" {low} ":
+        if w in low:
             es_hits += 1
     en_hits = 0
     for w in (
         " the ", " what ", " why ", " how ", " please ", " hello ",
         " investigate ", " explain ", " a ", " an ", " is ",
+        " systems ", " nominal ", " online ",
     ):
-        if w in f" {low} ":
+        if w in low:
             en_hits += 1
     if es_hits > en_hits:
         return "es"

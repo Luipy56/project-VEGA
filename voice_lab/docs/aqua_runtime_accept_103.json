@@ -1,0 +1,49 @@
+{
+  "checks": {
+    "aqua_running_integrate": "PASS",
+    "voice_a": "PASS",
+    "en_rvc_with_gui": "PASS",
+    "es_native_with_gui": "PASS",
+    "gui_alive_after_audio": "PASS"
+  },
+  "pre_mem": {
+    "free_mb": 8620.9,
+    "wired_mb": 2457.4,
+    "compressor_mb": 2440.8,
+    "swap": "total = 3072.00M  used = 2147.31M  free = 924.69M  (encrypted)"
+  },
+  "aqua_processes": [
+    {
+      "pid": 14286,
+      "cmd": "/opt/homebrew/Cellar/python@3.12/3.12.16/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python main.py",
+      "cwd": "/Users/luipy/Repos/project-VEGA-wt-rvc-integrate"
+    }
+  ],
+  "gui_pid": 14286,
+  "gui_cpu_before": 0.0,
+  "voice_a": {
+    "index_rate": 0.5,
+    "protect": 0.5,
+    "filter_radius": 3
+  },
+  "en": {
+    "ok": true,
+    "path": "rvc_en",
+    "wall_s": 4.323,
+    "convert_s": 0.3677068749675527,
+    "load_s": 0.24931333301356062
+  },
+  "gui_cpu_during_en": 0.0,
+  "es": {
+    "ok": true,
+    "path": "say_es"
+  },
+  "gui_cpu_after": 0.7,
+  "post_mem": {
+    "free_mb": 4189.7,
+    "wired_mb": 2466.5,
+    "compressor_mb": 2440.5,
+    "swap": "total = 3072.00M  used = 2147.31M  free = 924.69M  (encrypted)"
+  },
+  "result": "PASS"
+}

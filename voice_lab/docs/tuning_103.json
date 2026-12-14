@@ -1,0 +1,37 @@
+{
+  "text": "I am VEGA. Running a local voice conversion check on Apple Silicon. Please listen for clarity and character.",
+  "voice": "Daniel",
+  "source": "/Users/luipy/Library/Caches/vega-voice-lab/samples/tuning_103/en_medium_say_source.wav",
+  "presets": {
+    "A_baseline_approved": {
+      "index_rate": 0.5,
+      "protect": 0.5,
+      "filter_radius": 3,
+      "pitch": 0,
+      "out": "/Users/luipy/Library/Caches/vega-voice-lab/samples/tuning_103/en_medium_rvc_A_baseline_approved.wav",
+      "bytes": 523244,
+      "convert_s": 0.613,
+      "wall_s": 0.613
+    },
+    "B_less_robotic": {
+      "index_rate": 0.7,
+      "protect": 0.33,
+      "filter_radius": 3,
+      "pitch": 0,
+      "out": "/Users/luipy/Library/Caches/vega-voice-lab/samples/tuning_103/en_medium_rvc_B_less_robotic.wav",
+      "bytes": 523244,
+      "convert_s": 0.293,
+      "wall_s": 0.293
+    },
+    "C_conservative": {
+      "index_rate": 0.4,
+      "protect": 0.5,
+      "filter_radius": 5,
+      "pitch": 0,
+      "out": "/Users/luipy/Library/Caches/vega-voice-lab/samples/tuning_103/en_medium_rvc_C_conservative.wav",
+      "bytes": 523244,
+      "convert_s": 0.288,
+      "wall_s": 0.288
+    }
+  }
+}

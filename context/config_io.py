@@ -282,3 +282,31 @@ def update_ui_toml(
     if companion_y is not None:
         text = _set_in_section(text, "ui", "companion_y", _toml_number(float(companion_y)))
     path.write_text(text, encoding="utf-8")
+
+
+def update_tts_rvc_toml(
+    path: Path,
+    *,
+    enabled: bool | None = None,
+) -> None:
+    """Patch [tts_rvc] enabled flag; create the section if missing."""
+    text = path.read_text(encoding="utf-8")
+    if enabled is not None:
+        text = _set_in_section(
+            text, "tts_rvc", "enabled", _toml_bool(bool(enabled))
+        )
+    path.write_text(text, encoding="utf-8")
+
+
+def update_tts_qwen3_toml(
+    path: Path,
+    *,
+    enabled: bool | None = None,
+) -> None:
+    """Patch [tts_qwen3] enabled flag; create the section if missing."""
+    text = path.read_text(encoding="utf-8")
+    if enabled is not None:
+        text = _set_in_section(
+            text, "tts_qwen3", "enabled", _toml_bool(bool(enabled))
+        )
+    path.write_text(text, encoding="utf-8")

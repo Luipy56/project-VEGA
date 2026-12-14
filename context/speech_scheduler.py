@@ -24,9 +24,13 @@ class TTSConfig:
     max_spoken_chars: int = 480
     self_listening_protection: bool = True
     listening_resume_delay_ms: int = 400
+    rvc_enabled: bool = False
+    prompt_config: dict[str, Any] | None = None
 
     @classmethod
     def from_prompt_config(cls, prompt_config: dict[str, Any] | None) -> "TTSConfig":
+        from context.tts_rvc import rvc_enabled as _rvc_enabled
+
         block = {}
         if isinstance(prompt_config, dict) and isinstance(prompt_config.get("tts"), dict):
             block = prompt_config["tts"]
@@ -48,6 +52,8 @@ class TTSConfig:
                 block.get("self_listening_protection", True)
             ),
             listening_resume_delay_ms=max(0, min(5000, delay_ms)),
+            rvc_enabled=_rvc_enabled(prompt_config),
+            prompt_config=prompt_config if isinstance(prompt_config, dict) else None,
         )
 
 
@@ -87,7 +93,8 @@ class SpeechScheduler:
         self._spoken_char_count = 0
         self._voice_lang = "en"
         if cfg.enabled:
-            from context.tts_local import LocalTTSBackend, resolve_voice
+            from context.tts_local import resolve_voice
+            from context.tts_qwen3 import make_tts_backend
             from listen.listening_gate import configure_listening_gate_from_tts_config
 
             configure_listening_gate_from_tts_config(
@@ -105,7 +112,14 @@ class SpeechScheduler:
                 voice_es=cfg.voice_es,
             )
             self._voice_lang = lang
-            self.queue.backend = LocalTTSBackend(voice=voice, rate=cfg.rate)
+            # Qwen3 > RVC > say; ES stays native say. Backends load only when enabled.
+            self.queue.backend = make_tts_backend(
+                prompt_config=cfg.prompt_config,
+                voice=voice,
+                rate=cfg.rate,
+                voice_en=cfg.voice_en,
+                voice_es=cfg.voice_es,
+            )
             self.queue.configure_turn(conversation_id=conversation_id, epoch=epoch)
             self.queue.start()
             self._ack_timer = threading.Timer(

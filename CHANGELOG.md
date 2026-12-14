@@ -4,6 +4,60 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.106] — 2026-12-14
+
+### Added
+- Stable consolidation candidate: Companion/mascot WIP + Qwen3-TTS Aqua adapter + RVC Prosody B fallback.
+- `update_tts_qwen3_toml` / `update_tts_rvc_toml` helpers for local enablement.
+
+### Notes
+- Shared defaults keep `[tts_qwen3]` / `[tts_rvc]` disabled; enable via `config.local.toml` (gitignored).
+- Branch `wt/stable-consolidate-106` only — do not promote to main / VEGA.app until Phase 3.
+- Prosody C not included.
+
+## [0.0.105] — 2026-12-14
+
+### Added
+- Experimental English-only native Qwen3-TTS 1.7B Base 8-bit adapter (`context/tts_qwen3.py`), opt-in via `[tts_qwen3]` / `VEGA_TTS_QWEN3`.
+- Warm MLX worker (`scripts/qwen3_tts_warm_worker.py`) with configurable idle unload; SpeechScheduler selects Qwen3 > RVC > say.
+- EN failure falls back once to DOOM RVC Voice A + Prosody B (then say); never double-plays. Spanish stays native `say`.
+- Automated accept: `scripts/accept_aqua_qwen3_105.py`; docs `docs/tts_qwen3_105.md`.
+
+### Notes
+- Disabled by default. Uses approved `excerpt_01` reference only (`excerpt_03` rejected).
+- No Prosody C segmentation. Sentence streaming remains SpeechQueue / speech_safe.
+- Branch `wt/qwen3tts-aqua-105` only — do not merge into dirty main / installed VEGA.app until human Aqua listen.
+
+## [0.0.104] — 2026-12-14
+
+### Changed
+- English DOOM RVC uses Prosody B speaking rate (`[tts_rvc] say_rate_en = 160`) whenever RVC is enabled.
+- No C-style artificial clause segmentation or inserted pauses.
+
+### Notes
+- Voice A RVC params unchanged (`index_rate=0.5`, `protect=0.5`, `filter_radius=3`).
+- Spanish stays native macOS `say` (scheduler rate / system default).
+- RVC remains opt-in (`[tts_rvc] enabled` / `VEGA_TTS_RVC`).
+
+
+## [0.0.103] — 2026-12-14
+
+### Fixed
+- Speech language detect: punctuation no longer breaks Spanish markers (`Hola.` → native say, not RVC).
+- Aqua launch on clean HEAD: export minimal `update_ui_toml` (Companion prefs writer was only in dirty main WIP).
+
+### Added
+- Experimental English-only DOOM VEGA RVC TTS adapter (`context/tts_rvc.py`), opt-in via `[tts_rvc]` / `VEGA_TTS_RVC`.
+- SpeechScheduler uses `make_tts_backend` (RVC off by default; Spanish stays native `say`).
+- Warm single-engine holder; convert/play on SpeechQueue worker (not Aqua UI thread).
+- Scripts: `scripts/bench_rvc_qwen.py`, `scripts/gen_en_tuning_samples.py`; docs `docs/tts_rvc_103.md`.
+
+### Notes
+- Default TTS remains macOS `say`. RVC failure falls back once (no duplicated audio).
+- Branch `wt/rvc-0.0.103` only — do not merge into a dirty main GUI checkout until verified.
+- Reuses Voice Lab cache/model/MLX; no new training.
+
+
 ## [0.0.102] — 2026-12-14
 
 ### Fixed
