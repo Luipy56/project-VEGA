@@ -204,6 +204,8 @@ class SpeechQueue:
         self._started_at: float | None = None
         self._last_ack: str = ""
         self._speaking = False
+        self._phase = "idle"  # idle|queued|synthesizing|speaking
+        self._assistant_turn_active = False
         self._speech_turn_complete = False
 
     def configure_turn(self, *, conversation_id: str, epoch: int) -> None:
@@ -243,6 +245,10 @@ class SpeechQueue:
             self._q.append(item)
             if self._started_at is None:
                 self._started_at = time.perf_counter()
+        with self._lock:
+            self._assistant_turn_active = True
+            if self._phase == "idle":
+                self._phase = "queued"
         # Arm half-duplex gate as soon as speech is queued (before say starts).
         self._gate_activate(item)
         self._wake.set()
@@ -330,6 +336,8 @@ class SpeechQueue:
             self._cancel.clear()
             self._speaking = False
             self._speech_turn_complete = False
+            self._phase = "idle"
+            self._assistant_turn_active = False
         self._gate_force_release(reason=f"tts_reset:{reason}")
 
     def new_conversation(self, *, conversation_id: str, epoch: int) -> None:
@@ -346,11 +354,17 @@ class SpeechQueue:
 
             queued = len(self._q)
             speaking = bool(self._speaking)
+            phase = str(self._phase or "idle")
+            turn_active = bool(self._assistant_turn_active)
+            active = speaking or queued > 0 or turn_active
             return {
                 "queued": queued,
                 "speaking": speaking,
-                # True while say() runs or chunks remain (mascot Speaking).
-                "active": speaking or queued > 0,
+                "phase": phase,
+                "synthesizing": phase == "synthesizing" or (queued > 0 and not speaking),
+                "assistant_turn_active": turn_active,
+                # True while synthesis/playback or ordered chunks remain.
+                "active": active,
                 "speech_turn_complete": bool(self._speech_turn_complete),
                 "spoken_count": len(self._spoken),
                 "spoken_text": " ".join(self._spoken),
@@ -396,7 +410,18 @@ class SpeechQueue:
                 speak_error = False
                 with self._lock:
                     self._speaking = True
+                    self._phase = "synthesizing"
                 try:
+                    # Backends that distinguish synth vs play may flip phase.
+                    if hasattr(self.backend, "set_speech_phase_callback"):
+                        def _phase_cb(name: str, _q=self) -> None:
+                            with _q._lock:
+                                if name in {"synthesizing", "speaking", "idle"}:
+                                    _q._phase = name
+                        try:
+                            self.backend.set_speech_phase_callback(_phase_cb)
+                        except Exception:
+                            pass
                     ok = self.backend.speak(item.text, cancel_event=self._cancel)
                 except Exception:
                     speak_error = True
@@ -404,6 +429,7 @@ class SpeechQueue:
                     self._gate_force_release(reason="tts_speak_exception")
                 with self._lock:
                     self._speaking = False
+                    self._phase = "queued" if self._q else "idle"
                     if ok:
                         self._spoken.append(item.text)
                     self._speech_done_at = time.perf_counter()
@@ -424,6 +450,9 @@ class SpeechQueue:
                     # Full assistant turn finished playing — close gate once.
                     with self._lock:
                         self._speech_turn_complete = False
+                    with self._lock:
+                        self._assistant_turn_active = False
+                        self._phase = "idle"
                     self._gate_end_turn(reason="ok" if ok else "speak_failed")
                 else:
                     # Queue idle between incremental fragments: keep gate open.

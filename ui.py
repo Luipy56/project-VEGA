@@ -803,13 +803,17 @@ class VegaApi:
             turn_open = False
         speaking = bool(snap.get("speaking"))
         queued = int(snap.get("queued") or 0)
-        # Keep Speaking geometry for the whole assistant turn (incl. gaps
-        # between sentence chunks), not only while `say` holds the process.
+        synthesizing = bool(snap.get("synthesizing"))
+        phase = str(snap.get("phase") or "idle")
+        # Keep Speaking/Synthesizing for the whole assistant turn (incl. gaps
+        # between sentence chunks and Qwen3 generation before afplay).
         active = bool(snap.get("active")) or (enabled and turn_open)
         return {
             "enabled": enabled,
             "speaking": speaking,
             "queued": queued,
+            "synthesizing": bool(enabled and (synthesizing or phase == "synthesizing")),
+            "phase": phase,
             "turn_open": turn_open,
             "active": active,
             "speaking_playback": bool(enabled and active),

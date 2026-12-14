@@ -435,11 +435,38 @@ class Qwen3TtsBackend:
         self.last_path = "say_fallback"
         return self._say_en.speak(text, cancel_event=cancel_event)
 
+    def set_speech_phase_callback(self, cb) -> None:  # noqa: ANN001
+        self._speech_phase_cb = cb
+
+    def _emit_speech_phase(self, name: str) -> None:
+        cb = getattr(self, "_speech_phase_cb", None)
+        if cb is None:
+            return
+        try:
+            cb(name)
+        except Exception:
+            pass
+
     def speak(self, text: str, *, cancel_event: threading.Event | None = None) -> bool:
         cleaned = (text or "").strip()
         if not cleaned:
             return False
-        lang = detect_speech_language(cleaned)
+        try:
+            from context.speech_safe import sanitize_tts_utterance
+
+            cleaned = sanitize_tts_utterance(cleaned)
+        except Exception:
+            pass
+        if not cleaned:
+            return False
+        force_en = True
+        try:
+            from context.output_policy import assistant_output_language
+
+            force_en = assistant_output_language(self.prompt_config) == "en"
+        except Exception:
+            force_en = True
+        lang = "en" if force_en else detect_speech_language(cleaned)
         if lang != "en":
             self.last_path = "say_es"
             return self._say_es.speak(cleaned, cancel_event=cancel_event)
@@ -455,6 +482,7 @@ class Qwen3TtsBackend:
         try:
             if cancel_event is not None and cancel_event.is_set():
                 return False
+            self._emit_speech_phase("synthesizing")
             reply = self._holder.synthesize(self.cfg, text=cleaned, out=out)
             self.last_gen_s = float(reply.get("gen_s") or 0.0)
             self.last_mlx = reply.get("mlx") if isinstance(reply.get("mlx"), dict) else None
@@ -462,6 +490,24 @@ class Qwen3TtsBackend:
                 return False
             # TTFA ≈ synth complete → first afplay sample (full-chunk; sentence streaming
             # is owned by SpeechQueue / speech_safe, not Prosody C).
+            try:
+                from context.tts_debug import record_tts_chunk
+
+                record_tts_chunk(
+                    text=cleaned,
+                    kind="qwen3_synth",
+                    wav_path=out,
+                    meta={
+                        "gen_s": reply.get("gen_s"),
+                        "path": "qwen3_en",
+                    },
+                    prompt_config=self.prompt_config
+                    if isinstance(self.prompt_config, dict)
+                    else None,
+                )
+            except Exception:
+                pass
+            self._emit_speech_phase("speaking")
             t_play0 = time.perf_counter()
             ok = self._play_wav(out, cancel_event=cancel_event)
             played = True

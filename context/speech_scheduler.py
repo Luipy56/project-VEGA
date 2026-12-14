@@ -7,8 +7,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from context.response_events import cheap_acknowledgement
-from context.speech_safe import SpeechSafeState, strip_for_speech
+from context.response_events import cheap_acknowledgement, should_speak_acknowledgement
+from context.speech_safe import SpeechSafeState, sanitize_tts_utterance, strip_for_speech
 from context.tts_local import SpeechItem, SpeechQueue, get_speech_queue, tts_enabled
 
 
@@ -20,8 +20,8 @@ class TTSConfig:
     voice_en: str | None = None
     voice_es: str | None = None
     rate: int | None = None
-    max_spoken_sentences: int = 4
-    max_spoken_chars: int = 480
+    max_spoken_sentences: int = 12
+    max_spoken_chars: int = 1600
     self_listening_protection: bool = True
     listening_resume_delay_ms: int = 400
     rvc_enabled: bool = False
@@ -46,8 +46,8 @@ class TTSConfig:
             voice_en=(str(block["voice_en"]) if block.get("voice_en") else None),
             voice_es=(str(block["voice_es"]) if block.get("voice_es") else None),
             rate=(int(block["rate"]) if block.get("rate") is not None else None),
-            max_spoken_sentences=int(block.get("max_spoken_sentences", 4) or 4),
-            max_spoken_chars=int(block.get("max_spoken_chars", 480) or 480),
+            max_spoken_sentences=int(block.get("max_spoken_sentences", 12) or 12),
+            max_spoken_chars=int(block.get("max_spoken_chars", 1600) or 1600),
             self_listening_protection=bool(
                 block.get("self_listening_protection", True)
             ),
@@ -105,12 +105,24 @@ class SpeechScheduler:
                     }
                 }
             )
+            # Assistant replies are English-first; do not pick ES say from user STT language.
             voice, lang = resolve_voice(
                 text=user_text,
                 configured=cfg.voice,
                 voice_en=cfg.voice_en,
                 voice_es=cfg.voice_es,
             )
+            policy_lang = "en"
+            try:
+                from context.output_policy import assistant_output_language
+
+                policy_lang = assistant_output_language(cfg.prompt_config)
+            except Exception:
+                policy_lang = "en"
+            if policy_lang == "en":
+                lang = "en"
+                if cfg.voice_en:
+                    voice = cfg.voice_en
             self._voice_lang = lang
             # Qwen3 > RVC > say; ES stays native say. Backends load only when enabled.
             self.queue.backend = make_tts_backend(
@@ -131,17 +143,53 @@ class SpeechScheduler:
     def _elapsed_ms(self) -> float:
         return (time.perf_counter() - self._started) * 1000.0
 
+
+    def _allow_long_form(self) -> bool:
+        """User explicitly asked for detail — do not silently hit the speech wall."""
+        low = (self.user_text or "").casefold()
+        cues = (
+            "explain further",
+            "tell me more",
+            "in detail",
+            "detailed",
+            "long answer",
+            "more detail",
+            "go deeper",
+            "elaborate",
+            "explicame mas",
+            "explícame más",
+            "con detalle",
+            "mas detalle",
+            "más detalle",
+        )
+        return any(c in low for c in cues)
+
     def _enqueue(self, text: str, kind: str) -> None:
         if not self.cfg.enabled or self._cancelled:
             return
-        spoken = strip_for_speech(text)
+        spoken = sanitize_tts_utterance(text) if kind != "acknowledgement" else strip_for_speech(text)
+        if kind == "acknowledgement":
+            spoken = sanitize_tts_utterance(spoken)
         if not spoken:
             return
+        try:
+            from context.tts_debug import record_tts_chunk
+
+            record_tts_chunk(
+                text=spoken,
+                kind=kind,
+                conversation_id=self.conversation_id,
+                turn_id=self.turn_id,
+                meta={"source": "speech_scheduler"},
+                prompt_config=self.cfg.prompt_config,
+            )
+        except Exception:
+            pass
         # Do not re-speak the acknowledgement as part of the answer.
         last_ack = getattr(self.queue, "_last_ack", "") or ""
         if kind != "acknowledgement" and last_ack and spoken == last_ack:
             return
-        if kind != "acknowledgement":
+        if kind != "acknowledgement" and not self._allow_long_form():
             if self._spoken_sentence_count >= self.cfg.max_spoken_sentences:
                 return
             if self._spoken_char_count >= self.cfg.max_spoken_chars:
@@ -169,9 +217,13 @@ class SpeechScheduler:
             # Fast path: final answer already ready → skip filler ack speech.
             if self.safe.final_answer_text.strip():
                 return
+            if not should_speak_acknowledgement(self.user_text, tool_seen=self._tool_seen):
+                return
             self._ack_spoken = True
         ack = cheap_acknowledgement(self.user_text)
-        # Tool activity: keep ack tied to verified cheap line only.
+        if not ack:
+            return
+        # Tool / wait-bound only. Keep ack tied to verified cheap line.
         self.ack_ms = self._elapsed_ms()
         self._enqueue(ack, "acknowledgement")
 
@@ -190,7 +242,7 @@ class SpeechScheduler:
             with self._lock:
                 self._ack_spoken = True
                 self.ack_ms = self._elapsed_ms()
-            self._enqueue("Request accepted.", "acknowledgement")
+            self._enqueue("I'll check that with Maestro.", "acknowledgement")
 
     def on_final_marker(self) -> None:
         flushed = self.safe.on_final_result_marker()

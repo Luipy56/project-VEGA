@@ -24,6 +24,12 @@ _MULTI_SPACE = re.compile(r"[ \t]{2,}")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 
 
+_ELLIPSIS = re.compile(r"\.{3,}|…+")
+_ORPHAN_ELSE = re.compile(r"(?i)(?<![A-Za-z])else(?![A-Za-z])")
+_ORPHAN_QWEN = re.compile(r"(?i)(?<![A-Za-z])qwen(?:3(?:\.5)?)?(?![A-Za-z0-9_-])")
+_BARE_LIST_MARK = re.compile(r"(?m)^\s*([-*•]|\d+[.)])\s+")
+
+
 def strip_for_speech(text: str) -> str:
     """Remove Markdown / code / markup that must not be read literally."""
     s = text or ""
@@ -35,9 +41,29 @@ def strip_for_speech(text: str) -> str:
     s = _MD_ITALIC.sub(r"\2", s)
     s = _MD_HEADING.sub("", s)
     s = _HTML_TAG.sub(" ", s)
+    s = _BARE_LIST_MARK.sub("", s)
     s = s.replace("*", " ").replace("#", " ").replace("|", " ")
+    s = _ELLIPSIS.sub(". ", s)
     s = _MULTI_SPACE.sub(" ", s)
     return s.strip()
+
+
+def sanitize_tts_utterance(text: str) -> str:
+    """Final gate before TTS: drop empty / phantom / model-name fragments."""
+    s = strip_for_speech(text)
+    if not s:
+        return ""
+    compact = re.sub(r"[^A-Za-z0-9]+", "", s).casefold()
+    if compact in {"else", "qwen", "qwen3", "qwen35", "vega"}:
+        return ""
+    s = _ORPHAN_QWEN.sub(" ", s)
+    if _ORPHAN_ELSE.fullmatch(s.strip()):
+        return ""
+    s = _MULTI_SPACE.sub(" ", s).strip()
+    letters = sum(1 for ch in s if ch.isalpha())
+    if letters < 2:
+        return ""
+    return s
 
 
 def split_speakable_sentences(buffer: str) -> tuple[list[str], str]:
@@ -114,6 +140,7 @@ class SpeechSafeState:
         self.speech_buffer = rem
         out: list[str] = []
         for s in sentences:
+            s = sanitize_tts_utterance(s)
             if not s or s in self.spoken_chunks:
                 continue
             if self.spoken_text.endswith(s):
@@ -124,7 +151,7 @@ class SpeechSafeState:
         return out
 
     def flush_remaining_speech(self) -> list[str]:
-        tail = strip_for_speech(self.speech_buffer).strip()
+        tail = sanitize_tts_utterance(self.speech_buffer)
         self.speech_buffer = ""
         if not tail:
             return []

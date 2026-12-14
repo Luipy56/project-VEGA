@@ -209,6 +209,7 @@
   let mascotOutcomeState = null;
   let mascotExecuted = false;
   let mascotSpeakingLive = false;
+  let mascotTtsSynthesizing = false;
   let ttsPlaybackTimer = null;
   let mascotAlways = {
     enabled: false,
@@ -233,6 +234,7 @@
       outcome_state: mascotOutcomeState,
       executed: !!mascotExecuted,
       speaking_playback: !!mascotSpeakingLive,
+      tts_synthesizing: !!mascotTtsSynthesizing,
       muted: false,
       ...(extra || {}),
     };
@@ -328,10 +330,19 @@
   function applyTtsPlayback(snap) {
     if (!snap) return;
     const next = !!snap.speaking_playback;
+    const nextSynth = !!snap.synthesizing;
+    let changed = false;
     if (next !== mascotSpeakingLive) {
       mascotSpeakingLive = next;
+      changed = true;
+    }
+    if (nextSynth !== mascotTtsSynthesizing) {
+      mascotTtsSynthesizing = nextSynth;
+      changed = true;
+    }
+    if (changed) {
       syncMascot();
-    } else if (next) {
+    } else if (next || nextSynth) {
       // Keep Speaking fresher while amplitude is procedural.
       syncMascot();
     }

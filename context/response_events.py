@@ -38,11 +38,12 @@ class ResponseEvent:
         return asdict(self)
 
 
-def cheap_acknowledgement(user_text: str) -> str:
-    """Deterministic activity line. Not a tool claim."""
+def should_speak_acknowledgement(user_text: str, *, tool_seen: bool = False) -> bool:
+    """Speak an ack only when a longer / tool-bound wait is likely."""
+    if tool_seen:
+        return True
     low = (user_text or "").casefold()
-    # Maestro-bound intent only. Avoid words like bare "check" / "project".
-    maestro_cues = (
+    wait_cues = (
         "investigate",
         "look into",
         "maestro",
@@ -54,12 +55,45 @@ def cheap_acknowledgement(user_text: str) -> str:
         "investigation finished",
         "request status",
         "maestro session",
+        "check my mac",
+        "temperature",
+        "status of",
+        "diagnose",
     )
-    if any(cue in low for cue in maestro_cues):
+    return any(cue in low for cue in wait_cues)
+
+
+def cheap_acknowledgement(user_text: str) -> str:
+    """Deterministic English activity line. Empty means skip spoken ack.
+
+    Simple factual questions return "" so the real answer is first audio.
+    Not a tool claim. Never the hardcoded legacy "On it."
+    """
+    low = (user_text or "").casefold()
+    if not should_speak_acknowledgement(user_text):
+        return ""
+    if any(
+        cue in low
+        for cue in (
+            "investigate",
+            "look into",
+            "maestro",
+            "what is happening with",
+            "what's happening with",
+            "whats happening with",
+            "has that investigation",
+            "has the investigation",
+            "investigation finished",
+            "request status",
+            "maestro session",
+        )
+    ):
         return "I'll check that with Maestro."
-    if any(w in low for w in ("explain", "what is", "why ", "how ")):
-        return "Let me explain."
-    return "On it."
+    if "temperature" in low or "how hot" in low or "cpu" in low:
+        return "Checking your Mac's status."
+    if "diagnose" in low or "status of" in low or "check my mac" in low:
+        return "I'll look into that."
+    return "One moment."
 
 
 @dataclass

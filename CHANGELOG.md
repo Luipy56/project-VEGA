@@ -1,3 +1,7 @@
+## 0.0.107
+
+- Conversational UX: English-only spoken-first replies, contextual acks, TTS utterance sanitize, opt-in TTS debug traces, mascot synthesizing state.
+
 # Changelog
 
 All notable changes to Project VEGA are documented here.
