@@ -40,20 +40,23 @@ class ResponseEvent:
 def cheap_acknowledgement(user_text: str) -> str:
     """Deterministic activity line. Not a tool claim."""
     low = (user_text or "").casefold()
-    if any(
-        w in low
-        for w in (
-            "investigate",
-            "maestro",
-            "status",
-            "finished",
-            "project",
-            "look into",
-            "check",
-        )
-    ):
+    # Maestro-bound intent only. Avoid words like bare "check" / "project".
+    maestro_cues = (
+        "investigate",
+        "look into",
+        "maestro",
+        "what is happening with",
+        "what's happening with",
+        "whats happening with",
+        "has that investigation",
+        "has the investigation",
+        "investigation finished",
+        "request status",
+        "maestro session",
+    )
+    if any(cue in low for cue in maestro_cues):
         return "I'll check that with Maestro."
-    if any(w in low for w in ("explain", "what is", "why", "how")):
+    if any(w in low for w in ("explain", "what is", "why ", "how ")):
         return "Let me explain."
     return "On it."
 

@@ -343,6 +343,12 @@ class CommandService:
             self.set_orch_progress(name, calls, active=True, request_id=req_id)
 
         self.set_orch_progress("thinking", 0, active=True, request_id=req_id)
+        with self._lock:
+            active_handle = self._active
+
+        def _cancel_requested() -> bool:
+            return bool(active_handle is not None and active_handle.cancelled)
+
         try:
             routed = dispatch_orchestrate(
                 self.context_buffer,
@@ -351,6 +357,7 @@ class CommandService:
                 on_phase=_on_phase,
                 prompt_config=getattr(self.config, "raw", None),
                 project_root=ROOT,
+                cancel_event=_cancel_requested,
             )
         finally:
             self.clear_orch_progress()

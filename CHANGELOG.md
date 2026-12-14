@@ -8,6 +8,22 @@ All notable changes to Project VEGA are documented here.
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
+## [0.0.88] — 2026-12-14
+
+### Fixed
+- Stream reconstruction includes `PartStartEvent` TextPart content (root cause of 1229 vs 1230 mismatch).
+- Final turn text prefers exact streamed reconstruction over `result.output.strip()`.
+- Deterministic acknowledgements no longer treat bare "check" / "project" as Maestro work.
+- GUI cancel handle is passed into Pydantic AI streaming as a callable cancel signal.
+
+### Added
+- Streaming reliability eval with strict joined==final, split ack/delta/tool latency, and cancel paths.
+- Minimal GUI acceptance poll script (no mascot changes).
+
+### Notes
+- Local cancel does not commit partial conversation state and does not claim remote Maestro cancel.
+- TTS is still not included.
+
 ## [0.0.87] — 2026-12-14
 
 ### Added

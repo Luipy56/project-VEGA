@@ -581,6 +581,41 @@ def _emit(
     )
 
 
+def _cancel_requested(cancel_event: Any | None) -> bool:
+    if cancel_event is None:
+        return False
+    if callable(cancel_event) and not hasattr(cancel_event, "is_set"):
+        try:
+            return bool(cancel_event())
+        except Exception:
+            return False
+    is_set = getattr(cancel_event, "is_set", None)
+    if callable(is_set):
+        try:
+            return bool(is_set())
+        except Exception:
+            return False
+    return False
+
+
+def _text_chunk_from_stream_event(event: Any) -> str:
+    """Visible assistant text only. Ignore thinking / tool internals."""
+    from pydantic_ai.messages import PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
+
+    if isinstance(event, PartStartEvent):
+        part = getattr(event, "part", None)
+        if isinstance(part, TextPart) or getattr(part, "part_kind", "") == "text":
+            return str(getattr(part, "content", "") or "")
+        return ""
+    if isinstance(event, PartDeltaEvent):
+        delta = getattr(event, "delta", None)
+        if isinstance(delta, TextPartDelta):
+            return str(getattr(delta, "content_delta", "") or "")
+        if delta is not None and getattr(delta, "part_delta_kind", "") == "text":
+            return str(getattr(delta, "content_delta", "") or "")
+    return ""
+
+
 def _run_pydantic_stream(
     agent: Any,
     cleaned: str,
@@ -591,8 +626,13 @@ def _run_pydantic_stream(
     epoch: int,
     on_event: EventCallback | None,
     cancel_event: Any | None,
-) -> Any:
-    """Stream events via run_stream_events (tool lifecycle intact)."""
+) -> tuple[Any, str, bool]:
+    """Stream events via run_stream_events (tool lifecycle intact).
+
+    Returns (result, reconstructed_text, cancelled).
+    PartStartEvent may carry the first visible text characters; deltas continue it.
+    Thinking parts are never published.
+    """
     import asyncio
 
     from pydantic_ai import CancellationToken
@@ -600,20 +640,21 @@ def _run_pydantic_stream(
     from pydantic_ai.messages import (
         FunctionToolCallEvent,
         FunctionToolResultEvent,
-        PartDeltaEvent,
-        TextPartDelta,
     )
 
     token = CancellationToken()
     run_kwargs = dict(run_kwargs)
     run_kwargs["cancellation_token"] = token
 
-    async def _consume() -> Any:
+    async def _consume() -> tuple[Any, str, bool]:
         result_holder: list[Any] = []
+        reconstructed: list[str] = []
+        cancelled = False
         async with agent.run_stream_events(cleaned, **run_kwargs) as stream:
             async for event in stream:
-                if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
+                if _cancel_requested(cancel_event):
                     token.cancel()
+                    cancelled = True
                     _emit(
                         KIND_TURN_CANCELLED,
                         conversation_id=conversation_id,
@@ -622,25 +663,24 @@ def _run_pydantic_stream(
                         on_event=on_event,
                     )
                     break
-                if isinstance(event, PartDeltaEvent):
-                    delta = getattr(event, "delta", None)
-                    chunk = ""
-                    if isinstance(delta, TextPartDelta):
-                        chunk = str(getattr(delta, "content_delta", "") or "")
-                    elif delta is not None and getattr(delta, "part_delta_kind", "") == "text":
-                        chunk = str(getattr(delta, "content_delta", "") or "")
-                    if chunk:
-                        _emit(
-                            KIND_TEXT_DELTA,
-                            conversation_id=conversation_id,
-                            turn_id=turn_id,
-                            epoch=epoch,
-                            on_event=on_event,
-                            text=chunk,
-                        )
+                chunk = _text_chunk_from_stream_event(event)
+                if chunk:
+                    reconstructed.append(chunk)
+                    _emit(
+                        KIND_TEXT_DELTA,
+                        conversation_id=conversation_id,
+                        turn_id=turn_id,
+                        epoch=epoch,
+                        on_event=on_event,
+                        text=chunk,
+                    )
                 elif isinstance(event, FunctionToolCallEvent):
                     part = getattr(event, "part", None)
-                    tool = str(getattr(part, "tool_name", "") or getattr(part, "name", "") or "")
+                    tool = str(
+                        getattr(part, "tool_name", "")
+                        or getattr(part, "name", "")
+                        or ""
+                    )
                     _emit(
                         KIND_TOOL_STARTED,
                         conversation_id=conversation_id,
@@ -651,7 +691,11 @@ def _run_pydantic_stream(
                     )
                 elif isinstance(event, FunctionToolResultEvent):
                     part = getattr(event, "part", None)
-                    tool = str(getattr(part, "tool_name", "") or getattr(part, "name", "") or "")
+                    tool = str(
+                        getattr(part, "tool_name", "")
+                        or getattr(part, "name", "")
+                        or ""
+                    )
                     content = getattr(event, "content", None)
                     rid = ""
                     state = ""
@@ -679,9 +723,12 @@ def _run_pydantic_stream(
                     )
                 elif isinstance(event, AgentRunResultEvent):
                     result_holder.append(event.result)
+        rebuilt = "".join(reconstructed)
+        if cancelled and not result_holder:
+            return None, rebuilt, True
         if not result_holder:
             raise RuntimeError("pydantic_ai stream ended without a result")
-        return result_holder[0]
+        return result_holder[0], rebuilt, cancelled
 
     return asyncio.run(_consume())
 
@@ -915,6 +962,9 @@ def orchestrate_pydantic_ai_query(
     )
     _phase("pydantic_ai_start")
     prior_messages = list(getattr(conv, "messages", []) or [])
+    use_stream = bool(stream)
+    streamed_text = ""
+    model_text = ""
     try:
         run_kwargs: dict[str, Any] = {
             "deps": deps,
@@ -926,9 +976,9 @@ def orchestrate_pydantic_ai_query(
         else:
             run_kwargs["message_history"] = prior_messages or None
             run_kwargs["conversation_id"] = cid or None
-        use_stream = bool(stream)
+        cancelled_stream = False
         if use_stream:
-            result = _run_pydantic_stream(
+            result, streamed_text, cancelled_stream = _run_pydantic_stream(
                 agent,
                 cleaned,
                 run_kwargs=run_kwargs,
@@ -938,6 +988,26 @@ def orchestrate_pydantic_ai_query(
                 on_event=on_event,
                 cancel_event=cancel_event,
             )
+            if cancelled_stream:
+                # Do not commit partial conversation state after a local cancel.
+                finish_turn(epoch=epoch, ok=False)
+                end_stream()
+                return OrchestrationResult(
+                    ok=False,
+                    text=streamed_text,
+                    reason="cancelled",
+                    status="cancelled",
+                    iterations=1,
+                    elapsed_ms=(time.perf_counter() - started) * 1000.0,
+                    phases=tuple(phases),
+                    prompt_version="pydantic_ai",
+                    raw={
+                        "tool_log": deps.tool_log,
+                        "streamed_text": streamed_text,
+                        "cancelled": True,
+                        "had_result": result is not None,
+                    },
+                )
         else:
             result = agent.run_sync(cleaned, **run_kwargs)
         new_conv = result.conversation or Conversation(
@@ -998,7 +1068,22 @@ def orchestrate_pydantic_ai_query(
             raw={"tool_log": deps.tool_log},
         )
 
-    text = str(result.output or "").strip()
+    model_text = str(result.output or "")
+    # Visible stream text is the answer the UI already showed (PartStart + deltas).
+    if use_stream and streamed_text:
+        text = streamed_text
+        norm_s = streamed_text.replace("\r\n", "\n").rstrip("\n")
+        norm_m = model_text.replace("\r\n", "\n").rstrip("\n")
+        if norm_s != norm_m:
+            log_event(
+                "pydantic_ai",
+                "pydantic_ai.stream_text_mismatch",
+                level="WARNING",
+                streamed_len=len(streamed_text),
+                model_len=len(model_text),
+            )
+    else:
+        text = model_text.strip()
     _emit(
         KIND_TURN_COMPLETED,
         conversation_id=cid,
@@ -1038,6 +1123,8 @@ def orchestrate_pydantic_ai_query(
             "usage": str(getattr(result, "usage", "")),
             "stream": bool(stream),
             "turn_id": turn_id,
+            "streamed_text": streamed_text if use_stream else "",
+            "model_text": model_text if use_stream else "",
         },
     )
 

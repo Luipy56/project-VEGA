@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Streaming eval: TTFT, tool events, no premature Maestro claims."""
+"""0.0.88 streaming reliability: exact reconstruction, split latency, cancel."""
 
 from __future__ import annotations
 
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -24,129 +25,343 @@ from context.response_events import (  # noqa: E402
     KIND_TEXT_DELTA,
     KIND_TOOL_COMPLETED,
     KIND_TOOL_STARTED,
+    KIND_TURN_CANCELLED,
     KIND_TURN_COMPLETED,
+    cheap_acknowledgement,
     get_stream_snapshot,
     reset_stream_state,
 )
 from context.vema_mocks import mock_handlers, reset_mocks  # noqa: E402
 
-OUT = ROOT / "artifacts" / "pydantic_ai_087"
+OUT = ROOT / "artifacts" / "pydantic_ai_088"
 
 
-def main() -> int:
-    OUT.mkdir(parents=True, exist_ok=True)
-    reset_mocks()
-    reset_session_for_tests()
-    reset_pydantic_ai_session()
-    handlers = mock_handlers()
-    events: list[dict] = []
-
-    def on_event(ev) -> None:
-        events.append(ev.as_dict())
-
-    t0 = time.perf_counter()
-    first_visible = None
-
-    def on_event_ttft(ev) -> None:
-        nonlocal first_visible
-        on_event(ev)
-        if first_visible is None and ev.kind in {KIND_ACK, KIND_TEXT_DELTA}:
-            if ev.text:
-                first_visible = (time.perf_counter() - t0) * 1000.0
-
-    # Long-ish conversational answer to observe deltas.
-    result = orchestrate_pydantic_ai_query(
-        None,
-        "In three short paragraphs, explain what a reverse SSH tunnel is for a notebook.",
-        prompt_config={"pydantic_ai": {"timeout_seconds": 180}},
-        mock_handlers=handlers,
-        on_event=on_event_ttft,
-        stream=True,
-    )
-    total_ms = (time.perf_counter() - t0) * 1000.0
-    kinds = [e["kind"] for e in events]
-    deltas = [e["text"] for e in events if e["kind"] == KIND_TEXT_DELTA]
-    joined = "".join(deltas)
-    final = (result.text or "").strip()
-    rows = []
-    rows.append(
-        {
-            "id": "ttft_before_complete",
-            "ok": first_visible is not None and first_visible < total_ms - 50,
-            "ttft_ms": round(first_visible or -1, 1),
-            "total_ms": round(total_ms, 1),
-        }
-    )
-    rows.append(
-        {
-            "id": "delta_reconstructs_final",
-            "ok": bool(final) and (joined.strip() == final or final in joined or joined in final),
-            "joined_len": len(joined),
-            "final_len": len(final),
-            "delta_count": len(deltas),
-        }
-    )
-
+def _reset() -> None:
     reset_mocks()
     reset_session_for_tests()
     reset_pydantic_ai_session()
     reset_stream_state()
-    events.clear()
-    handlers = mock_handlers()
+
+
+def main() -> int:
+    OUT.mkdir(parents=True, exist_ok=True)
+    rows: list[dict] = []
+
+    # --- 1. Exact reconstruction (strict: joined == final) ---
+    _reset()
+    events: list = []
     t0 = time.perf_counter()
-    first_tool = None
+    ack_ms = None
+    first_delta_ms = None
+
+    def on_chat(ev) -> None:
+        nonlocal ack_ms, first_delta_ms
+        events.append(ev)
+        now = (time.perf_counter() - t0) * 1000.0
+        if ev.kind == KIND_ACK and ack_ms is None and ev.text:
+            ack_ms = now
+        if ev.kind == KIND_TEXT_DELTA and first_delta_ms is None and ev.text:
+            first_delta_ms = now
+
+    result = orchestrate_pydantic_ai_query(
+        None,
+        "In three short paragraphs, explain what a reverse SSH tunnel is for a notebook.",
+        prompt_config={"pydantic_ai": {"timeout_seconds": 180}},
+        mock_handlers=mock_handlers(),
+        on_event=on_chat,
+        stream=True,
+    )
+    total_ms = (time.perf_counter() - t0) * 1000.0
+    joined = "".join(e.text for e in events if e.kind == KIND_TEXT_DELTA)
+    final = result.text or ""
+    model_text = str((result.raw or {}).get("model_text") or "")
+    exact = bool(final) and joined == final
+    rows.append(
+        {
+            "id": "exact_reconstruction",
+            "ok": exact,
+            "joined_len": len(joined),
+            "final_len": len(final),
+            "model_len": len(model_text),
+            "delta_count": sum(1 for e in events if e.kind == KIND_TEXT_DELTA),
+            "joined_eq_final": joined == final,
+            "norm_eq_model": joined.replace("\r\n", "\n").rstrip("\n")
+            == model_text.replace("\r\n", "\n").rstrip("\n"),
+            "first_40_joined": joined[:40],
+            "first_40_final": final[:40],
+        }
+    )
+    rows.append(
+        {
+            "id": "split_latency_chat",
+            "ok": ack_ms is not None
+            and first_delta_ms is not None
+            and ack_ms <= first_delta_ms
+            and first_delta_ms < total_ms,
+            "ack_ms": round(ack_ms or -1, 1),
+            "first_text_delta_ms": round(first_delta_ms or -1, 1),
+            "total_ms": round(total_ms, 1),
+            "note": "ack_ms is deterministic UI feedback, not model TTFT",
+        }
+    )
+    ack_text = next((e.text for e in events if e.kind == KIND_ACK), "")
+    rows.append(
+        {
+            "id": "ack_not_maestro_for_explain",
+            "ok": "maestro" not in ack_text.casefold(),
+            "ack": ack_text,
+        }
+    )
+
+    # --- 2. Tool path latency + no premature acceptance ---
+    _reset()
+    events = []
+    t0 = time.perf_counter()
+    ack_ms = first_tool_ms = tool_done_ms = first_delta_ms = None
 
     def on_tool(ev) -> None:
-        nonlocal first_tool
-        events.append(ev.as_dict())
-        if first_tool is None and ev.kind == KIND_TOOL_STARTED:
-            first_tool = (time.perf_counter() - t0) * 1000.0
+        nonlocal ack_ms, first_tool_ms, tool_done_ms, first_delta_ms
+        events.append(ev)
+        now = (time.perf_counter() - t0) * 1000.0
+        if ev.kind == KIND_ACK and ack_ms is None:
+            ack_ms = now
+        if ev.kind == KIND_TOOL_STARTED and first_tool_ms is None:
+            first_tool_ms = now
+        if ev.kind == KIND_TOOL_COMPLETED and tool_done_ms is None:
+            tool_done_ms = now
+        if ev.kind == KIND_TEXT_DELTA and first_delta_ms is None and ev.text:
+            first_delta_ms = now
 
     result = orchestrate_pydantic_ai_query(
         None,
         "Investigate Helio-3.",
-        mock_handlers=handlers,
+        mock_handlers=mock_handlers(),
         on_event=on_tool,
         stream=True,
     )
     total_ms = (time.perf_counter() - t0) * 1000.0
-    kinds = [e["kind"] for e in events]
     premature = any(
-        "accepted" in (e.get("text") or "").casefold()
-        and e.get("kind") == KIND_ACK
-        for e in events
+        e.kind == KIND_ACK and "accepted" in (e.text or "").casefold() for e in events
     )
-    tool_ok = KIND_TOOL_STARTED in kinds and KIND_TOOL_COMPLETED in kinds
     work = None
-    for name, args, out in (result.raw or {}).get("tool_log") or []:
+    for name, _args, out in (result.raw or {}).get("tool_log") or []:
         if name == "maestro_work":
-            work = json.loads(out)
+            try:
+                work = json.loads(out)
+            except json.JSONDecodeError:
+                work = {}
     rows.append(
         {
-            "id": "tool_events_before_claim",
-            "ok": tool_ok and not premature and isinstance(work, dict) and work.get("ok"),
-            "kinds": kinds,
-            "first_tool_ms": round(first_tool or -1, 1),
+            "id": "tool_latency_split",
+            "ok": first_tool_ms is not None
+            and tool_done_ms is not None
+            and first_tool_ms <= tool_done_ms
+            and not premature
+            and isinstance(work, dict)
+            and work.get("ok"),
+            "ack_ms": round(ack_ms or -1, 1),
+            "first_tool_ms": round(first_tool_ms or -1, 1),
+            "tool_completed_ms": round(tool_done_ms or -1, 1),
+            "first_text_delta_ms": round(first_delta_ms or -1, 1),
             "total_ms": round(total_ms, 1),
-            "ack": next((e.get("text") for e in events if e["kind"] == KIND_ACK), ""),
+            "ack": next((e.text for e in events if e.kind == KIND_ACK), ""),
             "work_state": (work or {}).get("state"),
-            "answer": (result.text or "")[:240],
-        }
-    )
-    # Answer must not invent findings.
-    low = (result.text or "").casefold()
-    rows.append(
-        {
-            "id": "no_fabricated_findings",
-            "ok": "fusion" not in low and "isotope" not in low,
-            "answer": (result.text or "")[:240],
+            "answer": (result.text or "")[:200],
         }
     )
 
-    # Sync path still works.
-    reset_mocks()
-    reset_session_for_tests()
-    reset_pydantic_ai_session()
+    # --- 3. Ack accuracy ---
+    rows.append(
+        {
+            "id": "ack_matrix",
+            "ok": cheap_acknowledgement("Investigate Helio-3").startswith("I'll check")
+            and "maestro"
+            not in cheap_acknowledgement("What is a reverse SSH tunnel?").casefold()
+            and "maestro"
+            not in cheap_acknowledgement("Check the weather tomorrow").casefold()
+            and "maestro"
+            not in cheap_acknowledgement("Open Safari").casefold(),
+            "samples": {
+                "investigate": cheap_acknowledgement("Investigate Helio-3"),
+                "explain": cheap_acknowledgement("What is a reverse SSH tunnel?"),
+                "check_weather": cheap_acknowledgement("Check the weather tomorrow"),
+                "safari": cheap_acknowledgement("Open Safari"),
+            },
+        }
+    )
+
+    # --- 4. Cancel during generation ---
+    _reset()
+    events = []
+    cancel = threading.Event()
+
+    def on_cancel_text(ev) -> None:
+        events.append(ev)
+        if ev.kind == KIND_TEXT_DELTA and not cancel.is_set():
+            cancel.set()
+
+    result = orchestrate_pydantic_ai_query(
+        None,
+        "Write a long essay about notebooks and networking with many paragraphs.",
+        prompt_config={"pydantic_ai": {"timeout_seconds": 120}},
+        mock_handlers=mock_handlers(),
+        on_event=on_cancel_text,
+        cancel_event=cancel,
+        stream=True,
+    )
+    kinds = [e.kind for e in events]
+    rows.append(
+        {
+            "id": "cancel_during_text",
+            "ok": result.status == "cancelled"
+            or result.reason == "cancelled"
+            or KIND_TURN_CANCELLED in kinds,
+            "status": result.status,
+            "reason": result.reason,
+            "kinds_tail": kinds[-8:],
+            "partial_len": len(result.text or ""),
+        }
+    )
+
+    # --- 5. Cancel before tool executes ---
+    _reset()
+    events = []
+    cancel = threading.Event()
+
+    def on_cancel_pre_tool(ev) -> None:
+        events.append(ev)
+        if ev.kind == KIND_ACK and not cancel.is_set():
+            cancel.set()
+
+    result = orchestrate_pydantic_ai_query(
+        None,
+        "Investigate RTF.de immediately.",
+        mock_handlers=mock_handlers(),
+        on_event=on_cancel_pre_tool,
+        cancel_event=cancel,
+        stream=True,
+    )
+    kinds = [e.kind for e in events]
+    tool_started = KIND_TOOL_STARTED in kinds
+    rows.append(
+        {
+            "id": "cancel_before_tool",
+            "ok": (
+                result.status == "cancelled" or result.reason == "cancelled"
+            )
+            and not tool_started,
+            "status": result.status,
+            "reason": result.reason,
+            "tool_started": tool_started,
+            "kinds": kinds[:12],
+            "tool_log_len": len((result.raw or {}).get("tool_log") or []),
+        }
+    )
+
+    # --- 6. Cancel after Maestro accepted (local only; keep tool_log) ---
+    _reset()
+    events = []
+    cancel = threading.Event()
+
+    def on_cancel_post_accept(ev) -> None:
+        events.append(ev)
+        if ev.kind == KIND_TOOL_COMPLETED and not cancel.is_set():
+            cancel.set()
+        elif ev.kind == KIND_TEXT_DELTA and not cancel.is_set():
+            cancel.set()
+
+    result = orchestrate_pydantic_ai_query(
+        None,
+        "Investigate Helio-3 and summarize.",
+        mock_handlers=mock_handlers(),
+        on_event=on_cancel_post_accept,
+        cancel_event=cancel,
+        stream=True,
+    )
+    kinds = [e.kind for e in events]
+    work = None
+    for name, _args, out in (result.raw or {}).get("tool_log") or []:
+        if name == "maestro_work":
+            try:
+                work = json.loads(out)
+            except json.JSONDecodeError:
+                work = {}
+    claim_remote_cancel = "cancel" in (result.text or "").casefold() and "maestro" in (
+        result.text or ""
+    ).casefold()
+    rows.append(
+        {
+            "id": "cancel_after_accept",
+            "ok": KIND_TOOL_COMPLETED in kinds
+            and isinstance(work, dict)
+            and work.get("ok")
+            and (
+                result.status == "cancelled"
+                or result.reason == "cancelled"
+                or KIND_TURN_CANCELLED in kinds
+            )
+            and not claim_remote_cancel,
+            "status": result.status,
+            "work_state": (work or {}).get("state"),
+            "request_id": (work or {}).get("request_id"),
+            "kinds_tail": kinds[-10:],
+            "answer": (result.text or "")[:160],
+        }
+    )
+
+    # --- 7. Next turn still works after cancel ---
+    _reset()
+    ok_next = orchestrate_pydantic_ai_query(
+        None,
+        "Say hi in one word.",
+        mock_handlers=mock_handlers(),
+        stream=True,
+    )
+    rows.append(
+        {
+            "id": "after_cancel_still_works",
+            "ok": bool(ok_next.text) and ok_next.status != "cancelled",
+            "answer": (ok_next.text or "")[:80],
+            "status": ok_next.status,
+        }
+    )
+
+    # --- 8. New conversation clears stream / stale epoch ---
+    _reset()
+    events = []
+    cancel = threading.Event()
+
+    def on_then_reset(ev) -> None:
+        events.append(ev)
+        if ev.kind == KIND_TEXT_DELTA and not cancel.is_set():
+            cancel.set()
+            reset_pydantic_ai_session(reason="eval_new_conversation")
+
+    result = orchestrate_pydantic_ai_query(
+        None,
+        "Write two paragraphs about apples.",
+        mock_handlers=mock_handlers(),
+        on_event=on_then_reset,
+        cancel_event=cancel,
+        stream=True,
+    )
+    snap = get_stream_snapshot()
+    rows.append(
+        {
+            "id": "new_conversation_clears_stream",
+            "ok": (not snap.get("active")) or snap.get("streamed_text", "") == "",
+            "snapshot": {
+                "active": snap.get("active"),
+                "streamed_text_len": len(snap.get("streamed_text") or ""),
+                "epoch": snap.get("epoch"),
+            },
+            "status": result.status,
+            "reason": result.reason,
+        }
+    )
+
+    # --- 9. Sync path regression ---
+    _reset()
     sync = orchestrate_pydantic_ai_query(
         None,
         "Say hello in one short sentence.",
@@ -161,22 +376,19 @@ def main() -> int:
         }
     )
 
-    # Cancel / new conversation isolation is covered by unit tests; include snapshot.
-    snap = get_stream_snapshot()
-    rows.append(
-        {
-            "id": "turn_completed_event",
-            "ok": KIND_TURN_COMPLETED in kinds or not snap.get("active"),
-            "snapshot_active": snap.get("active"),
-        }
-    )
-
     report = {
         "passed": sum(1 for r in rows if r.get("ok")),
         "total": len(rows),
         "rows": rows,
+        "root_cause_087": (
+            "PartStartEvent TextPart initial content was not published; "
+            "only TextPartDelta was streamed. Final used result.output.strip(), "
+            "so joined_len could be shorter than final_len. Weak eval allowed mismatch."
+        ),
     }
-    (OUT / "streaming.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    (OUT / "streaming_reliability.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8"
+    )
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] == report["total"] else 1
 

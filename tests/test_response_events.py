@@ -118,6 +118,15 @@ class ResponseEventTests(unittest.TestCase):
         self.assertNotIn("accepted", ack.casefold())
         self.assertNotIn("running", ack.casefold())
 
+    def test_cheap_ack_does_not_overclaim_maestro(self) -> None:
+        self.assertNotIn(
+            "Maestro", cheap_acknowledgement("Check the weather tomorrow")
+        )
+        self.assertNotIn("Maestro", cheap_acknowledgement("Open Safari"))
+        self.assertNotIn(
+            "Maestro", cheap_acknowledgement("What is a reverse SSH tunnel?")
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
