@@ -11,7 +11,14 @@
 
 ## Storage (not in git)
 
- holds , , , and .
+Home directory cache on homemac:
+
+- models/ (Vega.zip + unpacked weights)
+- rvc-mlx-realtime/ (isolated MLX toolchain + venv)
+- samples/ (say + RVC WAV outputs)
+- bench/ (timing logs + REPORT.json)
+
+Root path: HOME/Library/Caches/vega-voice-lab/
 
 Do not commit .pth, .index, HuBERT/RMVPE caches, or the isolated .venv.
 
