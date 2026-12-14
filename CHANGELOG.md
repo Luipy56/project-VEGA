@@ -8,6 +8,15 @@ All notable changes to Project VEGA are documented here.
 - Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
 - Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
+## [0.0.92] — 2026-12-14
+
+### Fixed
+- Pydantic AI `UsageLimits` are offset by carried `Conversation.usage` so each user turn gets a fresh request/tool budget instead of a cumulative chat-wide cap.
+- `UsageLimitExceeded` returns a calm user message and logs counters without conversation content.
+
+### Notes
+- Earlier tests used `message_history=` (usage starts at zero) or fewer than seven turns, so they missed the GUI `conversation=` path.
+
 ## [0.0.91] — 2026-12-14
 
 ### Added

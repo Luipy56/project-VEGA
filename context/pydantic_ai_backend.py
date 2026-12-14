@@ -802,6 +802,42 @@ def _run_pydantic_stream(
     return asyncio.run(_consume())
 
 
+
+def _carried_usage_counts(conversation: Any | None) -> tuple[int, int]:
+    """Return (requests, tool_calls) already stored on a Conversation, else zeros."""
+    if conversation is None:
+        return 0, 0
+    usage = getattr(conversation, "usage", None)
+    if usage is None:
+        return 0, 0
+    try:
+        req = int(getattr(usage, "requests", 0) or 0)
+    except (TypeError, ValueError):
+        req = 0
+    try:
+        tools = int(getattr(usage, "tool_calls", 0) or 0)
+    except (TypeError, ValueError):
+        tools = 0
+    return max(0, req), max(0, tools)
+
+
+def _usage_limits_for_turn(cfg: PydanticAIConfig, conversation: Any | None) -> Any:
+    """Per-user-turn limits.
+
+    Pydantic AI counts UsageLimits against Conversation.usage when conversation=
+    is passed, so a bare request_limit=N is cumulative across the whole chat.
+    Offset by carried usage so each turn gets a fresh N-request / M-tool budget
+    while still bounding a single agent loop.
+    """
+    from pydantic_ai.usage import UsageLimits
+
+    prior_req, prior_tools = _carried_usage_counts(conversation)
+    return UsageLimits(
+        request_limit=prior_req + int(cfg.max_requests),
+        tool_calls_limit=prior_tools + int(cfg.max_tool_calls),
+    )
+
+
 def orchestrate_pydantic_ai_query(
     buffer: Any,
     query: str,
@@ -1025,9 +1061,18 @@ def orchestrate_pydantic_ai_query(
             prompt_version="pydantic_ai",
             raw={"tool_log": deps.tool_log, "conversation_id": cid},
         )
-    limits = UsageLimits(
-        request_limit=cfg.max_requests,
-        tool_calls_limit=cfg.max_tool_calls,
+    prior_req, prior_tools = _carried_usage_counts(conv)
+    limits = _usage_limits_for_turn(cfg, conv)
+    log_event(
+        "pydantic_ai",
+        "pydantic_ai.usage_limits",
+        level="INFO",
+        carried_requests=prior_req,
+        carried_tool_calls=prior_tools,
+        turn_request_budget=int(cfg.max_requests),
+        turn_tool_budget=int(cfg.max_tool_calls),
+        effective_request_limit=prior_req + int(cfg.max_requests),
+        effective_tool_calls_limit=prior_tools + int(cfg.max_tool_calls),
     )
     _phase("pydantic_ai_start")
     prior_messages = list(getattr(conv, "messages", []) or [])
@@ -1130,8 +1175,57 @@ def orchestrate_pydantic_ai_query(
             _conversation_id = new_cid
             cid = new_cid
     except Exception as exc:  # noqa: BLE001
-        logger.exception("pydantic_ai run failed")
+        from pydantic_ai.exceptions import UsageLimitExceeded
+
         finish_turn(epoch=epoch, ok=False)
+        end_stream()
+        if isinstance(exc, UsageLimitExceeded):
+            prior_req, prior_tools = _carried_usage_counts(conv)
+            log_event(
+                "pydantic_ai",
+                "pydantic_ai.usage_limit_exceeded",
+                level="WARNING",
+                error_type=type(exc).__name__,
+                carried_requests=prior_req,
+                carried_tool_calls=prior_tools,
+                turn_request_budget=int(cfg.max_requests),
+                turn_tool_budget=int(cfg.max_tool_calls),
+            )
+            msg = (
+                "I hit a safety limit while answering that turn. "
+                "Please try a shorter request, or ask again."
+            )
+            _emit(
+                KIND_TURN_FAILED,
+                conversation_id=cid,
+                turn_id=turn_id,
+                epoch=epoch,
+                on_event=on_event,
+                text=msg,
+            )
+            return OrchestrationResult(
+                ok=False,
+                text=msg,
+                reason="usage_limit",
+                status="usage_limit",
+                iterations=1,
+                elapsed_ms=(time.perf_counter() - started) * 1000.0,
+                phases=tuple(phases),
+                prompt_version="pydantic_ai",
+                raw={
+                    "tool_log": deps.tool_log,
+                    "error_type": type(exc).__name__,
+                    "carried_requests": prior_req,
+                    "carried_tool_calls": prior_tools,
+                },
+            )
+        logger.exception("pydantic_ai run failed")
+        log_event(
+            "pydantic_ai",
+            "pydantic_ai.run_failed",
+            level="ERROR",
+            error_type=type(exc).__name__,
+        )
         _emit(
             KIND_TURN_FAILED,
             conversation_id=cid,
@@ -1140,17 +1234,16 @@ def orchestrate_pydantic_ai_query(
             on_event=on_event,
             text=str(exc),
         )
-        end_stream()
         return OrchestrationResult(
             ok=False,
             text="",
-            reason=f"pydantic_ai failed: {exc}",
+            reason=f"pydantic_ai failed: {type(exc).__name__}",
             status="",
             iterations=1,
             elapsed_ms=(time.perf_counter() - started) * 1000.0,
             phases=tuple(phases),
             prompt_version="pydantic_ai",
-            raw={"tool_log": deps.tool_log},
+            raw={"tool_log": deps.tool_log, "error_type": type(exc).__name__},
         )
 
     model_text = str(result.output or "")
@@ -1278,19 +1371,23 @@ def run_pydantic_turn_for_tests(
         ledger=ledger_for(cid_in),
         conversation_id=cid_in,
     )
-    limits = UsageLimits(
-        request_limit=config.max_requests,
-        tool_calls_limit=config.max_tool_calls,
-    )
-    prior = list(getattr(conversation, "messages", []) or []) if conversation else []
-    result = agent.run_sync(
-        user_text,
-        message_history=prior or None,
-        conversation_id=str(getattr(conversation, "conversation_id", "") or "") or None,
-        deps=deps,
-        usage_limits=limits,
-        timeout=config.timeout_seconds,
-    )
+    from pydantic_ai import Conversation as _Conversation
+
+    limits = _usage_limits_for_turn(config, conversation)
+    run_kwargs: dict[str, Any] = {
+        "deps": deps,
+        "usage_limits": limits,
+        "timeout": config.timeout_seconds,
+    }
+    if isinstance(conversation, _Conversation):
+        run_kwargs["conversation"] = conversation
+    else:
+        prior = list(getattr(conversation, "messages", []) or []) if conversation else []
+        run_kwargs["message_history"] = prior or None
+        run_kwargs["conversation_id"] = (
+            str(getattr(conversation, "conversation_id", "") or "") or None
+        )
+    result = agent.run_sync(user_text, **run_kwargs)
     new_conv = result.conversation or Conversation(
         messages=list(result.all_messages()),
         conversation_id=str(result.conversation_id or uuid.uuid4()),
