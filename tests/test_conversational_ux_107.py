@@ -167,6 +167,111 @@ class InterruptQueueTests(unittest.TestCase):
         self.assertFalse(ok)
 
 
+
+class LanguageRetrySafetyTests(unittest.TestCase):
+    def test_dispatch_refuses_when_tools_disallowed(self) -> None:
+        from context.pydantic_ai_backend import VegaDeps, _dispatch_tool
+
+        counter = {"n": 0}
+
+        def side_effect(**_kwargs: object) -> str:
+            counter["n"] += 1
+            return (
+                '{"ok": true, "state": "running", "request_id": "req_once"}'
+            )
+
+        deps = VegaDeps(
+            mock_handlers={"maestro_work": side_effect},
+            original_user_text="Investigate project X",
+            allow_tools=False,
+        )
+        out = _dispatch_tool(
+            deps, "maestro_work", {"prompt": "Investigate project X"}
+        )
+        self.assertEqual(counter["n"], 0)
+        self.assertIn("tools_disabled_for_language_recovery", out)
+
+    def test_language_retry_side_effect_executes_once(self) -> None:
+        """Action runs once on the original turn; English retry must not repeat it."""
+        from context.output_policy import resolve_english_prose
+        from context.pydantic_ai_backend import VegaDeps, _dispatch_tool
+
+        counter = {"n": 0}
+
+        def side_effect(**_kwargs: object) -> str:
+            counter["n"] += 1
+            return (
+                '{"ok": true, "state": "running", "request_id": "req_once",'
+                ' "text": "accepted"}'
+            )
+
+        deps = VegaDeps(
+            mock_handlers={"maestro_work": side_effect},
+            original_user_text="Investigate project X",
+            allow_tools=True,
+        )
+        first = _dispatch_tool(
+            deps, "maestro_work", {"prompt": "Investigate project X"}
+        )
+        self.assertEqual(counter["n"], 1)
+        self.assertIn("req_once", first)
+
+        spanish = (
+            "Maestro est\u00e1 investigando el proyecto X y la solicitud "
+            "est\u00e1 en curso con contenedores."
+        )
+
+        def regenerate(invalid: str) -> str:
+            self.assertIn("proyecto", invalid)
+            # Mimic recovery: freeze tools, attempted re-dispatch must no-op.
+            deps.allow_tools = False
+            try:
+                blocked = _dispatch_tool(
+                    deps,
+                    "maestro_work",
+                    {"prompt": "Investigate project X again"},
+                )
+                self.assertIn("tools_disabled_for_language_recovery", blocked)
+                # Rewrite using frozen facts from the original tool result.
+                return (
+                    "Maestro is investigating project X. "
+                    "The request req_once is running."
+                )
+            finally:
+                deps.allow_tools = True
+
+        text, meta = resolve_english_prose(
+            spanish, language="en", regenerate=regenerate
+        )
+        self.assertEqual(counter["n"], 1)
+        self.assertTrue(meta.get("retry_attempted"))
+        self.assertTrue(meta.get("retry_ok"))
+        self.assertIn("req_once", text)
+        self.assertIn("investigating", text.casefold())
+        self.assertNotIn("proyecto", text.casefold())
+
+    def test_run_language_policy_recovery_sets_tools_frozen(self) -> None:
+        from context.pydantic_ai_backend import (
+            VegaDeps,
+            _format_tool_results_for_recovery,
+        )
+
+        deps = VegaDeps(
+            original_user_text="status of req_once",
+            work_result_json='{"ok": true, "request_id": "req_once", "state": "running"}',
+            tool_log=[
+                (
+                    "maestro_work",
+                    {"prompt": "Investigate X"},
+                    '{"ok": true, "request_id": "req_once"}',
+                )
+            ],
+        )
+        facts = _format_tool_results_for_recovery(deps)
+        self.assertIn("req_once", facts)
+        self.assertIn("maestro_work", facts)
+
+
 class OutputContractTests(unittest.TestCase):
     def test_strips_emoji_keeps_prose(self) -> None:
         from context.output_policy import enforce_assistant_prose

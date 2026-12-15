@@ -122,6 +122,8 @@ class VegaDeps:
     work_result_json: str = ""
     work_completed: bool = False
     tool_calls_this_turn: int = 0
+    # When False, _dispatch_tool refuses execution (language-recovery path).
+    allow_tools: bool = True
 
 
 _lock = threading.RLock()
@@ -130,6 +132,8 @@ _conversation_id: str = ""
 _agent: Any | None = None
 _config: PydanticAIConfig | None = None
 _instructions_hash: str = ""
+_recovery_agent: Any | None = None
+_recovery_agent_key: str = ""
 _ledgers: dict[str, RequestLedger] = {}
 _last_tool_log: list[tuple[str, dict[str, Any], str]] = []
 
@@ -309,6 +313,94 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
     return agent
 
 
+
+def _format_tool_results_for_recovery(deps: VegaDeps) -> str:
+    """Serialize this turn's tool results for a text-only language rewrite."""
+    chunks: list[str] = []
+    if deps.work_result_json:
+        chunks.append(f"maestro_work_result: {deps.work_result_json[:3000]}")
+    for name, args, out in list(deps.tool_log or [])[-8:]:
+        arg_s = json.dumps(args, ensure_ascii=False)[:500]
+        out_s = str(out)[:1500]
+        chunks.append(f"{name} args={arg_s} result={out_s}")
+    if not chunks:
+        return "(no tool results this turn)"
+    return "\n".join(chunks)
+
+
+def _get_language_recovery_agent(cfg: PydanticAIConfig) -> Any:
+    """Same model/instructions as the main agent, but with zero tools registered."""
+    global _recovery_agent, _recovery_agent_key
+    from pydantic_ai import Agent
+    from pydantic_ai.models.ollama import OllamaModel
+    from pydantic_ai.providers.ollama import OllamaProvider
+
+    key = f"{_instructions_digest()}:{cfg.model}:{cfg.base_url}:{int(cfg.num_ctx)}"
+    with _lock:
+        if _recovery_agent is not None and _recovery_agent_key == key:
+            return _recovery_agent
+        if cfg.local_only and not _is_loopback(cfg.base_url):
+            raise RuntimeError(
+                f"pydantic_ai local_only rejects non-loopback base_url: {cfg.base_url}"
+            )
+        model = OllamaModel(
+            cfg.model,
+            provider=OllamaProvider(base_url=cfg.base_url),
+            settings={"extra_body": {"options": {"num_ctx": int(cfg.num_ctx)}}},
+        )
+        # No @agent.tool registrations: recovery is response generation only.
+        _recovery_agent = Agent(
+            model,
+            instructions=_load_instructions(),
+            deps_type=VegaDeps,
+            retries=1,
+            end_strategy="early",
+        )
+        _recovery_agent_key = key
+        return _recovery_agent
+
+
+def _run_language_policy_recovery(
+    *,
+    cfg: PydanticAIConfig,
+    deps: VegaDeps,
+    invalid_answer: str,
+    timeout_seconds: float | None = None,
+) -> str:
+    """Rewrite invalid prose in English without executing tools or side effects.
+
+    Reuses this turn's tool_log / work_result_json as frozen facts. Does not
+    attach the live Conversation (avoids history pollution and tool loops).
+    """
+    from pydantic_ai.usage import UsageLimits
+
+    recovery_agent = _get_language_recovery_agent(cfg)
+    tool_facts = _format_tool_results_for_recovery(deps)
+    correction = (
+        "POLICY CORRECTION: Your previous user-facing answer violated VEGA rules "
+        "(must be English; no emoji/Markdown). Rewrite a correct, concise English "
+        "answer to the user's original request. Keep technical identifiers intact. "
+        "Do not call tools. Do not apologize at length. Use only the facts below. "
+        "Reply with only the corrected English answer.\n\n"
+        f"Original user request:\n{deps.original_user_text or '(unknown)'}\n\n"
+        f"Tool results from this turn (reuse; do not repeat actions):\n{tool_facts}\n\n"
+        f"Invalid answer:\n{invalid_answer}"
+    )
+    # Defense in depth: even if a tool were somehow exposed, refuse execution.
+    prev_allow = bool(getattr(deps, "allow_tools", True))
+    deps.allow_tools = False
+    try:
+        retry_result = recovery_agent.run_sync(
+            correction,
+            deps=deps,
+            usage_limits=UsageLimits(request_limit=2, tool_calls_limit=0),
+            timeout=timeout_seconds if timeout_seconds is not None else cfg.timeout_seconds,
+        )
+        return str(getattr(retry_result, "output", None) or "")
+    finally:
+        deps.allow_tools = prev_allow
+
+
 def _prepare_tool_args(deps: VegaDeps, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
     """Validate args. Return (args, error_json_or_none)."""
     ledger = deps.ledger or RequestLedger()
@@ -389,6 +481,14 @@ def _work_result_is_accepted(out: str) -> bool:
 
 def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
     """Validate, then execute a registered VEMA tool (or mock) and log the call."""
+    if not getattr(deps, "allow_tools", True):
+        out = tool_error(
+            "tools_disabled_for_language_recovery",
+            "Tools are disabled during English language recovery. "
+            "Reply in English using existing tool results only.",
+        )
+        deps.tool_log.append((name, dict(args), out))
+        return out
     cleaned, err = _prepare_tool_args(deps, name, args)
     if err:
         deps.tool_log.append((name, cleaned, err))
@@ -1363,18 +1463,13 @@ def orchestrate_pydantic_ai_query(
     prose_meta: dict[str, Any] = {}
 
     def _policy_regenerate(invalid_answer: str) -> str:
-        # Same model/agent/context - one corrective turn only (failure path).
-        correction = (
-            "POLICY CORRECTION: Your previous user-facing answer violated VEGA rules "
-            "(must be English; no emoji/Markdown). Rewrite a correct, concise English "
-            "answer to the user's original request. Keep technical identifiers intact. "
-            "Do not apologize at length. Reply with only the corrected English answer.\n\n"
-            f"Invalid answer:\n{invalid_answer}"
+        # Text-only recovery: same model, frozen tool facts, zero tool execution.
+        return _run_language_policy_recovery(
+            cfg=cfg,
+            deps=deps,
+            invalid_answer=invalid_answer,
+            timeout_seconds=cfg.timeout_seconds,
         )
-        retry_kwargs = dict(run_kwargs)
-        retry_kwargs.pop("cancellation_token", None)
-        retry_result = agent.run_sync(correction, **retry_kwargs)
-        return str(getattr(retry_result, "output", None) or "")
 
     try:
         text, prose_meta = resolve_english_prose(
