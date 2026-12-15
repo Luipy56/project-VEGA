@@ -24,8 +24,10 @@ from context.tts_local import LocalTTSBackend, detect_speech_language
 
 DEFAULT_CACHE = Path.home() / "Library/Caches/vega-voice-lab"
 DEFAULT_MODEL_ID = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
-DEFAULT_REF_WAV = DEFAULT_CACHE / "refs/excerpt_01.wav"
-DEFAULT_REF_TXT = DEFAULT_CACHE / "refs/excerpt_01.txt"
+# 0.0.107 Preview default: approved Reference B (excerpt_01 trimmed @ 13.100s).
+# Original excerpt_01 remains on disk for rollback; stable 0.0.106 still uses it.
+DEFAULT_REF_WAV = DEFAULT_CACHE / "refs/excerpt_01b_v1.wav"
+DEFAULT_REF_TXT = DEFAULT_CACHE / "refs/excerpt_01b_v1.txt"
 DEFAULT_PYTHON = DEFAULT_CACHE / "qwen3-tts/env/.venv/bin/python"
 DEFAULT_IDLE_UNLOAD_S = 120.0
 

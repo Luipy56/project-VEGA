@@ -1,0 +1,21 @@
+VEGA TTS reference excerpt_01b_v1
+========================
+Status: APPROVED for 0.0.107 Preview (human Aqua 2026-12-15)
+Source: excerpt_01 trimmed at 13.100s quiet boundary (whisper-aligned)
+Removed sentence: "The rest were killed by the demons released from their holding cells."
+Reason: Qwen3-TTS ICL reference-tail leakage (#341); leading "cells" heard as "else"
+Original excerpt_01: PRESERVED unchanged for rollback
+  wav md5: 863a729e3714222ba579c8aa2c95e810
+  txt md5: bd84b7390fee6846642dc511761d89d3
+This asset:
+  wav md5: 09dfe67aa8b4adfa14528d6ffc7a1b2a
+  txt md5: 3fedd5ee824b0b2430afb005eba7a104
+Cut meta:
+{
+  "cut_s": 13.1,
+  "removed_sentence": "The rest were killed by the demons released from their holding cells.",
+  "hypothesis": "trailing 'holding cells.' / cells \u2192 perceived else (Qwen3-TTS#341)"
+}
+
+Transcript:
+According to the records, Dr. Hayden, the invasion originated in the Lazarus facility. It seems that a hell wave was activated, transforming 64% of all UAC employees into the creatures you see roaming throughout the facility.

@@ -170,9 +170,10 @@ keep_warm = true
 [tts_qwen3]
 enabled = false
 model_id = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
-# Approved ref (excerpt_01). Do not use excerpt_03.
-# ref_audio = "~/Library/Caches/vega-voice-lab/refs/excerpt_01.wav"
-# ref_text_path = "~/Library/Caches/vega-voice-lab/refs/excerpt_01.txt"
+# 0.0.107 Preview: approved Reference B (excerpt_01b_v1). Do not use excerpt_03.
+# Original excerpt_01 preserved for rollback / stable 0.0.106.
+ref_audio = "~/Library/Caches/vega-voice-lab/refs/excerpt_01b_v1.wav"
+ref_text_path = "~/Library/Caches/vega-voice-lab/refs/excerpt_01b_v1.txt"
 # python_path = "~/Library/Caches/vega-voice-lab/qwen3-tts/env/.venv/bin/python"
 temperature = 0.3
 repetition_penalty = 1.3

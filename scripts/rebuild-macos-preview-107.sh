@@ -17,6 +17,17 @@ if [[ ! -x "$PY" ]]; then
   exit 1
 fi
 
+# Ensure approved Reference B is available in the voice-lab cache (do not touch excerpt_01).
+REF_CACHE="${HOME}/Library/Caches/vega-voice-lab/refs"
+REF_SRC="${ROOT}/assets/tts-refs"
+mkdir -p "$REF_CACHE"
+if [[ -f "${REF_SRC}/excerpt_01b_v1.wav" ]]; then
+  cp -f "${REF_SRC}/excerpt_01b_v1.wav" "${REF_CACHE}/excerpt_01b_v1.wav"
+  cp -f "${REF_SRC}/excerpt_01b_v1.txt" "${REF_CACHE}/excerpt_01b_v1.txt"
+  cp -f "${REF_SRC}/excerpt_01b_v1.PROVENANCE.txt" "${REF_CACHE}/excerpt_01b_v1.PROVENANCE.txt" 2>/dev/null || true
+  echo "Reference B synced -> ${REF_CACHE}/excerpt_01b_v1.wav"
+fi
+
 mkdir -p "${BUILD}/resources" "$ICONSET" \
   "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
 
