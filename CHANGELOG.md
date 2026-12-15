@@ -1,3 +1,14 @@
+## [0.0.111] — 2026-12-15
+
+### Fixed
+- Microphone recognition no longer stays blocked after TTS when Compact Mode (or any path) restarts the Apple Speech listener and reuses low session ids.
+- ListeningGate clears sticky session contamination on listener enable; post-playback echo filtering for the speaking turn is preserved.
+- Drop diagnostics now report turn/release/ceiling state without capturing microphone audio.
+
+### Notes
+- Rollback: tag `v0.0.110` / `project-VEGA-release-0.0.110`.
+- No Qwen3-TTS weight, reference, or synthesis parameter changes.
+
 ## [0.0.110] — 2026-12-15
 
 ### Fixed
