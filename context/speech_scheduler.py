@@ -180,7 +180,12 @@ class SpeechScheduler:
                 kind=kind,
                 conversation_id=self.conversation_id,
                 turn_id=self.turn_id,
-                meta={"source": "speech_scheduler"},
+                meta={
+                    "source": "speech_scheduler",
+                    "visible_text": (self.safe.display_text or "")[:2000],
+                    "final_answer_text": (self.safe.final_answer_text or "")[:2000],
+                    "user_text": (self.user_text or "")[:500],
+                },
                 prompt_config=self.cfg.prompt_config,
             )
         except Exception:

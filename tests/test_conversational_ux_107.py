@@ -23,6 +23,22 @@ class SanitizeTtsTests(unittest.TestCase):
         self.assertEqual(sanitize_tts_utterance("qwen3"), "")
         self.assertIn("Docker", sanitize_tts_utterance("Docker is a container runtime."))
 
+
+    def test_preserves_else_and_qwen_in_sentences(self) -> None:
+        self.assertEqual(
+            sanitize_tts_utterance("something else entirely."),
+            "something else entirely.",
+        )
+        self.assertEqual(
+            sanitize_tts_utterance("Use anything else you need."),
+            "Use anything else you need.",
+        )
+        kept = sanitize_tts_utterance("The Qwen3 model sounds good.")
+        self.assertIn("Qwen3", kept)
+        self.assertIn("model", kept)
+        kept2 = sanitize_tts_utterance("I prefer Qwen3 for English speech.")
+        self.assertIn("Qwen3", kept2)
+
     def test_strip_removes_list_markers(self) -> None:
         got = strip_for_speech("1. First point\n- Second")
         self.assertIn("First", got)

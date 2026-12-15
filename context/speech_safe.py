@@ -49,17 +49,23 @@ def strip_for_speech(text: str) -> str:
 
 
 def sanitize_tts_utterance(text: str) -> str:
-    """Final gate before TTS: drop empty / phantom / model-name fragments."""
+    """Final gate before TTS: drop *whole-utterance* phantom fragments only.
+
+    Legitimate sentences that contain words like "else" or "Qwen3" must pass
+    through unchanged. Only drop when the entire speakable string is an orphan
+    token (stream artifact), not when those tokens appear inside real prose.
+    """
     s = strip_for_speech(text)
     if not s:
+        return ""
+    # Whole-utterance orphans only (after strip).
+    if _ORPHAN_ELSE.fullmatch(s.strip()):
+        return ""
+    if _ORPHAN_QWEN.fullmatch(s.strip()):
         return ""
     compact = re.sub(r"[^A-Za-z0-9]+", "", s).casefold()
     if compact in {"else", "qwen", "qwen3", "qwen35", "vega"}:
         return ""
-    s = _ORPHAN_QWEN.sub(" ", s)
-    if _ORPHAN_ELSE.fullmatch(s.strip()):
-        return ""
-    s = _MULTI_SPACE.sub(" ", s).strip()
     letters = sum(1 for ch in s if ch.isalpha())
     if letters < 2:
         return ""
