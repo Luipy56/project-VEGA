@@ -543,11 +543,17 @@ def get_or_create_pydantic_agent(
         digest = _instructions_digest()
         if _agent is None or _config != cfg or _instructions_hash != digest:
             try:
+                instr = _load_instructions()
                 log_event(
                     "agent",
                     "pydantic_ai.instructions_loaded",
                     prompt_path=str(PROMPT_PATH),
                     prompt_digest=digest,
+                    prompt_chars=len(instr),
+                    prompt_lines=instr.count("\n") + 1,
+                    has_english_contract=("English-speaking voice assistant" in instr),
+                    has_no_emoji_rule=("Never use emoji" in instr),
+                    has_concise_spoken=("concise" in instr.casefold() and "spoken" in instr.casefold()),
                     model=cfg.model,
                 )
             except Exception:
@@ -1347,56 +1353,114 @@ def orchestrate_pydantic_ai_query(
         )
 
     model_text = str(result.output or "")
-    # Canonical answer is result.output. Display/speech use FinalResult-gated stream.
-    if speech is not None:
-        speech.complete(model_output=model_text)
-        speech_meta = speech.metrics()
-        text = (speech.safe.display_text or model_text).strip()
-        streamed_text = speech.safe.display_text
-        try:
-            from context.output_policy import (
-                assistant_output_language,
-                enforce_assistant_prose,
-            )
+    # Validate English contract before final speech. Never canned-replace as success.
+    from context.output_policy import (
+        assistant_output_language,
+        resolve_english_prose,
+    )
 
-            lang = assistant_output_language(prompt_config)
-            text, prose_meta = enforce_assistant_prose(
-                text, language=lang, prompt_config=prompt_config
-            )
-            if streamed_text:
-                streamed_text, _ = enforce_assistant_prose(
-                    streamed_text, language=lang, prompt_config=prompt_config
-                )
-            if prose_meta.get("non_english_prose") or prose_meta.get(
-                "emoji_or_markup_stripped"
-            ):
-                log_event(
-                    "agent",
-                    "assistant_prose_enforced",
-                    **{k: v for k, v in prose_meta.items() if k != "raw"},
-                )
-            if speech is not None and text:
-                # Keep speech channel aligned with display after policy enforcement.
-                speech.safe.display_text = text
-                speech.safe.final_answer_text = text
-        except Exception:
-            pass
-    elif use_stream and streamed_text:
-        norm_s = streamed_text.replace("\r\n", "\n").rstrip("\n")
-        norm_m = model_text.replace("\r\n", "\n").rstrip("\n")
-        if norm_s != norm_m:
+    lang = assistant_output_language(prompt_config)
+    prose_meta: dict[str, Any] = {}
+
+    def _policy_regenerate(invalid_answer: str) -> str:
+        # Same model/agent/context - one corrective turn only (failure path).
+        correction = (
+            "POLICY CORRECTION: Your previous user-facing answer violated VEGA rules "
+            "(must be English; no emoji/Markdown). Rewrite a correct, concise English "
+            "answer to the user's original request. Keep technical identifiers intact. "
+            "Do not apologize at length. Reply with only the corrected English answer.\n\n"
+            f"Invalid answer:\n{invalid_answer}"
+        )
+        retry_kwargs = dict(run_kwargs)
+        retry_kwargs.pop("cancellation_token", None)
+        retry_result = agent.run_sync(correction, **retry_kwargs)
+        return str(getattr(retry_result, "output", None) or "")
+
+    try:
+        text, prose_meta = resolve_english_prose(
+            model_text,
+            language=lang,
+            regenerate=_policy_regenerate if lang == "en" else None,
+            prompt_config=prompt_config,
+        )
+        if prose_meta.get("policy_failed") or prose_meta.get("retry_attempted"):
             log_event(
-                "pydantic_ai",
-                "pydantic_ai.stream_text_mismatch",
-                level="WARNING",
-                streamed_len=len(streamed_text),
-                model_len=len(model_text),
+                "agent",
+                "assistant_language_policy",
+                level=(
+                    "WARNING"
+                    if prose_meta.get("policy_failed") or prose_meta.get("retry_failed")
+                    else "INFO"
+                ),
+                **{
+                    k: v
+                    for k, v in prose_meta.items()
+                    if k != "raw"
+                },
             )
-            text = model_text.strip() or streamed_text
-        else:
-            text = streamed_text
-    else:
+        if prose_meta.get("retry_attempted"):
+            log_event(
+                "agent",
+                "assistant_language_retry",
+                level="INFO" if prose_meta.get("retry_ok") else "WARNING",
+                retry_ok=bool(prose_meta.get("retry_ok")),
+                retry_failed=bool(prose_meta.get("retry_failed")),
+                retry_latency_s=prose_meta.get("retry_latency_s"),
+                explicit_error=bool(prose_meta.get("explicit_error")),
+            )
+        if prose_meta.get("emoji_or_markup_stripped") and not prose_meta.get(
+            "retry_attempted"
+        ):
+            log_event(
+                "agent",
+                "assistant_prose_enforced",
+                emoji_or_markup_stripped=True,
+                language_policy=lang,
+            )
+    except Exception as exc:  # noqa: BLE001
+        log_event(
+            "agent",
+            "assistant_language_policy",
+            level="ERROR",
+            error=f"{type(exc).__name__}: {exc}",
+        )
         text = model_text.strip()
+        prose_meta = {"policy_exception": True}
+
+    if speech is not None:
+        need_respeak = bool(
+            prose_meta.get("retry_attempted")
+            or prose_meta.get("explicit_error")
+            or prose_meta.get("emoji_or_markup_stripped")
+        )
+        if need_respeak:
+            try:
+                speech.cancel()
+            except Exception:
+                pass
+            try:
+                from context.speech_safe import SpeechSafeState
+
+                snap = speech.queue.snapshot()
+                speech.epoch = int(snap.get("epoch") or speech.epoch)
+                speech._cancelled = False
+                speech._completed = False
+                speech.safe = SpeechSafeState()
+                speech.queue.configure_turn(
+                    conversation_id=speech.conversation_id, epoch=speech.epoch
+                )
+            except Exception:
+                pass
+        speech.complete(model_output=text)
+        speech_meta = speech.metrics()
+        streamed_text = speech.safe.display_text or text
+        speech.safe.display_text = text
+        speech.safe.final_answer_text = text
+    elif use_stream and streamed_text:
+        # Non-speech stream path still returns policy-resolved text.
+        streamed_text = text
+    else:
+        pass
     if use_stream and streamed_text:
         norm_s = streamed_text.replace("\r\n", "\n").rstrip("\n")
         norm_m = model_text.replace("\r\n", "\n").rstrip("\n")

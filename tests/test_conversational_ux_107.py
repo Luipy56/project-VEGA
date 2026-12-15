@@ -173,20 +173,88 @@ class OutputContractTests(unittest.TestCase):
 
         text, meta = enforce_assistant_prose("Docker is ready", language="en")
         self.assertIn("Docker", text)
-        text2, meta2 = enforce_assistant_prose("Docker is ready \U0001F680", language="en")
+        self.assertFalse(meta.get("policy_failed"))
+        text2, meta2 = enforce_assistant_prose(
+            "Docker is ready \U0001F680", language="en"
+        )
         self.assertIn("Docker", text2)
         self.assertNotIn("\U0001F680", text2)
         self.assertTrue(meta2.get("emoji_or_markup_stripped"))
+        self.assertFalse(meta2.get("policy_failed"))
 
-    def test_flags_spanish_prose(self) -> None:
+    def test_flags_spanish_without_canned_replace(self) -> None:
         from context.output_policy import enforce_assistant_prose
 
-        text, meta = enforce_assistant_prose(
-            "Docker es una plataforma de contenedores para aplicaciones modernas.",
-            language="en",
+        spanish = (
+            "Docker es una plataforma de contenedores para aplicaciones modernas."
         )
+        text, meta = enforce_assistant_prose(spanish, language="en")
         self.assertTrue(meta.get("non_english_prose"))
-        self.assertIn("English", text)
+        self.assertTrue(meta.get("policy_failed"))
+        # Useful Spanish content is preserved for retry — not canned English.
+        self.assertIn("Docker", text)
+        self.assertIn("plataforma", text)
+        self.assertNotIn("Please ask again, and I will reply in English", text)
+        self.assertNotEqual(text, "Please ask again.")
+
+    def test_spanish_docker_retry_recovers_english_explanation(self) -> None:
+        from context.output_policy import resolve_english_prose
+
+        spanish = "Docker es una plataforma de contenedores para aplicaciones."
+        english = (
+            "Docker is a platform that packages applications and their "
+            "dependencies into containers."
+        )
+
+        def regenerate(invalid: str) -> str:
+            self.assertIn("Docker", invalid)
+            self.assertIn("plataforma", invalid)
+            return english
+
+        text, meta = resolve_english_prose(
+            spanish, language="en", regenerate=regenerate
+        )
+        self.assertTrue(meta.get("retry_attempted"))
+        self.assertTrue(meta.get("retry_ok"))
+        self.assertFalse(meta.get("explicit_error"))
+        self.assertFalse(meta.get("policy_failed"))
+        self.assertIn("container", text.casefold())
+        self.assertNotIn("plataforma", text.casefold())
+        self.assertIsInstance(meta.get("retry_latency_s"), (int, float))
+
+    def test_retry_failure_returns_explicit_error(self) -> None:
+        from context.output_policy import ENGLISH_POLICY_ERROR, resolve_english_prose
+
+        spanish = "Docker es una plataforma de contenedores para aplicaciones."
+
+        def regenerate(_invalid: str) -> str:
+            return "Sigue siendo una respuesta en español sobre contenedores."
+
+        text, meta = resolve_english_prose(
+            spanish, language="en", regenerate=regenerate
+        )
+        self.assertTrue(meta.get("retry_attempted"))
+        self.assertTrue(meta.get("retry_failed"))
+        self.assertTrue(meta.get("explicit_error"))
+        self.assertEqual(text, ENGLISH_POLICY_ERROR)
+
+    def test_success_path_skips_regenerate(self) -> None:
+        from context.output_policy import resolve_english_prose
+
+        calls: list[str] = []
+
+        def regenerate(invalid: str) -> str:
+            calls.append(invalid)
+            return "should not run"
+
+        text, meta = resolve_english_prose(
+            "Docker packages apps into containers.",
+            language="en",
+            regenerate=regenerate,
+        )
+        self.assertEqual(calls, [])
+        self.assertFalse(meta.get("retry_attempted"))
+        self.assertIn("Docker", text)
 
     def test_keeps_english_with_else(self) -> None:
         from context.output_policy import enforce_assistant_prose
@@ -196,6 +264,16 @@ class OutputContractTests(unittest.TestCase):
         )
         self.assertEqual(text, "Something else is ready.")
         self.assertFalse(meta.get("non_english_prose"))
+        self.assertFalse(meta.get("policy_failed"))
+
+    def test_keeps_technical_identifiers(self) -> None:
+        from context.output_policy import enforce_assistant_prose
+
+        raw = "Use `docker compose up` on host amvara3."
+        text, meta = enforce_assistant_prose(raw, language="en")
+        self.assertIn("docker compose up", text)
+        self.assertIn("amvara3", text)
+        self.assertFalse(meta.get("policy_failed"))
 
 
 class MascotPipelineIdleTests(unittest.TestCase):
