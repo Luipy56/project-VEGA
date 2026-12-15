@@ -272,6 +272,41 @@ class LanguageRetrySafetyTests(unittest.TestCase):
         self.assertIn("maestro_work", facts)
 
 
+
+class LiteralSayTests(unittest.TestCase):
+    def test_parse_say_hi_yoel(self) -> None:
+        from context.literal_say import format_literal_say, parse_literal_say
+
+        self.assertEqual(parse_literal_say("Say Hi Yoel"), "Hi Yoel")
+        display, speak = format_literal_say("Hi Yoel")
+        self.assertEqual(display, "Hi Yoel.")
+        self.assertEqual(speak, "Hi Yoel.")
+
+    def test_numeric_say_digit_readback(self) -> None:
+        from context.literal_say import format_literal_say, parse_literal_say
+
+        self.assertEqual(parse_literal_say("Say 1234"), "1234")
+        display, speak = format_literal_say("1234")
+        self.assertEqual(display, "one two three four")
+        self.assertEqual(speak, display)
+        self.assertEqual(format_literal_say("42")[0], "four two")
+
+    def test_sanitize_keeps_numeric_utterances(self) -> None:
+        from context.speech_safe import sanitize_tts_utterance
+
+        self.assertEqual(sanitize_tts_utterance("1234"), "one two three four")
+        self.assertEqual(sanitize_tts_utterance("42"), "four two")
+        self.assertIn("Docker", sanitize_tts_utterance("Docker"))
+
+    def test_instructions_claim_voice_capability(self) -> None:
+        from context.pydantic_ai_backend import _load_instructions
+
+        instr = _load_instructions()
+        self.assertIn("text-to-speech", instr.casefold())
+        self.assertIn("Never claim that you cannot speak", instr)
+        self.assertNotIn("text-based assistant and don't have the capability", instr.casefold())
+
+
 class SpeechCompletenessTests(unittest.TestCase):
     """Displayed accepted answer must not silently lose spoken paragraphs."""
 

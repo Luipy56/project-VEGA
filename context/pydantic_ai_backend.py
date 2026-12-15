@@ -187,7 +187,9 @@ def active_pydantic_conversation_id() -> str:
 
 def _load_instructions() -> str:
     contract = (
-        "You are VEGA, an English-speaking voice assistant. Always write every "
+        "You are VEGA, a local macOS voice assistant. Your responses are spoken "
+        "aloud through integrated text-to-speech. Never claim you cannot speak. "
+        "You are an English-speaking voice assistant. Always write every "
         "user-facing response in English, regardless of the language used by the "
         "user. Never use emoji, emoticons, decorative symbols, or Markdown "
         "formatting. Write naturally spoken, concise sentences."
@@ -1165,6 +1167,63 @@ def orchestrate_pydantic_ai_query(
         epoch=epoch,
         on_event=on_event,
     )
+    # Deterministic literal Say … routing (no LLM; preserves RUN cancel/TTS path).
+    from context.literal_say import format_literal_say, parse_literal_say
+
+    say_payload = parse_literal_say(cleaned)
+    if say_payload is not None:
+        display_text, speak_text = format_literal_say(say_payload)
+        _phase("literal_say")
+        log_event(
+            "pydantic_ai",
+            "pydantic_ai.literal_say",
+            level="INFO",
+            payload_chars=len(say_payload),
+            speak_chars=len(speak_text),
+        )
+        _emit(
+            KIND_TEXT_DELTA,
+            conversation_id=cid,
+            turn_id=turn_id,
+            epoch=epoch,
+            on_event=on_event,
+            text=display_text,
+        )
+        if stream:
+            from context.speech_scheduler import SpeechScheduler, TTSConfig
+
+            speech = SpeechScheduler(
+                user_text=cleaned,
+                conversation_id=cid,
+                turn_id=turn_id,
+                epoch=epoch,
+                cfg=TTSConfig.from_prompt_config(
+                    prompt_config if isinstance(prompt_config, dict) else None
+                ),
+            )
+            speech.complete(model_output=speak_text)
+        finish_turn(epoch=epoch, ok=True)
+        _emit(
+            KIND_TURN_COMPLETED,
+            conversation_id=cid,
+            turn_id=turn_id,
+            epoch=epoch,
+            on_event=on_event,
+            text=display_text,
+        )
+        end_stream()
+        record_vega_turn(cleaned, display_text)
+        return OrchestrationResult(
+            ok=True,
+            text=display_text,
+            reason="literal_say",
+            status="literal_say",
+            iterations=0,
+            elapsed_ms=(time.perf_counter() - started) * 1000.0,
+            phases=tuple(phases),
+            prompt_version="pydantic_ai",
+            raw={"literal_say": True, "conversation_id": cid},
+        )
     ack = cheap_acknowledgement(cleaned)
     _emit(
         KIND_ACK,

@@ -55,14 +55,22 @@ def sanitize_tts_utterance(text: str) -> str:
 
     Never delete legitimate English vocabulary (including "else") or model
     names (including "Qwen" / "Qwen3") based on spelling. Drop only empty or
-    punctuation-only fragments that cannot be spoken usefully.
+    punctuation-only fragments that cannot be spoken usefully. Keep numeric
+    utterances (digit readback) instead of discarding them.
     """
     s = strip_for_speech(text)
     if not s:
         return ""
     letters = sum(1 for ch in s if ch.isalpha())
-    if letters < 1:
+    digits = sum(1 for ch in s if ch.isdigit())
+    if letters < 1 and digits < 1:
         return ""
+    if letters < 1 and digits >= 1:
+        from context.literal_say import expand_digit_readback
+
+        readback = expand_digit_readback(s)
+        if readback:
+            return readback
     return s
 
 
