@@ -759,9 +759,10 @@
     const pending = (snap && snap.pending) || [];
     const active = snap && snap.active;
     const count = Number((snap && snap.pending_count) || pending.length || 0);
-    mqBusy = !!(snap && snap.busy) || !!active;
-    const show = mqBusy || count > 0;
-    els.queuePanel.hidden = !show;
+    const hasWork = !!(snap && (snap.has_work || snap.busy || active || count > 0));
+    mqBusy = !!(snap && snap.busy) || !!active || count > 0;
+    // Authoritative Python snapshot only. Keep panel visible while work remains.
+    els.queuePanel.hidden = !hasWork;
     if (els.queueCount) {
       els.queueCount.textContent =
         count === 1 ? "1 pending" : `${count} pending`;
@@ -770,30 +771,45 @@
       if (active) {
         els.queueActive.hidden = false;
         els.queueActive.textContent = `Running: ${active.preview || active.text || ""}`;
+        els.queueActive.dataset.requestId = active.request_id || "";
       } else {
         els.queueActive.hidden = true;
         els.queueActive.textContent = "";
+        delete els.queueActive.dataset.requestId;
       }
     }
     if (els.queueList) {
-      els.queueList.innerHTML = "";
+      const existing = new Map();
+      Array.from(els.queueList.children).forEach((li) => {
+        const id = li.dataset.requestId;
+        if (id) existing.set(id, li);
+      });
+      const keep = new Set(pending.map((item) => item.request_id));
+      existing.forEach((li, id) => {
+        if (!keep.has(id)) li.remove();
+      });
       pending.forEach((item) => {
-        const li = document.createElement("li");
-        const span = document.createElement("span");
-        span.className = "q-text";
-        span.textContent = item.preview || item.text || item.request_id;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "q-remove";
-        btn.textContent = "Remove";
-        btn.title = "Remove pending request";
-        btn.addEventListener("click", () => removePending(item.request_id));
-        li.appendChild(span);
-        li.appendChild(btn);
-        els.queueList.appendChild(li);
+        let li = existing.get(item.request_id);
+        if (!li) {
+          li = document.createElement("li");
+          li.dataset.requestId = item.request_id;
+          const span = document.createElement("span");
+          span.className = "q-text";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "q-remove";
+          btn.textContent = "Remove";
+          btn.title = "Remove pending request";
+          btn.addEventListener("click", () => removePending(item.request_id));
+          li.appendChild(span);
+          li.appendChild(btn);
+          els.queueList.appendChild(li);
+        }
+        const span = li.querySelector(".q-text");
+        if (span) span.textContent = item.preview || item.text || item.request_id;
       });
     }
-    if (mqBusy) setBusy(true);
+    if (mqBusy || hasWork) setBusy(true);
     else if (!speechBusy) setBusy(false);
     syncControls();
   }
@@ -836,7 +852,7 @@
             }
           }
         }
-        if (!snap.busy && !(snap.pending_count > 0) && !speechBusy) {
+        if (!(snap.has_work || snap.busy || (snap.pending_count > 0)) && !speechBusy) {
           stopMqPoll();
         }
       } catch (_) {

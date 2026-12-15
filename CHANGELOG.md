@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.123
+
+- Fix Message Queue speech wait: do not advance until playback/synth drains (not on speech_turn_complete alone).
+- Root cause of missing audio in 0.0.122 acceptance: next turn bumped SpeechQueue epoch and stale-dropped prior chunks.
+- Atomic busy handoff so GUI never sees idle while pending remains; stable Remove rows from Python snapshot.
+- Lifecycle logs: enqueued/dispatched/execution_*/speech_*/turn_completed|canceled.
+- Deterministic tests A-D; real Qwen3-TTS five-playback FIFO verify.
+
 ## 0.0.122
 
 - Add application-level Message Queue for complete assistant turns (FIFO; one active until process + speech done).

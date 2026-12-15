@@ -1,8 +1,8 @@
-"""VEGA 0.0.122 - application-level Message Queue for complete assistant turns.
+"""VEGA 0.0.123 - application-level Message Queue for complete assistant turns.
 
 Owns FIFO lifecycle for user (and future external) requests. Does NOT replace
 SpeechQueue: one turn stays active until processing AND associated speech
-complete or are canceled. Thread-safe; at most one running turn.
+playback complete or are canceled. Thread-safe; at most one running turn.
 """
 
 from __future__ import annotations
@@ -15,6 +15,15 @@ from typing import Any, Callable
 
 TERMINAL_STATUSES = frozenset({"completed", "failed", "canceled"})
 DEFAULT_MAX_PENDING = 8
+
+
+def _mq_log(event: str, **fields: Any) -> None:
+    try:
+        from listen.logging_util import log_event
+
+        log_event("mq", event, level="INFO", **fields)
+    except Exception:
+        pass
 
 
 @dataclass
@@ -32,6 +41,7 @@ class QueueItem:
     error: str | None = None
 
     def to_public(self) -> dict[str, Any]:
+        preview = self.text[:80] + ("..." if len(self.text) > 80 else "")
         return {
             "request_id": self.request_id,
             "source": self.source,
@@ -42,7 +52,7 @@ class QueueItem:
             "status": self.status,
             "epoch": int(self.epoch),
             "error": self.error,
-            "preview": (self.text[:80] + ("..." if len(self.text) > 80 else "")),
+            "preview": preview,
         }
 
 
@@ -81,6 +91,7 @@ class MessageQueue:
         self._last_outcome: dict[str, Any] | None = None
         self._last_outcome_seq = 0
         self._reject_reason: str | None = None
+        self._history: list[dict[str, Any]] = []
         self._worker = threading.Thread(
             target=self._worker_loop, name=name, daemon=True
         )
@@ -98,11 +109,7 @@ class MessageQueue:
     ) -> dict[str, Any]:
         text = (text or "").strip()
         if not text:
-            return {
-                "ok": False,
-                "error": "Empty input",
-                "code": "empty",
-            }
+            return {"ok": False, "error": "Empty input", "code": "empty"}
         with self._cv:
             pending_count = len(self._pending)
             if pending_count >= self._max_pending:
@@ -129,28 +136,43 @@ class MessageQueue:
                 epoch=self._epoch,
                 meta=dict(meta or {}),
             )
+            started = self._active is None and pending_count == 0
             self._pending.append(item)
-            started = self._active is None
             self._cv.notify_all()
             snap = self._snapshot_unlocked()
-            return {
-                "ok": True,
-                "queued": True,
-                "started": started,
-                "request_id": item.request_id,
-                "position": pending_count + (0 if started else 1),
-                "execute_allowed": item.execute_allowed,
-                "snapshot": snap,
-            }
+        _mq_log(
+            "enqueued",
+            request_id=item.request_id,
+            source=item.source,
+            kind=item.kind,
+            text_len=len(item.text),
+            execute_allowed=item.execute_allowed,
+            started=started,
+            pending=snap["pending_count"],
+        )
+        return {
+            "ok": True,
+            "queued": True,
+            "started": started,
+            "request_id": item.request_id,
+            "position": pending_count + (0 if started else 1),
+            "execute_allowed": item.execute_allowed,
+            "snapshot": snap,
+        }
 
     def stop_next(self) -> dict[str, Any]:
-        """Cancel the active turn (and speech), then advance to the next item."""
         with self._cv:
             active = self._active
             self._epoch += 1
             self._cancel_active.set()
             hooks_item = active
             snap_before = self._snapshot_unlocked()
+        if hooks_item is not None:
+            _mq_log(
+                "stop_next",
+                request_id=hooks_item.request_id,
+                pending=len(snap_before.get("pending") or []),
+            )
         if hooks_item is not None and self._cancel_hooks is not None:
             try:
                 self._cancel_hooks(hooks_item)
@@ -176,7 +198,9 @@ class MessageQueue:
                 if item.request_id == rid:
                     item = self._pending.pop(i)
                     self._set_terminal(item, "canceled", error="removed_from_queue")
+                    self._remember(item)
                     self._cv.notify_all()
+                    _mq_log("pending_removed", request_id=rid)
                     return {
                         "ok": True,
                         "removed": True,
@@ -215,7 +239,7 @@ class MessageQueue:
         self._worker.join(timeout=timeout)
 
     def _worker_loop(self) -> None:
-        while True:
+        while not self._stop:
             with self._cv:
                 while not self._stop and (
                     self._active is not None or not self._pending
@@ -225,67 +249,117 @@ class MessageQueue:
                     return
                 if self._active is not None or not self._pending:
                     continue
-                item = self._pending.pop(0)
-                item.status = "running"
-                item.epoch = self._epoch
-                self._active = item
-                self._cancel_active.clear()
+                item = self._take_next_unlocked()
                 run_epoch = self._epoch
 
-            outcome: dict[str, Any] | None = None
-            error: str | None = None
-            canceled = False
-            try:
+            while item is not None and not self._stop:
+                self._execute_active(item, run_epoch)
+                with self._cv:
+                    if self._active is not item:
+                        item = None
+                        break
+                    # Atomic handoff: keep busy=true while pending remains.
+                    if self._pending:
+                        item = self._take_next_unlocked()
+                        run_epoch = self._epoch
+                    else:
+                        self._active = None
+                        self._cancel_active.clear()
+                        self._cv.notify_all()
+                        item = None
+
+    def _take_next_unlocked(self) -> QueueItem:
+        item = self._pending.pop(0)
+        item.status = "running"
+        item.epoch = self._epoch
+        self._active = item
+        self._cancel_active.clear()
+        self._cv.notify_all()
+        return item
+
+    def _execute_active(self, item: QueueItem, run_epoch: int) -> None:
+        _mq_log(
+            "dispatched",
+            request_id=item.request_id,
+            text_len=len(item.text),
+            mq_epoch=run_epoch,
+        )
+        outcome: dict[str, Any] | None = None
+        error: str | None = None
+        canceled = False
+        try:
+            if self._cancel_active.is_set() or run_epoch != self._read_epoch():
+                canceled = True
+            else:
+                _mq_log("execution_started", request_id=item.request_id)
+                outcome = self._turn_runner(item)
+                _mq_log(
+                    "execution_finished",
+                    request_id=item.request_id,
+                    state=str((outcome or {}).get("state") or ""),
+                )
                 if self._cancel_active.is_set() or run_epoch != self._read_epoch():
                     canceled = True
-                else:
-                    outcome = self._turn_runner(item)
-                    if (
-                        self._cancel_active.is_set()
-                        or run_epoch != self._read_epoch()
-                    ):
+                elif self._speech_waiter is not None and not canceled:
+                    _mq_log("speech_started", request_id=item.request_id)
+                    wait_result = self._speech_waiter(item, self._cancel_active)
+                    _mq_log(
+                        "speech_finished",
+                        request_id=item.request_id,
+                        wait_result=wait_result,
+                    )
+                    if wait_result == "canceled" or self._cancel_active.is_set():
                         canceled = True
-                    elif self._speech_waiter is not None and not canceled:
-                        wait_result = self._speech_waiter(item, self._cancel_active)
-                        if wait_result == "canceled" or self._cancel_active.is_set():
-                            canceled = True
-            except Exception as exc:  # noqa: BLE001
-                error = str(exc)
-                outcome = {
-                    "state": "Error",
-                    "result_text": error,
-                    "request_id": item.request_id,
-                    "response_phase": "failed",
-                    "response_show_answer": True,
-                    "queued": False,
-                }
+        except Exception as exc:  # noqa: BLE001
+            error = str(exc)
+            outcome = {
+                "state": "Error",
+                "result_text": error,
+                "request_id": item.request_id,
+                "response_phase": "failed",
+                "response_show_answer": True,
+                "queued": False,
+            }
+            _mq_log(
+                "execution_finished",
+                request_id=item.request_id,
+                state="Error",
+                error=error,
+            )
 
-            with self._cv:
-                if self._active is not item:
-                    continue
-                if canceled or run_epoch != self._epoch:
-                    self._set_terminal(item, "canceled", error="stop_next")
-                    if outcome is None:
-                        outcome = {
-                            "state": "Cancelled",
-                            "result_text": "Cancelled",
-                            "request_id": item.request_id,
-                            "response_phase": "failed",
-                            "response_show_answer": True,
-                        }
-                elif error is not None:
-                    self._set_terminal(item, "failed", error=error)
+        with self._cv:
+            if self._active is not item:
+                return
+            if canceled or run_epoch != self._epoch:
+                self._set_terminal(item, "canceled", error="stop_next")
+                if outcome is None:
+                    outcome = {
+                        "state": "Cancelled",
+                        "result_text": "Cancelled",
+                        "request_id": item.request_id,
+                        "response_phase": "failed",
+                        "response_show_answer": True,
+                    }
+                terminal = "canceled"
+            elif error is not None:
+                self._set_terminal(item, "failed", error=error)
+                terminal = "failed"
+            else:
+                state = str((outcome or {}).get("state") or "")
+                if state in {"Error", "error", "failed", "Failed"}:
+                    self._set_terminal(item, "failed", error=state)
+                    terminal = "failed"
                 else:
-                    state = str((outcome or {}).get("state") or "")
-                    if state in {"Error", "error", "failed", "Failed"}:
-                        self._set_terminal(item, "failed", error=state)
-                    else:
-                        self._set_terminal(item, "completed")
-                item.outcome = outcome
-                self._publish_outcome(item, outcome or {})
-                self._active = None
-                self._cancel_active.clear()
-                self._cv.notify_all()
+                    self._set_terminal(item, "completed")
+                    terminal = "completed"
+            item.outcome = outcome
+            self._publish_outcome(item, outcome or {})
+            self._remember(item)
+            _mq_log(
+                "turn_completed" if terminal != "canceled" else "canceled",
+                request_id=item.request_id,
+                mq_status=terminal,
+            )
 
     def _read_epoch(self) -> int:
         with self._lock:
@@ -301,6 +375,18 @@ class MessageQueue:
         item.status = status
         if error is not None:
             item.error = error
+
+    def _remember(self, item: QueueItem) -> None:
+        self._history.append(
+            {
+                "request_id": item.request_id,
+                "status": item.status,
+                "text_len": len(item.text),
+                "error": item.error,
+            }
+        )
+        if len(self._history) > 32:
+            self._history = self._history[-32:]
 
     def _publish_outcome(self, item: QueueItem, outcome: dict[str, Any]) -> None:
         payload = dict(outcome or {})
@@ -327,8 +413,10 @@ class MessageQueue:
             "max_pending": self._max_pending,
             "epoch": self._epoch,
             "busy": self._active is not None,
+            "has_work": self._active is not None or len(pending) > 0,
             "last_outcome_seq": self._last_outcome_seq,
             "reject_reason": self._reject_reason,
+            "recent": list(self._history[-8:]),
         }
 
 
@@ -338,14 +426,15 @@ def wait_associated_speech(
     *,
     timeout: float = 180.0,
     poll_s: float = 0.05,
-    arming_s: float = 30.0,
+    arming_s: float = 45.0,
 ) -> str:
-    """Block until SpeechQueue finishes the turn (or cancel/timeout/none).
+    """Block until associated playback drains (not merely until chunks are queued).
 
-    After process_text returns, Qwen3 synthesis may take seconds before
-    queued/speaking flags flip. Do not treat that arming gap as an empty turn.
+    SpeechScheduler sets speech_turn_complete when no more chunks will be
+    enqueued. Playback / synthesis may still be in flight. Returning early lets
+    the next MQ turn bump SpeechQueue epoch and stale-drop prior audio.
     """
-    del item  # reserved for future per-turn speech binding
+    del item
     try:
         from context.tts_local import get_speech_queue, tts_enabled
     except Exception:
@@ -354,10 +443,10 @@ def wait_associated_speech(
         return "skipped"
     q = get_speech_queue()
     deadline = time.time() + float(timeout)
-    saw_activity = False
     armed_deadline = time.time() + float(arming_s)
+    saw_activity = False
     idle_after_activity = 0
-    time.sleep(min(0.05, poll_s))
+    time.sleep(max(poll_s, 0.05))
     while time.time() < deadline:
         if cancel_event.is_set():
             return "canceled"
@@ -379,21 +468,17 @@ def wait_associated_speech(
         if active:
             saw_activity = True
             idle_after_activity = 0
-        elif complete:
-            # No more chunks; playback idle. Silent turns complete without audio.
-            if saw_activity:
-                idle_after_activity += 1
-                if idle_after_activity >= 3:
-                    return "complete"
-            else:
-                return "complete"
-        elif saw_activity:
+            time.sleep(poll_s)
+            continue
+        if saw_activity:
             idle_after_activity += 1
-            if idle_after_activity >= 6:
-                return "drained"
-        else:
-            # Still arming: synthesis may not have surfaced yet.
-            if time.time() >= armed_deadline:
-                return "none"
+            if idle_after_activity >= 3:
+                return "complete"
+            time.sleep(poll_s)
+            continue
+        # No activity yet. Keep arming. Do NOT treat speech_turn_complete alone
+        # as finished (that fires when chunks are queued, before synth/play).
+        if time.time() >= armed_deadline:
+            return "none" if complete else "none"
         time.sleep(poll_s)
     return "timeout"

@@ -7,7 +7,7 @@ Policy:
 
 from __future__ import annotations
 
-__version__ = "0.0.122"
+__version__ = "0.0.123"
 
 
 def version_tuple() -> tuple[int, int, int]:
