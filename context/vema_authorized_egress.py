@@ -147,12 +147,25 @@ class AuthorizedMaestroEgress:
         return bool(getattr(self._cfg, "safe_session_continuity", False))
 
     def resolve_sessions(self, authz: AuthzContext) -> EgressResult:
-        """Read-only discovery. Never POSTs /work."""
+        """Read-only discovery. Never POSTs /work.
+
+        Uses verified Maestro metadata. Operator markers (e.g. awhdawd)
+        are never session_refs; unresolved markers fail closed.
+        """
         _log(
             "vema.authz.resolve",
             mq_request_id=authz.mq_request_id or None,
             execute_allowed=authz.execute_allowed,
         )
+        from context.vema_confirmation import (
+            filter_candidates_for_operator,
+            normalize_session_rows,
+            short_confirmation_speech,
+            get_confirmation_machine,
+        )
+        from context.vema_safe_routing import format_pending_confirmation
+        from context.vema_session_binding import PendingConfirmation
+
         try:
             q = self._client.query(op="list_sessions")
         except Exception as exc:  # noqa: BLE001
@@ -165,50 +178,58 @@ class AuthorizedMaestroEgress:
                 spoke_required=True,
                 remote_work=False,
             )
-        sessions: list[Any] = []
-        if isinstance(q, dict):
-            data = q.get("data") if isinstance(q.get("data"), dict) else q
-            block = None
-            if isinstance(data, dict):
-                block = data.get("sessions") or data.get("items") or data.get(
-                    "candidates"
-                )
-            if isinstance(block, list):
-                sessions = block
-        lines = [
-            "Confirm the Maestro destination before any work runs. "
-            "Nothing has been executed yet."
-        ]
-        for i, item in enumerate(sessions[:5], start=1):
-            if not isinstance(item, dict):
-                continue
-            ref = str(
-                item.get("ref") or item.get("session_ref") or item.get("sessionRef") or ""
-            ).strip()
-            title = str(
-                item.get("title")
-                or item.get("thread_title")
-                or item.get("topic")
-                or item.get("label")
-                or "(untitled)"
-            ).strip()
-            project = str(item.get("project_id") or item.get("project") or "").strip()
-            bit = f"{i}. {title}"
-            if project:
-                bit += f" · project `{project}`"
-            if ref:
-                bit += f" · ref `{ref[:16]}…`" if len(ref) > 16 else f" · ref `{ref}`"
-            lines.append(bit)
-        lines.append("Say **create** for a new session, or a number / **yes** to resume.")
+        sessions = normalize_session_rows(q)
+        matched, marker, fail_reason = filter_candidates_for_operator(
+            sessions, operator_text=authz.operator_text or authz.forward_prompt
+        )
+        if fail_reason == "marker_unresolved":
+            msg = (
+                f"Operator marker `{marker}` did not match verified Maestro "
+                "session metadata. Fail closed; nothing was executed."
+            )
+            return EgressResult(
+                ok=False,
+                text=msg,
+                reason="marker_unresolved",
+                action="rejected",
+                state="Rejected",
+                spoke_required=True,
+                remote_work=False,
+                raw={"marker": marker, "sessions": []},
+            )
+        machine = get_confirmation_machine()
+        txn = machine.begin_candidates(
+            candidates=matched,
+            prompt=_faithful_prompt(authz),
+            original_user_text=authz.operator_text,
+            marker=marker,
+            propose_create=True,
+            resolve_request_id=authz.client_request_id,
+        )
+        pending = PendingConfirmation(
+            candidates=list(txn.candidates),
+            prompt=txn.prompt,
+            original_user_text=txn.original_user_text,
+            propose_create=True,
+            created_at=txn.created_at,
+            resolve_request_id=txn.txn_id,
+        )
+        text = format_pending_confirmation(pending, es=False)
         return EgressResult(
             ok=True,
-            text="\n".join(lines),
+            text=text,
             reason="need_confirm",
             action="clarify",
             state="need_confirm",
             spoke_required=True,
             remote_work=False,
-            raw={"sessions": sessions[:8]},
+            raw={
+                "sessions": matched,
+                "candidates": txn.structured_candidates(),
+                "marker": marker,
+                "txn_id": txn.txn_id,
+                "spoken_summary": short_confirmation_speech(txn),
+            },
         )
 
     def submit_work(self, authz: AuthzContext) -> EgressResult:

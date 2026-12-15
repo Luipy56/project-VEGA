@@ -351,15 +351,33 @@ class MessageQueue:
                 if self._cancel_active.is_set() or run_epoch != self._read_epoch():
                     canceled = True
                 elif self._speech_waiter is not None and not canceled:
-                    _mq_log("speech_started", request_id=item.request_id)
-                    wait_result = self._speech_waiter(item, self._cancel_active)
-                    _mq_log(
-                        "speech_finished",
-                        request_id=item.request_id,
-                        wait_result=wait_result,
-                    )
-                    if wait_result == "canceled" or self._cancel_active.is_set():
-                        canceled = True
+                    out_state = str((outcome or {}).get("state") or "")
+                    skip_speech = bool((outcome or {}).get("skip_speech"))
+                    # 0.0.131: Rejected/Error/Cancelled with no audio must release MQ.
+                    if skip_speech or out_state in {
+                        "Rejected",
+                        "Error",
+                        "Failed",
+                        "Cancelled",
+                        "Timeout",
+                    }:
+                        wait_result = "silent_no_audio"
+                        _mq_log(
+                            "speech_finished",
+                            request_id=item.request_id,
+                            wait_result=wait_result,
+                            skipped_for_state=out_state or None,
+                        )
+                    else:
+                        _mq_log("speech_started", request_id=item.request_id)
+                        wait_result = self._speech_waiter(item, self._cancel_active)
+                        _mq_log(
+                            "speech_finished",
+                            request_id=item.request_id,
+                            wait_result=wait_result,
+                        )
+                        if wait_result == "canceled" or self._cancel_active.is_set():
+                            canceled = True
         except Exception as exc:  # noqa: BLE001
             error = str(exc)
             outcome = {

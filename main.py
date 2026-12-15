@@ -126,6 +126,13 @@ class CommandOutcome:
     orch_estimated_tokens: int | None = None
     orch_reason: str | None = None
     orch_prompt_version: str | None = None
+    # VEGA 0.0.131 — host-owned VEMA confirmation (structured Aqua + MQ flags).
+    vema_candidates: list | None = None
+    vema_pending: bool = False
+    vema_phase: str = ""
+    vema_txn_id: str = ""
+    spoken_summary: str = ""
+    skip_speech: bool = False
 
 
 @dataclass
@@ -455,14 +462,50 @@ class CommandService:
                 delattr(answer_vema_query, "_execute_allowed")
             except Exception:
                 pass
+        # 0.0.131: speak short English summary only; candidates go to Aqua.
+        spoken = ""
+        vema_cands: list = []
+        vema_pending = False
+        vema_phase = ""
+        vema_txn_id = ""
         try:
-            from context.vema_speech import speak_vema_host_text
+            from context.vema_speech import speak_vema_summary
+            from context.vema_confirmation import get_confirmation_machine
 
-            speak_vema_host_text(
-                str(getattr(routed, "text", "") or ""),
-                prompt_config=getattr(self.config, "raw", None),
-                user_text=text,
-            )
+            raw_data = getattr(routed, "raw", None) or {}
+            if not isinstance(raw_data, dict):
+                raw_data = {}
+            # Router may stash egress raw on phase/message only; prefer machine snap.
+            snap = get_confirmation_machine().snapshot()
+            vema_cands = list(snap.get("candidates") or [])
+            vema_pending = bool(snap.get("pending"))
+            vema_phase = str(snap.get("phase") or "")
+            vema_txn_id = str(snap.get("txn_id") or "")
+            spoken = str(
+                raw_data.get("spoken_summary")
+                or snap.get("spoken_summary")
+                or ""
+            ).strip()
+            if not spoken:
+                # Fallback: one short line, never the full dump.
+                phase = str(getattr(routed, "phase", "") or "")
+                if phase in {"clarify", "need_confirm"} or vema_pending:
+                    n = len(vema_cands)
+                    spoken = (
+                        f"I found {n} Maestro session{'s' if n != 1 else ''}. "
+                        "Confirm the destination in Aqua. Nothing was executed."
+                        if n
+                        else "Maestro confirmation required. Nothing was executed."
+                    )
+                else:
+                    # Non-confirm VEMA ACKs: keep short.
+                    spoken = str(getattr(routed, "text", "") or "")[:220]
+            if spoken:
+                speak_vema_summary(
+                    spoken,
+                    prompt_config=getattr(self.config, "raw", None),
+                    user_text=text,
+                )
         except Exception:
             pass
         if not routed.matched:
@@ -472,6 +515,10 @@ class CommandService:
             state = "Completed" if routed.ok else "Rejected"
         # Never treat bare timeout as Completed; keep Timeout/Error/Rejected.
         result_text = routed.text or routed.reason
+        # need_confirm is success of resolve (MQ must release), not Rejected.
+        phase = str(getattr(routed, "phase", "") or "")
+        if phase in {"clarify", "need_confirm"} or str(getattr(routed, "reason", "")) == "need_confirm":
+            state = "Completed"
         record_vega_turn(
             text,
             result_text,
@@ -496,6 +543,12 @@ class CommandService:
                 server_eval_ms=server_eval_ms,
                 raw_decision=raw_decision,
                 executed=False,
+                vema_candidates=vema_cands,
+                vema_pending=vema_pending,
+                vema_phase=vema_phase,
+                vema_txn_id=vema_txn_id,
+                spoken_summary=spoken,
+                skip_speech=False,
             ),
             top,
         )
@@ -562,6 +615,105 @@ class CommandService:
     ) -> CommandOutcome:
         if handle.cancelled:
             return CommandOutcome("Cancelled", text, None, None, None, "Cancelled before decision")
+
+        # 0.0.131: Python-owned VEMA confirmation — never ask Qwen/Laya to interpret.
+        try:
+            from context.vema_confirmation import get_confirmation_machine
+            from context.vema_speech import speak_vema_summary
+            from context.vema_authorized_egress import (
+                AuthorizedMaestroEgress,
+                AuthzContext,
+                WorkMode,
+            )
+            from context.maestro_client import VemaConfig
+
+            machine = get_confirmation_machine()
+            handled = machine.try_handle_utterance(
+                text,
+                execute_allowed=bool(handle.execute_allowed) and bool(execute_now()),
+                mq_request_id=str(getattr(handle, "request_id", "") or ""),
+                client_request_id="",
+            )
+            if handled is not None:
+                result_text = handled.message
+                executed = False
+                state = "Completed"
+                if handled.action == "cancelled":
+                    state = "Rejected"
+                elif handled.action == "rejected":
+                    state = "Rejected"
+                elif handled.action == "need_confirm":
+                    state = "Completed"
+                elif handled.execute_authorized and handled.binding is not None:
+                    # Authorized execute bound to exact destination.
+                    vema_raw = self.config.raw.get("vema", {}) or {}
+                    cfg = VemaConfig.from_mapping(vema_raw)
+                    client = self._maestro() if cfg.enabled else None
+                    if client is None:
+                        state = "Rejected"
+                        result_text = "Maestro client unavailable. Binding kept; no work sent."
+                    else:
+                        mode = (
+                            WorkMode.CONFIRMED_CREATE
+                            if handled.action == "execute_create"
+                            else WorkMode.CONFIRMED_RESUME
+                        )
+                        authz = AuthzContext(
+                            execute_allowed=True,
+                            mq_request_id=str(getattr(handle, "request_id", "") or ""),
+                            interaction_id=str(getattr(handle, "interaction_id", "") or ""),
+                            operator_text=text,
+                            forward_prompt=(
+                                handled.txn.prompt if handled.txn else text
+                            ),
+                            mode=mode,
+                            session_ref=(
+                                handled.binding.session_ref
+                                if handled.binding
+                                else ""
+                            ),
+                            prefer=(
+                                "create"
+                                if handled.action == "execute_create"
+                                else "resume"
+                            ),
+                        )
+                        eg = AuthorizedMaestroEgress(client, vema_cfg=cfg).submit_work(
+                            authz
+                        )
+                        result_text = eg.text or handled.message
+                        executed = bool(eg.remote_work and eg.ok)
+                        state = "Completed" if eg.ok else "Rejected"
+                        machine.consume_execute_auth()
+                try:
+                    speak_vema_summary(
+                        handled.spoken_summary or result_text,
+                        prompt_config=getattr(self.config, "raw", None),
+                        user_text=text,
+                    )
+                except Exception:
+                    pass
+                snap = machine.snapshot()
+                return CommandOutcome(
+                    state,
+                    text,
+                    "vema_confirm",
+                    None,
+                    1.0,
+                    result_text,
+                    executed=executed,
+                    route="vema_confirm",
+                    route_reason=handled.action,
+                    vema_candidates=list(handled.candidates or snap.get("candidates") or []),
+                    vema_pending=bool(snap.get("pending")),
+                    vema_phase=str(snap.get("phase") or handled.phase or ""),
+                    vema_txn_id=str(snap.get("txn_id") or ""),
+                    spoken_summary=handled.spoken_summary,
+                    skip_speech=bool(handled.skip_speech),
+                )
+        except Exception:
+            # Fail open to normal decide path only if machine import/logic breaks.
+            pass
 
         decision = self.client.decide(text)
         if handle.cancelled:
@@ -638,6 +790,7 @@ class CommandService:
                     decide_ms=decision.decide_ms,
                     server_eval_ms=decision.server_eval_ms,
                     raw_decision=decision.raw,
+                    skip_speech=True,
                 ),
                 TopLevelRoute(
                     route=ROUTE_UNKNOWN,

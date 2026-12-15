@@ -296,6 +296,8 @@ def decide_safe_work(
         )
 
     if pending is not None:
+        # 0.0.131: non-confirm utterances do not clear pending; host chat is
+        # independent. Tool path still surfaces need_confirm (no execute).
         return SafeRoutingDecision(
             action="need_confirm",
             pending=pending,
@@ -356,3 +358,16 @@ def assert_model_cannot_route(
         active = store.get_active()
         if active is None or active.mode != "create":
             raise AssertionError("model force_create must not authorize create")
+
+
+def reject_marker_as_session_ref(value: str) -> bool:
+    """True when value looks like an operator marker, not an opaque vs_ ref."""
+    ref = (value or "").strip()
+    if not ref:
+        return False
+    if ref.startswith("vs_"):
+        return False
+    # Bare tokens / acceptance markers are not Maestro refs.
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{2,31}", ref):
+        return True
+    return False

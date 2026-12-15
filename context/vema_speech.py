@@ -59,3 +59,21 @@ def speak_vema_host_text(
     )
     speech.complete(model_output=cleaned)
     return True
+
+
+def speak_vema_summary(
+    summary: str,
+    *,
+    prompt_config: Mapping[str, Any] | None,
+    user_text: str = "",
+) -> bool:
+    """Speak a short English VEMA summary only (never full candidate dumps)."""
+    cleaned = (summary or "").strip()
+    if not cleaned:
+        return False
+    # Hard cap for voice — structured details belong in Aqua.
+    if len(cleaned) > 220:
+        cleaned = cleaned[:217] + "..."
+    return speak_vema_host_text(
+        cleaned, prompt_config=prompt_config, user_text=user_text
+    )

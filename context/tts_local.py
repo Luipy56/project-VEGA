@@ -399,9 +399,17 @@ class SpeechQueue:
         with self._lock:
             fut = self._drain_futures.get(ep)
             if fut is None:
-                # No configure_turn for this epoch yet / silent path.
-                fut = Future()
-                self._drain_futures[ep] = fut
+                # 0.0.131: Rejected / no-audio turns must not create an orphan
+                # Future that never resolves (MQ hang / UnexpectedModelBehavior).
+                return "silent_no_audio"
+            # Same epoch, zero chunks, already marked complete → release immediately.
+            if (
+                ep == int(self._epoch)
+                and int(self._chunks_enqueued_for_epoch) == 0
+                and bool(self._speech_turn_complete)
+                and not fut.done()
+            ):
+                self._signal_drain_unlocked(ep, "silent_no_audio")
         deadline = time.time() + float(timeout)
         while time.time() < deadline:
             if cancel_event is not None and cancel_event.is_set():

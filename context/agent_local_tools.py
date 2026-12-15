@@ -531,9 +531,41 @@ def _tool_maestro_work(
         client_request_id = decision.client_request_id or client_request_id
         if decision.action in {"need_resolve"}:
             # Read-only discovery — never POST /work here.
+            # 0.0.131: marker-aware verified metadata; Python confirmation machine.
+            from context.vema_confirmation import (
+                filter_candidates_for_operator,
+                get_confirmation_machine,
+                normalize_session_rows,
+            )
+
             q = client.query(op="list_sessions")
+            rows = normalize_session_rows(q)
+            matched, marker, fail_reason = filter_candidates_for_operator(
+                rows, operator_text=str(original_user_text or forward_prompt or "")
+            )
+            if fail_reason == "marker_unresolved":
+                return ToolExecutionResult(
+                    ok=False,
+                    text=(
+                        f"Operator marker `{marker}` did not match verified "
+                        "Maestro session metadata. Fail closed; nothing executed."
+                    )[:800],
+                    reason="marker_unresolved",
+                    selected_tool="maestro_work",
+                    client_request_id=client_request_id,
+                    tool_result_state="rejected",
+                )
+            machine = get_confirmation_machine()
+            machine.begin_candidates(
+                candidates=matched,
+                prompt=forward_prompt,
+                original_user_text=str(original_user_text or ""),
+                marker=marker,
+                propose_create=True,
+                resolve_request_id=client_request_id,
+            )
             pending = build_pending_from_query(
-                sessions_payload=q,
+                sessions_payload={"sessions": matched},
                 prompt=forward_prompt,
                 original_user_text=str(original_user_text or ""),
             )

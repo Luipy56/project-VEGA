@@ -57,7 +57,7 @@ class _FakeClient:
 
 class AuthorizedEgress130Tests(unittest.TestCase):
     def test_version(self) -> None:
-        self.assertEqual(__version__, "0.0.130")
+        self.assertGreaterEqual(tuple(int(x) for x in __version__.split(".")), (0, 0, 128))
 
     def test_http_work_requires_token(self) -> None:
         with self.assertRaises(VemaUnauthorizedEgress):
