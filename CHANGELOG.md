@@ -4,6 +4,21 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.118] — 2026-12-15
+
+### Fixed
+- Mac Awareness tools now run via host preflight (streaming Qwen often said it would check with tool_calls=0).
+- Prefer sync orchestration for telemetry asks; keep stream for ordinary chat.
+- Tool lifecycle logs: offered / selected / started / completed / errors.
+
+### Added
+- Config-driven model startup warmup (Laya, Qwen3.5 keep_alive, Qwen3-TTS Reference B) with Aqua readiness banner + retry.
+- Spoken Mac-answer discipline (one or two factual English sentences from measured values).
+
+### Notes
+- Rollback: tag `v0.0.117` / `project-VEGA-release-0.0.117` / app backup.
+- No Message Queue, MAVE, clipboard, or arbitrary shell execution.
+
 ## [0.0.117] — 2026-12-15
 
 ### Changed

@@ -124,6 +124,9 @@ class VegaDeps:
     tool_calls_this_turn: int = 0
     # When False, _dispatch_tool refuses execution (language-recovery path).
     allow_tools: bool = True
+    forced_mac_tool: str | None = None
+    forced_mac_json: str = ""
+    forced_mac_summary: str = ""
 
 
 _lock = threading.RLock()
@@ -1142,6 +1145,62 @@ def _ambient_model_user_text(buffer: Any, cleaned: str) -> tuple[str, str]:
     return text, pack.selection_mode or "none"
 
 
+
+def _log_tool_lifecycle(stage: str, *, tool: str = "", error: str | None = None, **extra: Any) -> None:
+    payload: dict[str, Any] = {"stage": stage, "tool": tool}
+    if error:
+        payload["error"] = error
+    payload.update(extra)
+    try:
+        log_event("pydantic_ai", "pydantic_ai.tool_lifecycle", **payload)
+    except Exception:
+        pass
+
+
+def _force_mac_awareness_tool(deps: "VegaDeps", query: str) -> tuple[str | None, str]:
+    """Host-force Mac telemetry tools when the ask requires measured values."""
+    from context.mac_tool_routing import (
+        format_mac_tool_context,
+        select_mac_awareness_tool,
+        summarize_mac_tool_for_speech,
+    )
+
+    offered = ["mac_system_status", "mac_list_processes", "list_vega_capabilities"]
+    _log_tool_lifecycle("tool_offered", tools=offered, query_len=len(query or ""))
+    tool = select_mac_awareness_tool(query)
+    if not tool:
+        return None, query
+    _log_tool_lifecycle("tool_selected", tool=tool, reason="host_mac_awareness")
+    _log_tool_lifecycle("tool_started", tool=tool, reason="host_preflight")
+    try:
+        out = _dispatch_tool(
+            deps,
+            tool,
+            {"process_limit": 8, "limit": 8, "include_not_implemented": True},
+        )
+        _log_tool_lifecycle("tool_completed", tool=tool, ok=True)
+    except Exception as exc:  # noqa: BLE001
+        _log_tool_lifecycle(
+            "tool_completed",
+            tool=tool,
+            ok=False,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        return tool, query
+    deps.forced_mac_tool = tool
+    deps.forced_mac_json = out
+    try:
+        import json as _json
+
+        deps.forced_mac_summary = summarize_mac_tool_for_speech(
+            tool, _json.loads(out) if str(out).strip().startswith("{") else {}
+        )
+    except Exception:
+        deps.forced_mac_summary = ""
+    augmented = f"{query.strip()}\n\n{format_mac_tool_context(tool, out)}"
+    return tool, augmented
+
+
 def orchestrate_pydantic_ai_query(
     buffer: Any,
     query: str,
@@ -1160,6 +1219,7 @@ def orchestrate_pydantic_ai_query(
 
     started = time.perf_counter()
     cleaned = (query or "").strip()
+    model_user_text = cleaned
     phases: list[str] = []
     global _last_tool_log
     with _lock:
@@ -1451,6 +1511,21 @@ def orchestrate_pydantic_ai_query(
     _phase("pydantic_ai_start")
     prior_messages = list(getattr(conv, "messages", []) or [])
     use_stream = bool(stream)
+    # Mac awareness: host-force tools; prefer sync (stream often promises
+    # without calling tools — "I'll check" with tool_calls=0).
+    from context.mac_tool_routing import select_mac_awareness_tool
+    _mac_tool = select_mac_awareness_tool(cleaned)
+    if _mac_tool:
+        use_stream = False
+    _forced_tool, model_user_text = _force_mac_awareness_tool(deps, cleaned)
+    if _forced_tool:
+        log_event(
+            "pydantic_ai",
+            "pydantic_ai.mac_tool_preflight",
+            tool=_forced_tool,
+            tool_log_len=len(deps.tool_log),
+            use_stream=use_stream,
+        )
     streamed_text = ""
     model_text = ""
     try:
@@ -1600,6 +1675,31 @@ def orchestrate_pydantic_ai_query(
             level="ERROR",
             error_type=type(exc).__name__,
         )
+        fallback_text = (getattr(deps, "forced_mac_summary", None) or "").strip()
+        if fallback_text:
+            _emit(
+                KIND_TURN_COMPLETED,
+                conversation_id=cid,
+                turn_id=turn_id,
+                epoch=epoch,
+                on_event=on_event,
+                text=fallback_text,
+            )
+            return OrchestrationResult(
+                ok=True,
+                text=fallback_text,
+                reason="mac_tool_fallback",
+                status="complete",
+                iterations=1,
+                elapsed_ms=(time.perf_counter() - started) * 1000.0,
+                phases=tuple(phases),
+                prompt_version="pydantic_ai",
+                raw={
+                    "tool_log": deps.tool_log,
+                    "error_type": type(exc).__name__,
+                    "mac_tool_fallback": True,
+                },
+            )
         _emit(
             KIND_TURN_FAILED,
             conversation_id=cid,
@@ -1640,9 +1740,17 @@ def orchestrate_pydantic_ai_query(
             "pydantic_ai.empty_visible_answer",
             level="WARNING",
         )
-        model_text = (
-            "I could not produce a complete spoken answer. Please ask again."
-        )
+        if (deps.forced_mac_summary or "").strip():
+            model_text = deps.forced_mac_summary.strip()
+            log_event(
+                "pydantic_ai",
+                "pydantic_ai.mac_tool_preflight_summary",
+                tool=deps.forced_mac_tool or "",
+            )
+        else:
+            model_text = (
+                "I could not produce a complete spoken answer. Please ask again."
+            )
     # Validate English contract before final speech. Never canned-replace as success.
     from context.output_policy import (
         assistant_output_language,

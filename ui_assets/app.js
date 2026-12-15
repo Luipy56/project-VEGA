@@ -1,3 +1,42 @@
+
+  // Model startup readiness (0.0.118)
+  const modelStartup = {
+    timer: null,
+    async refresh() {
+      try {
+        if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.model_startup_status) return;
+        const st = await window.pywebview.api.model_startup_status();
+        const el = document.getElementById("model-startup-banner");
+        if (!el) return;
+        const phase = (st && st.phase) || "pending";
+        const engines = (st && st.engines) || {};
+        const parts = Object.keys(engines).map((k) => {
+          const e = engines[k] || {};
+          return k + ":" + (e.status || "?");
+        });
+        if (phase === "ready") {
+          el.hidden = true;
+          el.textContent = "";
+          if (modelStartup.timer) { clearInterval(modelStartup.timer); modelStartup.timer = null; }
+          return;
+        }
+        el.hidden = false;
+        el.textContent = "Models " + phase + " — " + parts.join(" · ");
+        if (phase === "failed") {
+          el.textContent += " (tap to retry)";
+          el.onclick = async () => {
+            try { await window.pywebview.api.model_startup_retry(); } catch (e) {}
+            modelStartup.refresh();
+          };
+        }
+      } catch (e) {}
+    },
+    start() {
+      this.refresh();
+      this.timer = setInterval(() => this.refresh(), 1500);
+    }
+  };
+
 (() => {
   "use strict";
 
@@ -1992,3 +2031,5 @@
     focusCommand();
   }
 })();
+
+try { window.addEventListener('pywebviewready', () => modelStartup.start()); } catch (e) {}

@@ -1927,3 +1927,21 @@ body[data-presentation="collapsing"] .mascot-canvas {
   height: var(--companion-mascot-size, 168px) !important;
 }
 
+
+
+.model-startup-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 40;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font: 12px/1.35 ui-sans-serif, system-ui, sans-serif;
+  color: #e8f2f0;
+  background: rgba(8, 18, 20, 0.88);
+  border: 1px solid rgba(0, 237, 134, 0.28);
+  backdrop-filter: blur(10px);
+  cursor: default;
+  user-select: none;
+}

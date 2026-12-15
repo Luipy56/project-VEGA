@@ -895,6 +895,32 @@ class VegaApi:
         return self.get_tts_settings()
 
 
+
+    def model_startup_status(self) -> dict:
+        """Per-engine startup readiness for Aqua (pending/loading/ready/failed)."""
+        try:
+            from context.model_startup import get_startup_report
+
+            return get_startup_report()
+        except Exception as exc:  # noqa: BLE001
+            return {"phase": "failed", "ready": False, "error": str(exc), "engines": {}}
+
+    def model_startup_retry(self) -> dict:
+        """Retry model warmup without restarting the app."""
+        try:
+            from context.model_startup import retry_model_warmup
+
+            cfg = None
+            try:
+                cfg = getattr(self, "_config_raw", None) or getattr(
+                    getattr(self, "config", None), "raw", None
+                )
+            except Exception:
+                cfg = None
+            return retry_model_warmup(cfg if isinstance(cfg, dict) else None)
+        except Exception as exc:  # noqa: BLE001
+            return {"phase": "failed", "ready": False, "error": str(exc), "engines": {}}
+
     def show_window(self) -> bool:
         window = self._window_holder.get("window")
         if not window:

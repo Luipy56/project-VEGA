@@ -818,6 +818,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
+    try:
+        import atexit
+        from context.model_startup import start_model_warmup, shutdown_model_workers
+        start_model_warmup(getattr(config, "raw", None))
+        atexit.register(shutdown_model_workers)
+    except Exception:
+        pass
     service = CommandService(config)
 
     if args.evaluate:
