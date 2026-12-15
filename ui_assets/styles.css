@@ -130,15 +130,17 @@ body {
   overflow: hidden;
 }
 
-/* Soft ambient wash so glass reads even when desktop vibrancy is subtle. */
+/* Quiet Liquid Minimal wash — keep vibrancy host, avoid stacked glass panels. */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: var(--ambient);
-  opacity: 0.9;
+  background:
+    linear-gradient(180deg, rgba(28, 31, 35, 0.55), rgba(28, 31, 35, 0.72)),
+    var(--ambient);
+  opacity: 1;
 }
 
 .shell {
@@ -179,9 +181,10 @@ body::before {
 }
 
 .header-top {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--space-2);
   min-height: 28px;
 }
@@ -191,6 +194,7 @@ body::before {
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+  margin-left: auto;
   -webkit-app-region: no-drag;
 }
 
@@ -238,17 +242,22 @@ body::before {
 }
 
 .brand {
+  /* Mockup: restrained centered title; toolbar owns the right edge. */
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 8px;
+  pointer-events: none;
   -webkit-app-region: drag;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   line-height: 1.1;
   color: var(--fg-secondary);
 }
@@ -383,30 +392,15 @@ body::before {
 }
 
 .composer {
+  /* Liquid Minimal: one quiet surface + thin border (no stacked glass). */
   position: relative;
-  border-radius: var(--radius-panel);
-  background: var(--input-bg);
-  -webkit-backdrop-filter: blur(28px) saturate(1.35);
-  backdrop-filter: blur(28px) saturate(1.35);
-  box-shadow: var(--shadow-soft);
+  border-radius: var(--radius-composer);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--hairline);
+  box-shadow: none;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-}
-
-.composer::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: var(--edge-light);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
 }
 
 .composer textarea {
@@ -421,8 +415,8 @@ body::before {
   background: transparent;
   color: var(--fg);
   font: inherit;
-  font-size: 15px;
-  line-height: 1.3;
+  font-size: 14px;
+  line-height: 1.35;
   letter-spacing: -0.01em;
   padding: 10px 12px 8px;
   -webkit-user-select: text;
@@ -434,10 +428,9 @@ body::before {
 }
 
 .composer:focus-within {
-  background: var(--input-focus);
-  box-shadow:
-    var(--shadow-soft),
-    0 0 0 3px var(--focus-ring);
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .actions {
@@ -818,13 +811,9 @@ body.is-busy .btn.primary {
   max-height: calc(100% - 54px);
   overflow: auto;
   border-radius: var(--radius-panel);
-  background: color-mix(in srgb, var(--vega-surface) 92%, transparent);
+  background: var(--vega-surface);
   border: 1px solid var(--hairline);
-  -webkit-backdrop-filter: blur(40px) saturate(1.4);
-  backdrop-filter: blur(40px) saturate(1.4);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 12px 28px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
   padding: var(--space-3);
   display: flex;
   flex-direction: column;
@@ -1381,7 +1370,7 @@ body {
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: 50%;
   background: var(--btn-primary);
   color: var(--btn-primary-fg);
   display: grid;
@@ -1410,17 +1399,15 @@ body {
   padding: 10px 52px 10px 12px;
   font-size: 14px;
   line-height: 1.35;
-  border-radius: var(--radius-composer);
-  border: 1px solid var(--hairline);
-  background: var(--input-bg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
   resize: none;
 }
 
 #command:focus {
   outline: none;
-  border-color: rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 3px var(--focus-ring);
+  box-shadow: none;
 }
 
 .toolbar {
@@ -1827,6 +1814,18 @@ body[data-presentation="interaction"] .details {
 body[data-presentation="companion"],
 body[data-presentation="collapsing"] {
   overflow: hidden;
+}
+
+/* No ambient wash / title-band illusion on the compact face. */
+body[data-presentation="companion"]::before,
+body[data-presentation="collapsing"]::before {
+  background: var(--vega-bg);
+  opacity: 1;
+}
+
+body[data-presentation="companion"] .shell,
+body[data-presentation="collapsing"] .shell {
+  background: var(--vega-bg);
 }
 
 body[data-presentation="companion"] .shell,

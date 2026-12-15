@@ -4,6 +4,12 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.115] — 2026-12-15
+
+### Changed
+- GUI 3.0 Liquid Minimal polish: centered restrained title, quieter single-surface composer, circular Run control, denser Settings material; expand control hard-hidden from a11y traversal.
+- Opaque Aqua validation capture harness (`scripts/gui30_validation_shots.py`) writes Interaction / Companion / Settings shots under `docs/gui-3.0/validation/`.
+
 ## [0.0.114] — 2026-12-15
 
 ### Added

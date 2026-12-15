@@ -123,3 +123,7 @@
 
 - FEAT `…-0402-animated-mascot-visual-states` (v0.0.71): procedural header canvas mascot (`ui_assets/mascot.js` + `mascot_state.py`); brand PNG kept; Appearance settings + developer preview; TTS Speaking deferred (`speaking_playback` hook). Docs `docs/mascot.md`. GitHub issue #0 placeholder — no gh comment.
 
+## GUI 3.0 Liquid Minimal 2026-12-15
+
+- FEAT `…-1138-gui-3-0-native-visual-refinement` at **0.0.115** (UNTESTED): Companion mascot-only + native drag; Interaction Liquid Minimal (centered title, quiet composer, circular Run); Idle glow off; opaque shot harness `scripts/gui30_validation_shots.py` → `docs/gui-3.0/validation/`. Vibrancy windows still prefer opaque harness for `screencapture`.
+
