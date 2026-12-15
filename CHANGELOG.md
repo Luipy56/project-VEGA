@@ -1,3 +1,13 @@
+## [0.0.109] — 2026-12-15
+
+### Fixed
+- Real-app release dump now carries `config.local.toml` so Qwen3-TTS / Reference B stays enabled.
+- 0.0.108 fell back to Apple `say` because gitignored local TTS prefs were omitted from `project-VEGA-release-0.0.108`.
+
+### Notes
+- Rollback: tag `v0.0.108` / `project-VEGA-release-0.0.108`, or `v0.0.106`.
+- Do not rely on Preview for voice acceptance.
+
 ## [0.0.108] — 2026-12-15
 
 ### Changed
