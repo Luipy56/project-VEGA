@@ -38,6 +38,9 @@ class ResponseEvent:
         return asdict(self)
 
 
+TOOL_PROGRESS_ACK = "I'll check that, sir."
+
+
 def should_speak_acknowledgement(user_text: str, *, tool_seen: bool = False) -> bool:
     """Speak an ack only when a longer / tool-bound wait is likely."""
     if tool_seen:
@@ -63,15 +66,18 @@ def should_speak_acknowledgement(user_text: str, *, tool_seen: bool = False) -> 
     return any(cue in low for cue in wait_cues)
 
 
-def cheap_acknowledgement(user_text: str) -> str:
+def cheap_acknowledgement(user_text: str, *, tool_seen: bool = False) -> str:
     """Deterministic English activity line. Empty means skip spoken ack.
 
-    Simple factual questions return "" so the real answer is first audio.
-    Not a tool claim. Never the hardcoded legacy "On it."
+    Progressive tool interventions (0.0.113): one generic phrase after a real
+    tool start. Simple factual questions return "" so the answer is first audio.
     """
-    low = (user_text or "").casefold()
-    if not should_speak_acknowledgement(user_text):
+    if tool_seen:
+        return TOOL_PROGRESS_ACK
+    if not should_speak_acknowledgement(user_text, tool_seen=False):
         return ""
+    # Pre-tool grace path kept for Maestro/wait cues only (no tool claim yet).
+    low = (user_text or "").casefold()
     if any(
         cue in low
         for cue in (

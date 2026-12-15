@@ -317,6 +317,47 @@ class SpeechQueue:
         except Exception:
             pass
 
+    def drop_pending_acknowledgements(self, *, reason: str = "stale_ack") -> int:
+        """Remove unplayed acknowledgement items so finals are not delayed.
+
+        Does not interrupt an acknowledgement that is already synthesizing or
+        speaking (avoids overlapping audio mid-utterance).
+        """
+        dropped = 0
+        with self._lock:
+            if not self._q:
+                return 0
+            kept: deque[SpeechItem] = deque()
+            for item in self._q:
+                if item.kind == "acknowledgement":
+                    dropped += 1
+                    try:
+                        self._seen.discard(item.text)
+                    except Exception:
+                        pass
+                    continue
+                kept.append(item)
+            self._q = kept
+            if dropped and self._last_ack:
+                # Allow the same ack text later this process if a new turn needs it.
+                pass
+        if dropped:
+            try:
+                from listen.logging_util import log_event
+
+                log_event(
+                    "tts",
+                    "tts.ack_discarded",
+                    level="INFO",
+                    reason=reason,
+                    dropped=dropped,
+                    phase=self._phase,
+                )
+            except Exception:
+                pass
+            self._wake.set()
+        return dropped
+
     def mark_speech_turn_complete(self, *, reason: str = "scheduler_complete") -> None:
         """Scheduler finished enqueueing; end gate only after playback + synth drain."""
         with self._lock:

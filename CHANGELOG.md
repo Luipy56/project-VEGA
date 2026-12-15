@@ -1,3 +1,14 @@
+## [0.0.113] — 2026-12-15
+
+### Changed
+- Progressive tool interventions: after a verified long-running tool start, speak one generic English acknowledgment (`I'll check that, sir.`) with no extra LLM call.
+- Fast tools (complete before `min_tool_ack_ms`) discard the pending acknowledgment before playback.
+- Pending acknowledgments yield to final/fragment speech so audio never stacks.
+
+### Notes
+- Rollback: tag `v0.0.112` / backup of installed app.
+- No Qwen3-TTS weight, reference, or synthesis parameter changes.
+
 ## [0.0.112] — 2026-12-15
 
 ### Fixed

@@ -7,7 +7,11 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from context.response_events import cheap_acknowledgement, should_speak_acknowledgement
+from context.response_events import (
+    TOOL_PROGRESS_ACK,
+    cheap_acknowledgement,
+    should_speak_acknowledgement,
+)
 from context.speech_safe import SpeechSafeState, sanitize_tts_utterance, strip_for_speech
 from context.tts_local import SpeechItem, SpeechQueue, get_speech_queue, tts_enabled
 
@@ -24,6 +28,8 @@ class TTSConfig:
     max_spoken_chars: int = 1600
     self_listening_protection: bool = True
     listening_resume_delay_ms: int = 400
+    min_tool_ack_ms: float = 600.0
+    tool_progress_ack: bool = True
     rvc_enabled: bool = False
     prompt_config: dict[str, Any] | None = None
 
@@ -52,6 +58,8 @@ class TTSConfig:
                 block.get("self_listening_protection", True)
             ),
             listening_resume_delay_ms=max(0, min(5000, delay_ms)),
+            min_tool_ack_ms=float(block.get("min_tool_ack_ms", 600.0) or 600.0),
+            tool_progress_ack=bool(block.get("tool_progress_ack", True)),
             rvc_enabled=_rvc_enabled(prompt_config),
             prompt_config=prompt_config if isinstance(prompt_config, dict) else None,
         )
@@ -85,6 +93,8 @@ class SpeechScheduler:
         self._completed = False
         self._cancelled = False
         self._tool_seen = False
+        self._tool_started_at: float | None = None
+        self._tool_ack_timer: threading.Timer | None = None
         self.ack_ms: float | None = None
         self.first_safe_text_ms: float | None = None
         self.first_audio_ms: float | None = None
@@ -234,6 +244,11 @@ class SpeechScheduler:
                 except Exception:
                     pass
                 return
+        if kind != "acknowledgement":
+            try:
+                self.queue.drop_pending_acknowledgements(reason=f"superseded_by_{kind}")
+            except Exception:
+                pass
         ok = self.queue.enqueue(
             SpeechItem(
                 text=spoken,
@@ -250,39 +265,108 @@ class SpeechScheduler:
             # Enqueue intent; queue snapshot has say-process start.
             self.first_audio_ms = self._elapsed_ms()
 
+    def _cancel_tool_ack_timer(self) -> None:
+        t = getattr(self, "_tool_ack_timer", None)
+        self._tool_ack_timer = None
+        if t is not None:
+            try:
+                t.cancel()
+            except Exception:
+                pass
+
     def _maybe_speak_ack(self) -> None:
+        """Grace-timer ack: only after a tool has actually started (0.0.113)."""
         with self._lock:
             if self._completed or self._cancelled or self._ack_spoken:
                 return
-            # Fast path: final answer already ready → skip filler ack speech.
             if self.safe.final_answer_text.strip():
                 return
-            if not should_speak_acknowledgement(self.user_text, tool_seen=self._tool_seen):
+            # Do not announce work before a verified tool start.
+            if not self._tool_seen:
+                return
+            if not should_speak_acknowledgement(self.user_text, tool_seen=True):
                 return
             self._ack_spoken = True
-        ack = cheap_acknowledgement(self.user_text)
+        ack = cheap_acknowledgement(self.user_text, tool_seen=True)
         if not ack:
             return
-        # Tool / wait-bound only. Keep ack tied to verified cheap line.
         self.ack_ms = self._elapsed_ms()
         self._enqueue(ack, "acknowledgement")
 
+    def _speak_tool_progress_ack(self) -> None:
+        """Fire generic tool ack after min_tool_ack_ms if still useful."""
+        with self._lock:
+            self._tool_ack_timer = None
+            if (
+                self._completed
+                or self._cancelled
+                or self._ack_spoken
+                or not self.cfg.tool_progress_ack
+            ):
+                return
+            if self.safe.final_answer_text.strip():
+                return
+            if not self._tool_seen:
+                return
+            self._ack_spoken = True
+        self.ack_ms = self._elapsed_ms()
+        self._enqueue(TOOL_PROGRESS_ACK, "acknowledgement")
+        try:
+            from listen.logging_util import log_event
+
+            log_event(
+                "tts",
+                "tts.tool_progress_ack",
+                level="INFO",
+                ack=TOOL_PROGRESS_ACK,
+                min_tool_ack_ms=self.cfg.min_tool_ack_ms,
+            )
+        except Exception:
+            pass
+
     def on_tool_started(self, tool: str = "") -> None:
         del tool
-        self._tool_seen = True
+        with self._lock:
+            self._tool_seen = True
+            self._tool_started_at = time.perf_counter()
         self.safe.on_tool_boundary()
+        if not self.cfg.enabled or not self.cfg.tool_progress_ack:
+            return
+        # Delay ack so fast tools can complete without spoken filler.
+        self._cancel_tool_ack_timer()
+        delay_s = max(0.05, float(self.cfg.min_tool_ack_ms) / 1000.0)
+        timer = threading.Timer(delay_s, self._speak_tool_progress_ack)
+        timer.daemon = True
+        self._tool_ack_timer = timer
+        timer.start()
 
     def on_tool_completed(self, *, request_id: str = "", state: str = "") -> None:
-        # Verified tool event only — optional short status, never fabricated findings.
-        del request_id
+        del request_id, state
         if not self.cfg.enabled or self._cancelled:
             return
-        # Do not speak tool payloads; a slow-ack already covers wait. Optional state line:
-        if state and state.casefold() in {"running", "accepted"} and not self._ack_spoken:
-            with self._lock:
-                self._ack_spoken = True
-                self.ack_ms = self._elapsed_ms()
-            self._enqueue("I'll check that with Maestro.", "acknowledgement")
+        # Fast tool: discard pending ack before it becomes audible.
+        started = self._tool_started_at
+        elapsed_ms = (
+            (time.perf_counter() - started) * 1000.0 if started is not None else None
+        )
+        if elapsed_ms is not None and elapsed_ms < float(self.cfg.min_tool_ack_ms):
+            self._cancel_tool_ack_timer()
+            try:
+                self.queue.drop_pending_acknowledgements(reason="fast_tool")
+            except Exception:
+                pass
+            try:
+                from listen.logging_util import log_event
+
+                log_event(
+                    "tts",
+                    "tts.tool_ack_skipped_fast",
+                    level="INFO",
+                    elapsed_ms=round(elapsed_ms, 1),
+                    min_tool_ack_ms=self.cfg.min_tool_ack_ms,
+                )
+            except Exception:
+                pass
 
     def on_final_marker(self) -> None:
         flushed = self.safe.on_final_result_marker()
@@ -327,6 +411,11 @@ class SpeechScheduler:
         if self._ack_timer is not None:
             self._ack_timer.cancel()
             self._ack_timer = None
+        self._cancel_tool_ack_timer()
+        try:
+            self.queue.drop_pending_acknowledgements(reason="final_ready")
+        except Exception:
+            pass
         self.safe.reconcile_final(model_output)
         # Speak any held/buffered remainder - final path must not silent-truncate.
         remaining = self.safe.flush_remaining_speech()
@@ -386,6 +475,7 @@ class SpeechScheduler:
         if self._ack_timer is not None:
             self._ack_timer.cancel()
             self._ack_timer = None
+        self._cancel_tool_ack_timer()
         self.queue.cancel(release_gate=release_gate)
 
     def metrics(self) -> dict[str, Any]:
