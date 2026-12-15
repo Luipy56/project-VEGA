@@ -424,61 +424,41 @@ def wait_associated_speech(
     item: QueueItem,
     cancel_event: threading.Event,
     *,
+    prompt_config: dict[str, Any] | None = None,
     timeout: float = 180.0,
-    poll_s: float = 0.05,
-    arming_s: float = 45.0,
 ) -> str:
-    """Block until associated playback drains (not merely until chunks are queued).
+    """Block until SpeechQueue playback for this turn drains.
 
-    SpeechScheduler sets speech_turn_complete when no more chunks will be
-    enqueued. Playback / synthesis may still be in flight. Returning early lets
-    the next MQ turn bump SpeechQueue epoch and stale-drop prior audio.
+    Uses SpeechQueue.wait_turn_drain (per-epoch Future). Must receive the same
+    prompt_config the app uses for TTS enablement. Bare tts_enabled() without
+    config returns False and must never be used here (0.0.123 defect: skipped).
     """
-    del item
+    del item  # ownership is by SpeechQueue epoch captured below
     try:
         from context.tts_local import get_speech_queue, tts_enabled
-    except Exception:
-        return "skipped"
-    if not tts_enabled():
-        return "skipped"
+    except Exception as exc:
+        return f"silent_import_error:{exc}"
+
+    enabled = bool(tts_enabled(prompt_config))
+    if not enabled:
+        # Explicit silent reason (not "skipped"). TTS may still be off in config.
+        return "silent_tts_disabled"
+
     q = get_speech_queue()
-    deadline = time.time() + float(timeout)
-    armed_deadline = time.time() + float(arming_s)
-    saw_activity = False
-    idle_after_activity = 0
-    time.sleep(max(poll_s, 0.05))
-    while time.time() < deadline:
-        if cancel_event.is_set():
-            return "canceled"
-        try:
-            snap = q.snapshot()
-        except Exception:
-            return "skipped"
-        speaking = bool(snap.get("speaking"))
-        queued = int(snap.get("queued") or 0)
-        pending_synth = int(snap.get("pending_synth") or 0)
-        phase = str(snap.get("phase") or "")
-        active = (
-            speaking
-            or queued > 0
-            or pending_synth > 0
-            or phase in {"queued", "synthesizing", "speaking"}
-        )
-        complete = bool(snap.get("speech_turn_complete"))
-        if active:
-            saw_activity = True
-            idle_after_activity = 0
-            time.sleep(poll_s)
-            continue
-        if saw_activity:
-            idle_after_activity += 1
-            if idle_after_activity >= 3:
-                return "complete"
-            time.sleep(poll_s)
-            continue
-        # No activity yet. Keep arming. Do NOT treat speech_turn_complete alone
-        # as finished (that fires when chunks are queued, before synth/play).
-        if time.time() >= armed_deadline:
-            return "none" if complete else "none"
-        time.sleep(poll_s)
-    return "timeout"
+    # Capture epoch after process_text has configured the turn / enqueued speech.
+    snap = q.snapshot()
+    epoch = int(snap.get("epoch") or 0)
+    reason = q.wait_turn_drain(
+        epoch=epoch,
+        cancel_event=cancel_event,
+        timeout=timeout,
+    )
+    if reason == "canceled":
+        return "canceled"
+    if reason == "timeout":
+        return "timeout"
+    if reason == "silent_no_audio":
+        return "silent_no_audio"
+    if reason == "complete":
+        return "complete"
+    return str(reason or "complete")

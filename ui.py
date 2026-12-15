@@ -493,6 +493,24 @@ class VegaApi:
             payload = self._serialize_outcome(outcome, request_id=handle.request_id)
             payload["mq_request_id"] = getattr(item, "request_id", None)
             payload["execute_allowed"] = execute
+            try:
+                import os
+                if os.environ.get("VEGA_MQ_TEXT_TRACE", "").strip() in {"1", "true", "yes"}:
+                    from listen.logging_util import log_event
+                    log_event(
+                        "mq",
+                        "mq.text_trace",
+                        level="INFO",
+                        request_id=getattr(item, "request_id", None),
+                        service_request_id=handle.request_id,
+                        input_text=command[:500],
+                        output_text=str(getattr(outcome, "result_text", "") or "")[:500],
+                        state=str(getattr(outcome, "state", "") or ""),
+                        intent=getattr(outcome, "intent", None),
+                        route=getattr(outcome, "route", None),
+                    )
+            except Exception:
+                pass
             return payload
         except Exception as exc:  # noqa: BLE001
             return {
@@ -519,7 +537,12 @@ class VegaApi:
                     self._active_handle = None
 
     def _mq_wait_speech(self, item: Any, cancel_event: Any) -> str:
-        return wait_associated_speech(item, cancel_event)
+        # Pass app config so tts_enabled(prompt_config) matches SpeechScheduler.
+        return wait_associated_speech(
+            item,
+            cancel_event,
+            prompt_config=self.service.config.raw,
+        )
 
     def _mq_cancel_hooks(self, item: Any) -> None:
         del item

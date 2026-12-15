@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import Future
+
 import os
 import shutil
 import subprocess
@@ -209,12 +211,21 @@ class SpeechQueue:
         self._speech_turn_complete = False
         self._prefetch: dict[str, Any] | None = None
         self._pending_synth = 0
+        # Per-epoch playback drain futures. MQ waits on these instead of polling
+        # or guessing durations. Keyed by SpeechQueue epoch.
+        self._drain_futures: dict[int, Future[str]] = {}
+        self._drain_reasons: dict[int, str] = {}
+        self._chunks_enqueued_for_epoch = 0
 
     def configure_turn(self, *, conversation_id: str, epoch: int) -> None:
         with self._lock:
             self._conversation_id = conversation_id
-            self._epoch = epoch
+            self._epoch = int(epoch)
             self._speech_turn_complete = False
+            self._chunks_enqueued_for_epoch = 0
+            ep = self._epoch
+            if ep not in self._drain_futures or self._drain_futures[ep].done():
+                self._drain_futures[ep] = Future()
 
     def start(self) -> None:
         with self._lock:
@@ -245,6 +256,7 @@ class SpeechQueue:
             if item.kind == "acknowledgement":
                 self._last_ack = text
             self._q.append(item)
+            self._chunks_enqueued_for_epoch += 1
             if self._started_at is None:
                 self._started_at = time.perf_counter()
         with self._lock:
@@ -358,6 +370,56 @@ class SpeechQueue:
             self._wake.set()
         return dropped
 
+
+    def _signal_drain_unlocked(self, epoch: int, reason: str) -> None:
+        """Resolve the drain Future for epoch (idempotent). Caller holds lock optional."""
+        fut = self._drain_futures.get(int(epoch))
+        self._drain_reasons[int(epoch)] = reason
+        if fut is not None and not fut.done():
+            fut.set_result(reason)
+
+    def signal_drain(self, *, epoch: int | None = None, reason: str = "complete") -> None:
+        with self._lock:
+            ep = self._epoch if epoch is None else int(epoch)
+            self._signal_drain_unlocked(ep, reason)
+
+    def wait_turn_drain(
+        self,
+        *,
+        epoch: int,
+        cancel_event: threading.Event | None = None,
+        timeout: float = 180.0,
+    ) -> str:
+        """Block until playback for epoch drains, or cancel/timeout.
+
+        This is the authoritative MQ synchronization point. Do not substitute
+        sleeps or speech_turn_complete alone.
+        """
+        ep = int(epoch)
+        with self._lock:
+            fut = self._drain_futures.get(ep)
+            if fut is None:
+                # No configure_turn for this epoch yet / silent path.
+                fut = Future()
+                self._drain_futures[ep] = fut
+        deadline = time.time() + float(timeout)
+        while time.time() < deadline:
+            if cancel_event is not None and cancel_event.is_set():
+                with self._lock:
+                    self._signal_drain_unlocked(ep, "canceled")
+                return "canceled"
+            if fut.done():
+                try:
+                    return str(fut.result(timeout=0))
+                except Exception:
+                    return "complete"
+            # Short wait on future without busy-spin; still honor cancel.
+            try:
+                return str(fut.result(timeout=0.05))
+            except Exception:
+                continue
+        return "timeout"
+
     def mark_speech_turn_complete(self, *, reason: str = "scheduler_complete") -> None:
         """Scheduler finished enqueueing; end gate only after playback + synth drain."""
         with self._lock:
@@ -370,6 +432,14 @@ class SpeechQueue:
             )
         if drained:
             self._gate_end_turn(reason=reason)
+            with self._lock:
+                ep = self._epoch
+                chunks = int(self._chunks_enqueued_for_epoch)
+            # Nothing to play (or already idle): resolve drain so MQ can advance.
+            self.signal_drain(
+                epoch=ep,
+                reason="silent_no_audio" if chunks == 0 else "complete",
+            )
         else:
             self._wake.set()
 
@@ -380,9 +450,11 @@ class SpeechQueue:
         (cancel then immediately re-enqueue). User/UI cancel should leave True.
         """
         with self._lock:
+            prior_epoch = self._epoch
             self._q.clear()
             self._seen.clear()
             self._speech_turn_complete = True
+            self._signal_drain_unlocked(prior_epoch, "canceled")
             self._epoch += 1  # invalidate in-flight / late chunks for prior turn
             self._cancel.set()
             self._wake.set()
@@ -741,6 +813,7 @@ class SpeechQueue:
                         )
                     except Exception:
                         pass
+                    self.signal_drain(epoch=epoch, reason="complete")
                     self._gate_end_turn(reason="ok" if ok else "speak_failed")
                 else:
                     # Queue idle between incremental fragments: keep gate open.

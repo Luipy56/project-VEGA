@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.124
+
+- P0: Message Queue waited with bare `tts_enabled()` (no config) -> always `skipped` while TTS still played.
+- SpeechQueue now exposes per-epoch drain Futures; MQ waits on `wait_turn_drain` after passing app `prompt_config`.
+- `speech_finished=skipped` is invalid for enabled TTS; silent turns use explicit reasons (`silent_tts_disabled`, `silent_no_audio`).
+- Regression: 5s fake FIFO with timestamps; real Qwen3 timing verify proves drain before next dispatch.
+- Opt-in `VEGA_MQ_TEXT_TRACE=1` logs input/output text by request id (local only).
+
 ## 0.0.123
 
 - Fix Message Queue speech wait: do not advance until playback/synth drains (not on speech_turn_complete alone).
