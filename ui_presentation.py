@@ -12,7 +12,9 @@ from typing import Any
 COMPANION_WIDTH = 220
 COMPANION_HEIGHT = 220
 COMPANION_CORNER_RADIUS = 28
-COMPANION_MASCOT_SCALE = 1.2
+# ~130% of Interaction header mascot (130px → ~169px). Applied as explicit
+# compact size in CSS — not a CSS transform (keeps geometric centering).
+COMPANION_MASCOT_SCALE = 1.3
 
 INTERACTION_MIN_SIZE = (420, 480)
 COMPANION_MIN_SIZE = (180, 180)

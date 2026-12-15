@@ -1,0 +1,21 @@
+{
+  "name": "VEGA Liquid Minimal",
+  "colors": {
+    "background": "#1C1F23",
+    "surface": "#292F35",
+    "mascot": "#38C3D6",
+    "textPrimary": "#E3E5E8",
+    "textSecondary": "#A9AFB7",
+    "textMuted": "#8D969E",
+    "primaryControl": "#E3E5E8",
+    "primaryControlText": "#20252A",
+    "readyIndicator": "#6BA99B",
+    "border": "rgba(255,255,255,0.12)",
+    "separator": "rgba(255,255,255,0.09)",
+    "surfaceOverlay": "rgba(255,255,255,0.035)"
+  },
+  "spacingPt": [4,8,12,16,24],
+  "radiusPt": {"control": 7, "composer": 12, "interactionWindow": 14, "companionWindow": 24},
+  "fontStack": "-apple-system, BlinkMacSystemFont, system-ui, sans-serif",
+  "note": "Conceptual dark palette; adapt to native material and accessibility. No permanent heavy glow."
+}

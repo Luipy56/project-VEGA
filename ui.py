@@ -987,6 +987,11 @@ class VegaApi:
                     nsw.setHasShadow_(True)
                 except Exception:  # noqa: BLE001
                     pass
+                # Compact surface must drag natively (WKWebView app-region is unreliable).
+                try:
+                    nsw.setMovableByWindowBackground_(True)
+                except Exception:  # noqa: BLE001
+                    pass
             else:
                 try:
                     from version import format_version
@@ -1016,11 +1021,38 @@ class VegaApi:
                             b.setHidden_(False)
                     except Exception:  # noqa: BLE001
                         pass
+                try:
+                    nsw.setMovableByWindowBackground_(False)
+                except Exception:  # noqa: BLE001
+                    pass
 
         try:
             _run_on_main_sync(_apply)
         except Exception:  # noqa: BLE001
             pass
+
+    def begin_companion_window_drag(self) -> bool:
+        """Start an AppKit window drag from the current mouse event (Companion)."""
+
+        def _apply() -> bool:
+            import AppKit
+
+            nsw = self._ns_window()
+            if nsw is None:
+                return False
+            try:
+                event = AppKit.NSApp.currentEvent()
+                if event is None:
+                    return False
+                nsw.performWindowDragWithEvent_(event)
+                return True
+            except Exception:  # noqa: BLE001
+                return False
+
+        try:
+            return bool(_run_on_main_sync(_apply))
+        except Exception:  # noqa: BLE001
+            return False
 
     def set_native_frame(
         self,

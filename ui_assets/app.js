@@ -419,6 +419,8 @@
         }
       } else if (text && String(text).length) {
         body = String(text);
+      } else if (key === "idle") {
+        body = "How can I help you?";
       } else {
         body = "—";
       }
@@ -1206,20 +1208,17 @@
     presentationMode = mode;
     document.body.setAttribute("data-presentation", mode);
     document.body.classList.toggle("reduced-motion", prefersReducedMotion());
-    const scale =
-      mode === PRES.COMPANION || mode === PRES.COLLAPSING
-        ? "var(--companion-mascot-scale)"
-        : "1";
+    const compact = mode === PRES.COMPANION || mode === PRES.COLLAPSING;
+    // Compact uses explicit px size (centered geometry); Interaction keeps 1.
     document.documentElement.style.setProperty(
       "--active-mascot-scale",
-      scale
+      compact ? "1" : "1"
     );
     if (els.mascotSlot) {
       // Avoid native tooltip chip ("VEGA") sitting on the companion face.
-      els.mascotSlot.title =
-        mode === PRES.COMPANION || mode === PRES.COLLAPSING ? "" : "VEGA";
+      els.mascotSlot.title = compact ? "" : "VEGA";
     }
-    if (mode === PRES.COMPANION || mode === PRES.COLLAPSING) {
+    if (compact) {
       if (document.title.trim()) interactionDocumentTitle = document.title;
       document.title = " ";
     } else if (interactionDocumentTitle) {
@@ -1329,6 +1328,14 @@
         "--companion-mascot-scale",
         String(pres.companion_mascot_scale)
       );
+      // Interaction header mascot ≈ 130px; compact size ≈ scale × 130.
+      const px = Math.round(130 * Number(pres.companion_mascot_scale));
+      if (px > 0) {
+        document.documentElement.style.setProperty(
+          "--companion-mascot-size",
+          `${px}px`
+        );
+      }
     }
     if (pres.corner_radius) {
       document.documentElement.style.setProperty(
@@ -1372,31 +1379,41 @@
         collapsePresentation();
       });
     }
-    if (els.companionExpand) {
-      els.companionExpand.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        expandPresentation(false);
-      });
-    }
+    // companion-expand-btn is intentionally not bound in Companion (mascot-only).
 
     const slot = els.mascotSlot;
     if (slot) {
       let companionClickTimer = null;
+      let companionNativeDrag = false;
       slot.addEventListener("pointerdown", (ev) => {
         if (!settledCompanion() && !inFlight()) return;
+        if (ev.button != null && ev.button !== 0) return;
         companionDragMoved = false;
+        companionNativeDrag = false;
         companionPtr = { x: ev.clientX, y: ev.clientY };
       });
       slot.addEventListener("pointermove", (ev) => {
-        if (!companionPtr) return;
+        if (!companionPtr || companionNativeDrag) return;
         const dx = ev.clientX - companionPtr.x;
         const dy = ev.clientY - companionPtr.y;
-        if (dx * dx + dy * dy > 16) companionDragMoved = true;
+        if (dx * dx + dy * dy <= 16) return;
+        companionDragMoved = true;
+        companionNativeDrag = true;
+        if (
+          apiReady() &&
+          window.pywebview.api.begin_companion_window_drag
+        ) {
+          try {
+            window.pywebview.api.begin_companion_window_drag();
+          } catch (_) {
+            /* ignore */
+          }
+        }
       });
       slot.addEventListener("pointerup", () => {
         const wasDrag = companionDragMoved;
         companionPtr = null;
+        companionNativeDrag = false;
         if (settledCompanion() && wasDrag) {
           if (
             apiReady() &&

@@ -4,6 +4,20 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.114] — 2026-12-15
+
+### Added
+- Mascot organic gaze: saccade + fixation, asymmetric blink, weighted behavior scheduler, soft interrupt; developer preview gaze buttons; `tests/test_mascot_gaze.py`.
+- GUI 3.0 Liquid Minimal Interaction layout: hero mascot + Ready row, composer with integrated Run arrow, compact Companion/Settings toolbar, quieter response hierarchy, shared design tokens/docs under `docs/gui-3.0/`.
+- Companion Mode docs and presentation tests (`docs/companion-mode.md`, `tests/test_ui_presentation.py`).
+
+### Changed
+- Companion compact layout uses an explicit mascot size slot (no CSS scale); native AppKit background/mascot drag; settled companion is mascot-only (expand via tap / Esc / ⌘⇧E / menu).
+- Idle ring permanent glow reduced; Speaking/Listening/Thinking glow unchanged.
+
+### Fixed
+- TOML `[ui]` prefs writer repairs glued section headers and merges duplicate `[ui]` blocks before patching.
+
 ## [0.0.102] — 2026-12-14
 
 ### Fixed
@@ -57,10 +71,6 @@ All notable changes to Project VEGA are documented here.
 
 ### Changed
 - Wire live TTS playback to the header mascot Speaking state (`get_tts_playback` → `speaking_playback`).
-
-### WIP (AutoAgents mascot — not yet committed)
-- Mascot ambient eyes: saccade + fixation gaze, asymmetric blink, behavior scheduler.
-- Developer preview gaze buttons; `tests/test_mascot_gaze.py`.
 
 ## [0.0.95] — 2026-12-14
 

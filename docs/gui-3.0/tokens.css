@@ -1,0 +1,18 @@
+/* Reference tokens only; map to existing Aqua/WebView architecture. */
+:root {
+  --vega-bg: #1c1f23;
+  --vega-surface: #292f35;
+  --vega-accent: #38c3d6;
+  --vega-text: #e3e5e8;
+  --vega-text-secondary: #a9afb7;
+  --vega-text-muted: #8d969e;
+  --vega-primary-bg: #e3e5e8;
+  --vega-primary-fg: #20252a;
+  --vega-ready: #6ba99b;
+  --vega-border: rgba(255,255,255,.12);
+  --vega-separator: rgba(255,255,255,.09);
+  --vega-overlay: rgba(255,255,255,.035);
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
+  --radius-control: 7px; --radius-composer: 12px; --radius-companion: 24px;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}

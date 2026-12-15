@@ -8,14 +8,24 @@
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", sans-serif;
   --radius-shell: 0;
   --radius-panel: 14px;
-  --radius-control: 11px;
+  --radius-control: 7px;
+  --radius-composer: 12px;
   --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --companion-mascot-size: 169px;
 
-  /* Dark glass defaults (initial appearance). */
-  --fg: rgba(255, 255, 255, 0.94);
-  --fg-secondary: rgba(255, 255, 255, 0.66);
-  --muted: rgba(255, 255, 255, 0.44);
-  --hairline: rgba(255, 255, 255, 0.14);
+  /* Liquid Minimal dark material (docs/gui-3.0); vibrancy still from Aqua host. */
+  --fg: #e3e5e8;
+  --fg-secondary: #a9afb7;
+  --muted: #8d969e;
+  --hairline: rgba(255, 255, 255, 0.12);
+  --vega-mascot: #38c3d6;
+  --vega-surface: #292f35;
+  --vega-bg: #1c1f23;
   --edge-light: linear-gradient(
     165deg,
     rgba(255, 255, 255, 0.55) 0%,
@@ -38,16 +48,18 @@
   --ambient:
     radial-gradient(720px 420px at 18% -10%, rgba(255, 255, 255, 0.08), transparent 55%),
     radial-gradient(640px 380px at 100% 0%, rgba(255, 255, 255, 0.04), transparent 50%);
-  --ok: #3dd68c;
+  --ok: #6ba99b;
   --warn: #e0b35a;
   --err: #e27575;
   --preview: #9db5c4;
-  --dot-ready: #6bcf8e;
+  --dot-ready: #6ba99b;
   --dot-busy: #e0b35a;
   --dot-error: #e27575;
   --dot-reject: #a8a8b3;
   --focus-ring: rgba(255, 255, 255, 0.22);
   --shell-pad: 12px 14px 10px;
+  --btn-primary: #e3e5e8;
+  --btn-primary-fg: #20252a;
 }
 
 @media (prefers-color-scheme: light) {
@@ -159,11 +171,19 @@ body::before {
 }
 
 .header {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
   -webkit-app-region: drag;
+}
+
+.header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 28px;
 }
 
 .header-right {
@@ -174,6 +194,15 @@ body::before {
   -webkit-app-region: no-drag;
 }
 
+.header-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-1);
+}
+
 .header-mascot {
   display: grid;
   place-items: center;
@@ -182,6 +211,13 @@ body::before {
   flex: 0 0 auto;
   -webkit-app-region: no-drag;
   pointer-events: none;
+}
+
+.ready-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  -webkit-app-region: no-drag;
 }
 
 .mascot-canvas {
@@ -205,25 +241,16 @@ body::before {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.brand-mark {
-  display: block;
-  width: 22px;
-  height: 22px;
-  object-fit: contain;
-  -webkit-user-drag: none;
-  user-select: none;
-  opacity: 0.96;
-  flex: 0 0 auto;
+  -webkit-app-region: drag;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   line-height: 1.1;
+  color: var(--fg-secondary);
 }
 
 .icon-btn {
@@ -231,10 +258,10 @@ body::before {
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 9px;
-  background: var(--panel-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
   color: var(--fg-secondary);
-  box-shadow: var(--shadow-soft);
+  box-shadow: none;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -654,6 +681,11 @@ body::before {
   margin-top: auto;
   border-top: 1px solid var(--hairline);
   padding-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .details-toggle {
@@ -686,6 +718,8 @@ body::before {
 }
 
 .details-body {
+  flex: 1 1 100%;
+  width: 100%;
   margin-top: 6px;
   max-height: 140px;
   overflow: auto;
@@ -783,17 +817,18 @@ body.is-busy .btn.primary {
   z-index: 21;
   max-height: calc(100% - 54px);
   overflow: auto;
-  border-radius: 14px;
-  background: rgba(28, 30, 38, 0.92);
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--vega-surface) 92%, transparent);
+  border: 1px solid var(--hairline);
   -webkit-backdrop-filter: blur(40px) saturate(1.4);
   backdrop-filter: blur(40px) saturate(1.4);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 18px 40px rgba(0, 0, 0, 0.4);
-  padding: 10px 12px 12px;
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 28px rgba(0, 0, 0, 0.32);
+  padding: var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 @media (prefers-color-scheme: light) {
@@ -904,9 +939,13 @@ body.is-busy .btn.primary {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px 8px;
+  padding: 0;
   position: relative;
   z-index: 1;
+}
+
+.composer-row:has(.composer-tools:not([hidden])) #command {
+  padding-right: 96px;
 }
 
 .level-meter {
@@ -1120,9 +1159,9 @@ body[data-speech-mode="mlx_whisper"] .hint-key {
   --ambient: radial-gradient(720px 420px at 18% -10%, rgba(255, 255, 255, 0.08), transparent 55%),
     radial-gradient(640px 380px at 100% 0%, rgba(255, 255, 255, 0.04), transparent 50%);
   --shell-pad: 12px 14px 12px;
-  --ok: #3dd68c;
-  --btn-primary: rgba(245, 245, 247, 0.94);
-  --btn-primary-fg: rgba(18, 18, 20, 0.92);
+  --ok: #6ba99b;
+  --btn-primary: #e3e5e8;
+  --btn-primary-fg: #20252a;
   --panel: rgba(255, 255, 255, 0.08);
   --panel-strong: rgba(255, 255, 255, 0.12);
   --input-bg: rgba(0, 0, 0, 0.28);
@@ -1143,11 +1182,6 @@ body {
 
 .header {
   margin-bottom: 2px;
-}
-
-.brand-mark {
-  width: 22px;
-  height: 22px;
 }
 
 .brand .version,
@@ -1332,13 +1366,51 @@ body {
   position: relative;
 }
 
+.composer-aside {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+}
+
+.run-arrow {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--btn-primary);
+  color: var(--btn-primary-fg);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: filter 120ms ease, transform 120ms ease, opacity 120ms ease;
+}
+
+.run-arrow:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.run-arrow:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.run-arrow:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
 #command {
   min-height: 58px;
   max-height: 88px;
-  padding: 10px 12px;
+  padding: 10px 52px 10px 12px;
   font-size: 14px;
   line-height: 1.35;
-  border-radius: 12px;
+  border-radius: var(--radius-composer);
   border: 1px solid var(--hairline);
   background: var(--input-bg);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -1407,39 +1479,21 @@ body {
   display: none !important;
 }
 
-.result-card.compact {
-  padding: 10px 12px;
-  gap: 4px;
-  border-radius: 12px;
-  background: var(--panel);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-soft);
-}
-
-.result-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.result-kicker {
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
 .result-action {
-  margin: 2px 0 0;
-  font-size: 14px;
-  font-weight: 600;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--fg-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.result-detail {
-  margin: 2px 0 0;
+.response-sub {
+  margin: 0;
   font-size: 12px;
-  color: var(--fg-secondary);
+  color: var(--muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1450,13 +1504,14 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   padding: 0;
   background: transparent;
   border: 0;
   box-shadow: none;
-  color: var(--fg-secondary);
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .result-badge[data-tone="ok"],
@@ -1488,10 +1543,11 @@ body {
   display: none;
 }
 
-.details-toggle {
-  font-size: 12px;
+.footer-version {
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
-  padding: 2px 0;
 }
 
 .settings-version {
@@ -1500,44 +1556,66 @@ body {
   color: var(--muted);
 }
 
-/* VEGA Response — compact Liquid Glass answer surface (not a chat app). */
+/* VEGA Response — hierarchy: primary answer + quiet last-action summary. */
 .response-panel {
   position: relative;
-  border-radius: 12px;
-  background: var(--panel);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-soft);
-  padding: 10px 12px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  box-shadow: none;
+  padding: var(--space-3) 0 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   min-height: 0;
+  flex: 0 1 auto;
 }
 
-.response-row {
+.response-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
 
-.response-left {
+.response-kicker {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.response-summary {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   min-width: 0;
+}
+
+.response-panel[data-phase="idle"] .response-summary,
+.response-panel[data-phase="idle"] .response-badge {
+  display: none;
+}
+
+.response-panel:not([data-phase="idle"]) .response-sub {
+  display: none;
 }
 
 .response-source {
   font-size: 11px;
   color: var(--muted);
+  margin-right: auto;
+  margin-left: 8px;
 }
 
 .response-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--fg-secondary);
   white-space: nowrap;
@@ -1564,13 +1642,15 @@ body {
 
 .response-body {
   margin: 0;
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: 560;
   line-height: 1.4;
+  letter-spacing: -0.01em;
   color: var(--fg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
-  max-height: min(12em, 34vh);
+  max-height: min(14em, 36vh);
   overflow-y: auto;
   -webkit-user-select: text;
   user-select: text;
@@ -1666,25 +1746,22 @@ body {
   --companion-mascot-scale: 1.2;
 }
 
-body[data-presentation="collapsing"] .brand,
-body[data-presentation="collapsing"] .header-right,
+body[data-presentation="collapsing"] .header-top,
+body[data-presentation="collapsing"] .ready-row,
 body[data-presentation="collapsing"] .composer,
 body[data-presentation="collapsing"] .toolbar,
-body[data-presentation="collapsing"] .result-card,
 body[data-presentation="collapsing"] .response-panel,
 body[data-presentation="collapsing"] .details,
-body[data-presentation="companion"] .brand,
-body[data-presentation="companion"] .header-right,
+body[data-presentation="companion"] .header-top,
+body[data-presentation="companion"] .ready-row,
 body[data-presentation="companion"] .composer,
 body[data-presentation="companion"] .toolbar,
-body[data-presentation="companion"] .result-card,
 body[data-presentation="companion"] .response-panel,
 body[data-presentation="companion"] .details,
-body[data-presentation="expanding"] .brand,
-body[data-presentation="expanding"] .header-right,
+body[data-presentation="expanding"] .header-top,
+body[data-presentation="expanding"] .ready-row,
 body[data-presentation="expanding"] .composer,
 body[data-presentation="expanding"] .toolbar,
-body[data-presentation="expanding"] .result-card,
 body[data-presentation="expanding"] .response-panel,
 body[data-presentation="expanding"] .details {
   transition:
@@ -1692,18 +1769,16 @@ body[data-presentation="expanding"] .details {
     visibility var(--presentation-fade-ms) ease-out;
 }
 
-body[data-presentation="collapsing"] .brand,
-body[data-presentation="collapsing"] .header-right,
+body[data-presentation="collapsing"] .header-top,
+body[data-presentation="collapsing"] .ready-row,
 body[data-presentation="collapsing"] .composer,
 body[data-presentation="collapsing"] .toolbar,
-body[data-presentation="collapsing"] .result-card,
 body[data-presentation="collapsing"] .response-panel,
 body[data-presentation="collapsing"] .details,
-body[data-presentation="companion"] .brand,
-body[data-presentation="companion"] .header-right,
+body[data-presentation="companion"] .header-top,
+body[data-presentation="companion"] .ready-row,
 body[data-presentation="companion"] .composer,
 body[data-presentation="companion"] .toolbar,
-body[data-presentation="companion"] .result-card,
 body[data-presentation="companion"] .response-panel,
 body[data-presentation="companion"] .details,
 body[data-presentation="companion"] #settings-panel,
@@ -1716,10 +1791,10 @@ body[data-presentation="collapsing"] .listen-pill {
 }
 
 /* Companion must not leave a brand/title chip over the mascot. */
-body[data-presentation="companion"] .brand,
-body[data-presentation="collapsing"] .brand,
-body[data-presentation="companion"] .header-right,
-body[data-presentation="collapsing"] .header-right {
+body[data-presentation="companion"] .header-top,
+body[data-presentation="collapsing"] .header-top,
+body[data-presentation="companion"] .ready-row,
+body[data-presentation="collapsing"] .ready-row {
   display: none !important;
 }
 
@@ -1733,18 +1808,16 @@ body[data-presentation="collapsing"] .header {
   box-shadow: none;
 }
 
-body[data-presentation="expanding"] .brand,
-body[data-presentation="expanding"] .header-right,
+body[data-presentation="expanding"] .header-top,
+body[data-presentation="expanding"] .ready-row,
 body[data-presentation="expanding"] .composer,
 body[data-presentation="expanding"] .toolbar,
-body[data-presentation="expanding"] .result-card,
 body[data-presentation="expanding"] .response-panel,
 body[data-presentation="expanding"] .details,
-body[data-presentation="interaction"] .brand,
-body[data-presentation="interaction"] .header-right,
+body[data-presentation="interaction"] .header-top,
+body[data-presentation="interaction"] .ready-row,
 body[data-presentation="interaction"] .composer,
 body[data-presentation="interaction"] .toolbar,
-body[data-presentation="interaction"] .result-card,
 body[data-presentation="interaction"] .response-panel,
 body[data-presentation="interaction"] .details {
   opacity: 1;
@@ -1766,30 +1839,51 @@ body[data-presentation="collapsing"] .shell {
 
 body[data-presentation="companion"] .header,
 body[data-presentation="collapsing"] .header {
-  display: grid;
-  place-items: center;
+  /* Dedicated compact layout: single centered mascot slot, full usable surface. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
   height: 100%;
+  min-height: 100%;
   margin: 0;
-  grid-template-columns: 1fr;
+  padding: 0;
+  gap: 0;
   -webkit-app-region: drag;
+}
+
+body[data-presentation="companion"] .header-hero,
+body[data-presentation="collapsing"] .header-hero {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  gap: 0;
 }
 
 body[data-presentation="companion"] .header-mascot,
 body[data-presentation="collapsing"] .header-mascot,
 body[data-presentation="expanding"] .header-mascot {
   transition:
-    transform var(--presentation-ms) cubic-bezier(0.22, 1, 0.36, 1),
     width var(--presentation-ms) cubic-bezier(0.22, 1, 0.36, 1),
     height var(--presentation-ms) cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: auto;
+  /* Drag via AppKit performWindowDrag; keep events for tap/menu. */
   -webkit-app-region: no-drag;
-  cursor: pointer;
+  cursor: grab;
 }
 
 body[data-presentation="companion"] .header-mascot,
 body[data-presentation="collapsing"] .header-mascot {
-  transform: scale(var(--companion-mascot-scale));
-  transform-origin: center center;
+  /* Bake ~130% Interaction size into geometry — no CSS scale (keeps true center). */
+  transform: none;
+  width: var(--companion-mascot-size, 168px);
+  height: var(--companion-mascot-size, 168px);
+  margin: 0;
+  flex: 0 0 auto;
 }
 
 body[data-presentation="companion"] .shell {
@@ -1807,11 +1901,10 @@ body.reduced-motion[data-presentation] {
 }
 
 body.reduced-motion .header-mascot,
-body.reduced-motion .brand,
-body.reduced-motion .header-right,
+body.reduced-motion .header-top,
+body.reduced-motion .ready-row,
 body.reduced-motion .composer,
 body.reduced-motion .toolbar,
-body.reduced-motion .result-card,
 body.reduced-motion .response-panel,
 body.reduced-motion .details {
   transition: none !important;
@@ -1821,44 +1914,17 @@ body.reduced-motion .details {
   -webkit-app-region: no-drag;
 }
 
+/* Expand control is Interaction-only chrome. Settled Companion = mascot only
+   (restore via tap / Esc / ⌘⇧E / context menu). Never show a residual button. */
 .companion-expand-btn {
-  display: none;
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 40;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 0;
-  padding: 0;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(120, 220, 255, 0.95);
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-  pointer-events: auto;
-}
-
-.companion-expand-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-body[data-presentation="companion"] .companion-expand-btn,
-body[data-presentation="collapsing"] .companion-expand-btn {
-  display: inline-flex;
-}
-
-body[data-presentation="companion"] .header-mascot,
-body[data-presentation="collapsing"] .header-mascot {
-  width: 176px;
-  height: 176px;
+  display: none !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
 }
 
 body[data-presentation="companion"] .mascot-canvas,
 body[data-presentation="collapsing"] .mascot-canvas {
-  width: 128px !important;
-  height: 128px !important;
+  width: var(--companion-mascot-size, 168px) !important;
+  height: var(--companion-mascot-size, 168px) !important;
 }
 
