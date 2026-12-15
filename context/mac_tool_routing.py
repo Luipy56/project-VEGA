@@ -16,7 +16,9 @@ _MAC_STATUS = re.compile(
     r"load|carga|cpu|processor|procesador|how is my mac|c[oó]mo est[aá] (?:mi )?mac|"
     r"mac (?:doing|health|status)|system (?:status|health|load)|"
     r"overheat\w*|sobrecalent\w*|thermal|t[eé]rmic\w*|temperature|temperatura|"
-    r"hot|caliente|fan|ventilador"
+    r"hot|caliente|fan|ventilador|"
+    r"(?:total|installed|physical)\s+(?:ram|memory|memoria)|"
+    r"(?:cu[aá]nta|cuanta)\s+(?:ram|memoria)"
     r")\b",
     re.IGNORECASE,
 )
@@ -75,7 +77,10 @@ def format_mac_tool_context(tool_name: str, tool_json: str) -> str:
         "load average, and thermal state from CPU temperature in Celsius. If a "
         "metric status is unavailable, say so. Do not invent missing sensors. Do "
         "not promise to check later - the measurement already ran. Do not open "
-        "with an identity or TTS-capability preamble."
+        "with an identity or TTS-capability preamble. For RAM: mem_physical_total_bytes "
+        "is installed capacity from hw.memsize; never call free or available memory "
+        "the total. Prefer GiB for binary (1024-based) and GB for decimal (1000-based); "
+        "do not swap those labels."
     )
 
 
@@ -103,13 +108,25 @@ def summarize_mac_tool_for_speech(tool_name: str, payload: dict[str, Any]) -> st
 
     sections = payload.get("sections") or {}
     mem_rows = {r.get("metric"): r for r in (sections.get("memory") or [])}
+    total = mem_rows.get("mem_physical_total_bytes") or {}
+    total_b = total.get("value") if total.get("status") == "ok" else None
     free = mem_rows.get("mem_free_bytes") or {}
     free_b = free.get("value") if free.get("status") == "ok" else None
+    avail = mem_rows.get("mem_available_approx_bytes") or {}
+    avail_b = avail.get("value") if avail.get("status") == "ok" else None
     therm = {r.get("metric"): r for r in (sections.get("thermal") or [])}
     cpu_t = therm.get("cpu_temperature_celsius") or {}
     parts: list[str] = []
+    if isinstance(total_b, (int, float)):
+        parts.append(
+            f"physical RAM is {total_b / (1024**3):.1f} GiB "
+            f"(binary, 1024-based) / {total_b / (1000**3):.1f} GB "
+            f"(decimal, 1000-based) from hw.memsize"
+        )
     if isinstance(free_b, (int, float)):
-        parts.append(f"about {free_b / (1024**3):.1f} GB of RAM is free")
+        parts.append(f"about {free_b / (1024**3):.1f} GiB is free")
+    if isinstance(avail_b, (int, float)):
+        parts.append(f"about {avail_b / (1024**3):.1f} GiB is approximately available")
     load_rows = {r.get("metric"): r for r in (sections.get("load") or [])}
     load1 = load_rows.get("load_1m") or {}
     if load1.get("status") == "ok" and isinstance(load1.get("value"), (int, float)):

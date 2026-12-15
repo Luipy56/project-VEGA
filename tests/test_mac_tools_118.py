@@ -53,7 +53,7 @@ class MacToolRoutingTests(unittest.TestCase):
             }
         }
         text = summarize_mac_tool_for_speech("mac_system_status", payload)
-        self.assertIn("GB", text)
+        self.assertTrue("GB" in text or "GiB" in text, msg=text)
         self.assertIn("unavailable", text.casefold())
         self.assertNotRegex(text, r"\b\d+(\.\d+)?\s*°?\s*C\b")
 

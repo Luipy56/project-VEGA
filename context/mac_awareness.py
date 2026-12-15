@@ -143,6 +143,35 @@ def _pages_to_bytes(pages: int, page_size: int) -> int:
 
 def collect_memory() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
+    # Authoritative installed RAM (never infer total from free/active pages).
+    out_tot, err_tot = _run(["sysctl", "-n", "hw.memsize"])
+    physical_total: int | None = None
+    if err_tot:
+        rows.append(_unavailable("mem_physical_total_bytes", "sysctl hw.memsize", err_tot))
+    else:
+        raw = out_tot.strip()
+        if raw.isdigit():
+            physical_total = int(raw)
+            rows.append(
+                _metric(
+                    "mem_physical_total_bytes",
+                    physical_total,
+                    unit="bytes",
+                    source="sysctl hw.memsize",
+                    extra={
+                        "note": "Installed physical RAM. Do not confuse with free/available.",
+                    },
+                )
+            )
+        else:
+            rows.append(
+                _unavailable(
+                    "mem_physical_total_bytes",
+                    "sysctl hw.memsize",
+                    f"non_integer:{raw[:40]!r}",
+                )
+            )
+
     page_size = 4096
     out_ps, err_ps = _run(["pagesize"])
     if not err_ps and out_ps.strip().isdigit():
@@ -189,6 +218,46 @@ def collect_memory() -> list[dict[str, Any]]:
             rows.append(_unavailable(label, "vm_stat", "field_missing"))
         else:
             rows.append(_metric(label, val, unit="bytes", source="vm_stat"))
+
+    # Approximate used / available from page accounting (not a substitute for total).
+    used_parts = [v for v in (active_b, wired_b, compressed_b) if isinstance(v, int)]
+    if used_parts:
+        used_b = sum(used_parts)
+        rows.append(
+            _metric(
+                "mem_used_approx_bytes",
+                used_b,
+                unit="bytes",
+                source="vm_stat (active+wired+compressor)",
+                extra={
+                    "note": "Approximate in-use pages; not equal to physical total.",
+                },
+            )
+        )
+        if physical_total is not None and physical_total > 0:
+            rows.append(
+                _metric(
+                    "mem_used_approx_percent_of_physical",
+                    round((used_b / physical_total) * 100.0, 1),
+                    unit="percent",
+                    source="vm_stat / hw.memsize",
+                )
+            )
+    avail_parts = [
+        v for v in (free_b, inactive_b, speculative_b, purgeable_b) if isinstance(v, int)
+    ]
+    if avail_parts:
+        rows.append(
+            _metric(
+                "mem_available_approx_bytes",
+                sum(avail_parts),
+                unit="bytes",
+                source="vm_stat (free+inactive+speculative+purgeable)",
+                extra={
+                    "note": "Heuristic reclaimable/available; not physical total.",
+                },
+            )
+        )
 
     # Pressure heuristic from compressor + free (not Apple's private pressure API).
     if free_b is not None and compressed_b is not None:
@@ -376,8 +445,15 @@ def collect_processes(limit: int = 8) -> list[dict[str, Any]]:
             "top_processes",
             procs,
             unit="list",
-            source="ps -A -o pid,pcpu,pmem,comm -r",
-            extra={"limit": limit},
+            source="ps -A -o pid=,pcpu=,pmem=,comm= -r",
+            extra={
+                "limit": limit,
+                "ranked_by": "cpu_percent",
+                "note": (
+                    "Exact comm/path from ps. Names are host process identities, "
+                    "not model guesses. Sorted by CPU percent descending."
+                ),
+            },
         )
     ]
 

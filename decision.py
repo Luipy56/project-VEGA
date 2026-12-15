@@ -11,7 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from guards import lexical_reject_reason, remap_new_window_without_cue
+from guards import (
+    demote_action_on_status_question,
+    lexical_reject_reason,
+    remap_new_window_without_cue,
+)
 
 
 SUPPORTED_ACTIONS = frozenset(
@@ -341,6 +345,10 @@ class OllayaClient:
         if remapped is not None:
             remapped_from = choice
             choice = remapped
+        demoted = demote_action_on_status_question(choice, cleaned)
+        if demoted is not None:
+            remapped_from = remapped_from or choice
+            choice = demoted
         if not isinstance(probs, dict) or choice not in probs:
             return DecisionResult(
                 status="rejected",

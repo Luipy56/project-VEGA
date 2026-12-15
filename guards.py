@@ -115,6 +115,39 @@ _NON_COMMAND_ACTION_TALK = re.compile(
 )
 
 
+_VOLUME_ACTION_CUE = re.compile(
+    r"\b("
+    r"volume|volumen|mute|silenci|sound|audio|"
+    r"sube|baja|aumenta|reduce|turn\s+up|turn\s+down"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_VOLUME_INTENTS = frozenset({"volume_up", "volume_down", "volume_mute"})
+
+
+def demote_action_on_status_question(choice: str, text: str) -> str | None:
+    """Demote local-action choices that are clearly Mac status questions.
+
+    Category-level correction: telemetry / health questions belong on the
+    LLM + host Mac-tool path, never on Laya UI actions such as volume_up.
+    """
+    cleaned = (text or "").strip()
+    if not cleaned or not choice:
+        return None
+    try:
+        from context.mac_tool_routing import select_mac_awareness_tool
+    except Exception:
+        select_mac_awareness_tool = None  # type: ignore[assignment]
+    if select_mac_awareness_tool is not None and select_mac_awareness_tool(cleaned):
+        return "unknown"
+    if choice in _VOLUME_INTENTS and not _VOLUME_ACTION_CUE.search(cleaned):
+        return "unknown"
+    if choice in _VOLUME_INTENTS and "?" in cleaned and not _IMPERATIVE_ACTION.match(cleaned):
+        return "unknown"
+    return None
+
+
 def action_intent_reject_reason(text: str) -> str | None:
     """Reject capability talk / hypotheticals that must not run local tools.
 
@@ -157,4 +190,12 @@ def lexical_reject_reason(text: str) -> str | None:
     action_talk = action_intent_reject_reason(cleaned)
     if action_talk:
         return action_talk
+    # Mac telemetry / health questions are not local UI actions.
+    try:
+        from context.mac_tool_routing import select_mac_awareness_tool
+
+        if select_mac_awareness_tool(cleaned):
+            return "Lexical guard: Mac status question (not a local action)"
+    except Exception:
+        pass
     return None

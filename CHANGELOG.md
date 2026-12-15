@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.120
+
+- Report physical RAM from `sysctl hw.memsize`; never treat free/available as total.
+- Block Laya local actions on Mac status/health questions (e.g. overheat not volume_up).
+- Label process rankings as CPU-sorted with exact host process names.
+
 ## 0.0.119
 
 - Speak Mac telemetry answers on the sync/preflight path (SpeechScheduler).
