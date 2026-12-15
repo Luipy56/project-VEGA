@@ -77,3 +77,34 @@ Expect: all tests OK; `SMOKE OK` (no Cocoa abort).
 - Unit suite above: **OK** (46 tests)
 - `smoke_ui_launch.sh`: **SMOKE OK**
 - Version bumped to **0.0.114**
+
+## Test report
+
+1. **Date/time (UTC):** 2026-12-15 13:17:02 – 13:17:48 UTC. Log window: `logs/2026-12-15/ui.jsonl` (smoke/`app.started` for v0.0.114).
+2. **Environment:** Local macOS (homemac/darwin), branch `main`, venv `.venv`, version **0.0.114**. No Docker/compose. `BASE_URL` N/A (pywebview app). No production deploy.
+3. **What was tested:** Required automated suite from Testing instructions; static skim of Liquid Minimal / Companion wiring; attempted visual evidence under `docs/gui-3.0/validation/`. Interactive Manual Aqua (Interaction/Companion/Ops) not completed in this agent session.
+4. **Results:**
+   - Unit tests (`test_core`, `test_laya_guards`, `test_wake`, `test_ui_launch_order`, `test_ui_presentation`, `test_mascot_gaze`): **PASS** — `Ran 46 tests in 0.187s` / `OK`.
+   - `./scripts/smoke_ui_launch.sh`: **PASS** — `SMOKE OK: UI launched without Cocoa abort (exit=0)`; `ui.jsonl` shows `app.started` version `0.0.114` at 14:17 local.
+   - Static wiring (expand hidden, `--companion-mascot-size`, `begin_companion_window_drag` / `setMovableByWindowBackground_(True)`, Idle `glowBlur=0`, `run-arrow` / Ready row / no brand PNG): **PASS** — confirmed in `styles.css` / `app.js` / `ui.py` / `mascot.js` / `index.html` (supports coder claims; not a substitute for Aqua).
+   - Manual Aqua Interaction layout (no brand mark, title+icons, composer Run, Response hierarchy, Details collapsed): **FAIL** — not interactively verified; no Interaction screenshot in `docs/gui-3.0/validation/`.
+   - Manual Aqua Companion (mascot-only, native drag, tap/Esc/⌘⇧E restore, morph, Reduced Motion): **FAIL** — not interactively verified this run.
+   - Manual Aqua Ops (Preview/Execute, busy/cancel, Always Listening honesty, Settings, Idle vs operational glow): **FAIL** — not interactively verified this run.
+   - Validation artifacts / Maestro outbound: **FAIL** — only `docs/gui-3.0/validation/after-desktop.png` present; shows desktop wallpaper + Python menu bar, not VEGA Interaction/Companion chrome. Phase A “Aqua verify + screenshots” remains unchecked.
+5. **Overall:** **FAIL** — automated required checks pass; Manual Aqua (required for visual acceptance) incomplete.
+6. **Product owner feedback:** Ship-blocking for visual acceptance is still the live Aqua pass on homemac (collapse/expand, drag≠expand, Idle geometry). Automated gate is green at 0.0.114, so the remaining work is operator visual sign-off plus real Interaction/Companion captures into `docs/gui-3.0/validation/`, not more unit churn. After Aqua PASS, coder can flip this WIP → UNTESTED for a retest.
+7. **URLs tested:** N/A — no browser.
+8. **Relevant log excerpts:**
+```text
+# unittest
+Ran 46 tests in 0.187s
+OK
+
+# smoke
+SMOKE OK: UI launched without Cocoa abort (exit=0)
+
+# logs/2026-12-15/ui.jsonl
+{"ts": "2026-12-15T14:17:02.917+01:00", "level": "INFO", "component": "ui", "event": "app.started", "pid": 24301, "run_id": "188e95242bc7", "version": "0.0.114"}
+```
+
+GitHub issue **#0** absent — skipped `gh issue comment` / label updates.
