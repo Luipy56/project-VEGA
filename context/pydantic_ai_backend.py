@@ -326,6 +326,40 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
         """
         return _dispatch_tool(ctx.deps, "maestro_list_sessions", {})
 
+    @agent.tool
+    def mac_system_status(ctx: RunContext[VegaDeps], process_limit: int = 8) -> str:
+        """Read-only Mac health: load, CPU sample, memory, disk, battery, thermal, top processes.
+
+        Use for questions like how the Mac is doing or whether it is under pressure.
+        Do not invent metrics. Numeric CPU temperature is often unavailable.
+        """
+        return _dispatch_tool(
+            ctx.deps,
+            "mac_system_status",
+            {"process_limit": int(process_limit)},
+        )
+
+    @agent.tool
+    def mac_list_processes(ctx: RunContext[VegaDeps], limit: int = 8) -> str:
+        """Read-only snapshot of top processes by CPU. Not a shell execution tool."""
+        return _dispatch_tool(ctx.deps, "mac_list_processes", {"limit": int(limit)})
+
+    @agent.tool
+    def list_vega_capabilities(
+        ctx: RunContext[VegaDeps],
+        include_not_implemented: bool = True,
+    ) -> str:
+        """List registered VEGA capabilities and whether each is available.
+
+        Use when the user asks what you can do, what is proposed, or what still
+        needs consent. Do not claim not_implemented items are live.
+        """
+        return _dispatch_tool(
+            ctx.deps,
+            "list_vega_capabilities",
+            {"include_not_implemented": bool(include_not_implemented)},
+        )
+
     return agent
 
 
@@ -513,6 +547,42 @@ def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
         return err
     args = cleaned
     deps.tool_calls_this_turn += 1
+
+    # Read-only Mac awareness / capability registry (never VEMA, never shell exec).
+    if name in {"mac_system_status", "mac_list_processes", "list_vega_capabilities"}:
+        import json as _json
+
+        try:
+            if name == "mac_system_status":
+                from context.mac_awareness import mac_system_snapshot
+
+                payload = mac_system_snapshot(
+                    process_limit=int(args.get("process_limit") or 8)
+                )
+            elif name == "mac_list_processes":
+                from context.mac_awareness import collect_processes
+
+                payload = {
+                    "ok": True,
+                    "kind": "mac_list_processes",
+                    "metrics": collect_processes(int(args.get("limit") or 8)),
+                }
+            else:
+                from context.capability_registry import list_capabilities
+
+                payload = list_capabilities(
+                    include_not_implemented=bool(
+                        args.get("include_not_implemented", True)
+                    )
+                )
+            out = _json.dumps(payload, ensure_ascii=False)
+        except Exception as exc:  # noqa: BLE001
+            out = tool_error(
+                "mac_awareness_failed",
+                f"{type(exc).__name__}: {exc}",
+            )
+        deps.tool_log.append((name, dict(args), out[:2000]))
+        return out[:4000]
 
     # Host guard: unsupported local OS commands never become maestro_work.
     if name == "maestro_work":

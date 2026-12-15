@@ -4,6 +4,17 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.117] — 2026-12-15
+
+### Changed
+- Action-intent routing safety: conversational / hypothetical talk about Terminal (and other local actions) no longer executes Laya tools; explicit imperatives still do.
+- Mac Awareness v1: read-only `mac_system_status` / `mac_list_processes` tools with structured metrics (source, unit, timestamp, unavailable).
+- Capability registry tool `list_vega_capabilities` (single source of truth; not duplicated in the system prompt).
+
+### Notes
+- No arbitrary shell execution, MAVE, clipboard, or Unified Message Queue.
+- Rollback: tag `v0.0.116` / `project-VEGA-release-0.0.116` / app backup.
+
 ## [0.0.116] — 2026-12-15
 
 ### Changed

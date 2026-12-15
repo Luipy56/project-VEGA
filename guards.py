@@ -74,6 +74,68 @@ def remap_new_window_without_cue(choice: str, text: str) -> str | None:
     return "terminal_open" if _TERMINAL_CUE.search(text or "") else "unknown"
 
 
+
+_ACTION_TARGET = re.compile(
+    r"\b("
+    r"terminal|chrome|google\s+chrome|finder|el\s+finder|"
+    r"volume|volumen|mute|silenci"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# Clear imperative / show commands (English + Spanish).
+_IMPERATIVE_ACTION = re.compile(
+    r"^\s*(?:"
+    r"open|launch|start|focus|bring\s+up|show(?:\s+me)?|switch\s+to|"
+    r"abre|abra|abrir|lanza|lanzar|pon(?:\s+delante)?|"
+    r"muéstrame|muestrame|ensena|enseña|"
+    r"mute|silencia|silence|"
+    r"(?:turn|set)\s+(?:the\s+)?(?:volume|sound)\s+(?:up|down)|"
+    r"(?:turn|volume)\s+up|(?:turn|volume)\s+down|"
+    r"sube(?:\s+el)?\s+volumen|baja(?:\s+el)?\s+volumen|"
+    r"aumenta(?:\s+el)?\s+volumen|reduce(?:\s+el)?\s+volumen"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# Questions / offers / hypotheticals about capabilities (not commands).
+_NON_COMMAND_ACTION_TALK = re.compile(
+    r"(?:"
+    r"\?"
+    r"|(^\s*(?:would|could|should|can|do|does|did|what|why|how|when|who|which)\b)"
+    r"|(^\s*(?:quieres|querr[ií]as|podr[ií]as|puedes|puedo|qu[eé]|c[oó]mo|por\s+qu[eé])\b)"
+    r"|(\bwould you like\b|\bdo you want\b|\bdo you need\b)"
+    r"|(\bte\s+gustar[ií]a\b|\bquieres\s+que\b|\bte\s+doy\b|\bte\s+d[eé]\b)"
+    r"|(\baccess to\b|\bacceso al?\b|\bgive you access\b|\bdar(?:te)?\s+acceso\b)"
+    r"|(\bwhat could you\b|\bqu[eé] podr[ií]as\b|\bif you (?:had|have)\b)"
+    r"|(\bwould it (?:be|help)\b|\bhave access\b)"
+    r"|(\bi\s+(?:need|want|wish)\b|\bnecesito\b|\bquiero\b|\bme\s+gustar[ií]a\b)"
+    r")",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def action_intent_reject_reason(text: str) -> str | None:
+    """Reject capability talk / hypotheticals that must not run local tools.
+
+    Category-level policy: discussing or asking about an action is not a
+    command. Explicit imperatives (Open Terminal / Abre Terminal) pass.
+    Ambiguous shapes fall through to the LLM path (no side effects).
+    """
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    if not _ACTION_TARGET.search(cleaned):
+        return None
+    if _IMPERATIVE_ACTION.match(cleaned) and "?" not in cleaned:
+        return None
+    if _NON_COMMAND_ACTION_TALK.search(cleaned):
+        return "Lexical guard: conversational or hypothetical action reference"
+    if not _IMPERATIVE_ACTION.match(cleaned):
+        return "Lexical guard: non-command reference to a local action"
+    return None
+
+
 def lexical_reject_reason(text: str) -> str | None:
     cleaned = (text or "").strip()
     if not cleaned:
@@ -92,4 +154,7 @@ def lexical_reject_reason(text: str) -> str | None:
         return "Lexical guard: shell command request"
     if _MULTI.search(cleaned):
         return "Lexical guard: multi-action request"
+    action_talk = action_intent_reject_reason(cleaned)
+    if action_talk:
+        return action_talk
     return None

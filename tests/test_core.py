@@ -73,7 +73,9 @@ class DecisionValidationTests(unittest.TestCase):
             },
         }
         with mock.patch.object(self.client, "_request", return_value=payload):
-            result = self.client.decide("maybe chrome?")
+            # Imperative shape so action-intent guard does not short-circuit;
+            # score threshold still rejects.
+            result = self.client.decide("Open Chrome")
         self.assertEqual(result.status, "rejected")
         self.assertIn("below threshold", result.reason)
 

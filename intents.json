@@ -1,10 +1,10 @@
 {
   "question_id": "intent",
-  "instructions": "Pick exactly one label for a single macOS voice command (English or Spanish).\n\nApp open vs new window:\n- *_open = show/focus/launch the existing app (abre, open, focus, switch to, muéstrame, pon delante). NO words meaning a new/another window.\n- *_new_window = ONLY when the user clearly asks for a new or another window (new window, another window, ventana nueva, otra ventana) for that app.\n\nVolume:\n- volume_up = louder / sube / aumenta / raise / turn up (not mute, not a percent).\n- volume_down = quieter / baja / lower / reduce / turn down (not mute, not a percent).\n- volume_mute = silence/mute speakers only (mute, silence, silencia, en silencio).\n\nReject labels:\n- unsupported_app = open/control a named app that is NOT Chrome, Terminal, or Finder (Safari, Slack, Firefox, Docker, Teams, Arc, …).\n- meta_or_negation = negation (don't/no abras), how-to questions, tutorials, multi-step (and/then/y), percent volume, shell commands.\n- unknown = nonsense fragments only.\n\nNever map Finder/Terminal/Chrome/volume phrases to unsupported_app.",
+  "instructions": "Pick exactly one label for a single macOS voice command (English or Spanish).\n\nApp open vs new window:\n- *_open = show/focus/launch the existing app (abre, open, focus, switch to, muéstrame, pon delante). NO words meaning a new/another window.\n- *_new_window = ONLY when the user clearly asks for a new or another window (new window, another window, ventana nueva, otra ventana) for that app.\n\nVolume:\n- volume_up = louder / sube / aumenta / raise / turn up (not mute, not a percent).\n- volume_down = quieter / baja / lower / reduce / turn down (not mute, not a percent).\n- volume_mute = silence/mute speakers only (mute, silence, silencia, en silencio).\n\nReject labels:\n- unsupported_app = open/control a named app that is NOT Chrome, Terminal, or Finder (Safari, Slack, Firefox, Docker, Teams, Arc, …).\n- meta_or_negation = negation (don't/no abras), how-to questions, tutorials, multi-step (and/then/y), percent volume, shell commands.\n- unknown = nonsense fragments only.\n\nNever map Finder/Terminal/Chrome/volume phrases to unsupported_app.\n\nCommands vs conversation: only label *_open / volume_* when the user issues an explicit imperative command. Questions, offers, and hypotheticals about access or capabilities (Would you like…?, ¿Quieres que…?, What could you…?) are NOT commands — use unknown / reject so the LLM can discuss them.",
   "intents": [
     {
       "id": "chrome_open",
-      "description": "Show, open, launch, focus, or switch to Google Chrome (Open Chrome, Focus Chrome, Switch to Chrome, Launch Google Chrome, Abre Chrome, Lanza Chrome, Pon Chrome delante, Abre Google Chrome, Quiero Chrome delante). Chrome/Google Chrome must be the app. Must NOT ask for a new/another window.",
+      "description": "Show, open, launch, focus, or switch to Google Chrome (Open Chrome, Focus Chrome, Switch to Chrome, Launch Google Chrome, Abre Chrome, Lanza Chrome, Pon Chrome delante, Abre Google Chrome, Quiero Chrome delante). Chrome/Google Chrome must be the app. Must NOT ask for a new/another window. NOT questions, offers, or hypotheticals about Chrome access.",
       "examples": [
         "Open Chrome",
         "Focus Chrome please",
@@ -27,7 +27,7 @@
     },
     {
       "id": "terminal_open",
-      "description": "Show, open, or focus the Terminal app (Open Terminal, Bring up Terminal, Show me the Terminal app, Abre Terminal, Abre la Terminal de macOS, Muéstrame Terminal). Must NOT ask for a new/another window.",
+      "description": "Explicit command to show, open, or focus the Terminal app (Open Terminal, Bring up Terminal, Show me the Terminal app, Abre Terminal, Muéstrame Terminal). NOT questions, offers, hypotheticals, or capability talk (Would you like terminal access?, Qué podrías hacer con el terminal?, ¿Quieres que te dé acceso al terminal?). Must NOT ask for a new/another window.",
       "examples": [
         "Open Terminal",
         "Bring up Terminal",
@@ -47,7 +47,7 @@
     },
     {
       "id": "finder_open",
-      "description": "Show or open Finder / el Finder (Open Finder, Show Finder, Bring Finder to the front, Abre Finder, Abre el Finder, Muéstrame Finder). Finder is the macOS file manager — not Chrome, not Safari, not Terminal.",
+      "description": "Show or open Finder / el Finder (Open Finder, Show Finder, Bring Finder to the front, Abre Finder, Abre el Finder, Muéstrame Finder). Finder is the macOS file manager — not Chrome, not Safari, not Terminal. NOT questions, offers, or hypotheticals about Finder access.",
       "examples": [
         "Open Finder",
         "Show Finder",
