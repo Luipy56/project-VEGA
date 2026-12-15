@@ -1672,8 +1672,6 @@ def orchestrate_pydantic_ai_query(
                 pass
         elif markup_only:
             try:
-                from listen.logging_util import log_event
-
                 log_event(
                     "tts",
                     "tts.markup_reconcile_keep_stream",

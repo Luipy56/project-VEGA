@@ -1,3 +1,11 @@
+## [0.0.112] — 2026-12-15
+
+### Fixed
+- UnboundLocalError on `log_event` inside pydantic orchestration (local import shadowed the module binding and broke turns).
+
+### Notes
+- Rollback: tag `v0.0.111` / `project-VEGA-release-0.0.111`.
+
 ## [0.0.111] — 2026-12-15
 
 ### Fixed
