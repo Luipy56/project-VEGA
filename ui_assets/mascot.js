@@ -279,8 +279,9 @@
       candidates.push(STATE.SUCCESS);
     }
 
-    if (signals.tts_synthesizing) candidates.push(STATE.SYNTHESIZING);
-    else if (signals.speaking_playback) candidates.push(STATE.SPEAKING);
+    // Actual playback always outranks overlapping synthesis (prefetch of N+1).
+    if (signals.speaking_playback) candidates.push(STATE.SPEAKING);
+    else if (signals.tts_synthesizing) candidates.push(STATE.SYNTHESIZING);
 
     const orch = (signals.orch_phase || "").toLowerCase();
     const resp = (signals.response_phase || "").toLowerCase();

@@ -427,8 +427,12 @@ class SpeechQueue:
                     if hasattr(self.backend, "set_speech_phase_callback"):
                         def _phase_cb(name: str, _q=self) -> None:
                             with _q._lock:
-                                if name in {"synthesizing", "speaking", "idle"}:
-                                    _q._phase = name
+                                if name not in {"synthesizing", "speaking", "idle"}:
+                                    return
+                                # Never let prefetch synthesis override audible playback.
+                                if name == "synthesizing" and _q._phase == "speaking":
+                                    return
+                                _q._phase = name
                         try:
                             self.backend.set_speech_phase_callback(_phase_cb)
                         except Exception:
@@ -464,7 +468,9 @@ class SpeechQueue:
                             def _prefetch_next(text: str = nxt.text, _q=self) -> None:
                                 try:
                                     path = _q.backend.prepare_utterance(
-                                        text, cancel_event=_q._cancel
+                                        text,
+                                        cancel_event=_q._cancel,
+                                        announce=False,
                                     )
                                     if path and not _q._cancel.is_set():
                                         _q._prefetch = {"text": text, "path": path}

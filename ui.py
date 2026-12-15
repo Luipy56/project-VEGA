@@ -823,18 +823,26 @@ class VegaApi:
         queued = int(snap.get("queued") or 0)
         synthesizing = bool(snap.get("synthesizing"))
         phase = str(snap.get("phase") or "idle")
-        # Keep Speaking/Synthesizing for the whole assistant turn (incl. gaps
-        # between sentence chunks and Qwen3 generation before afplay).
+        # Keep turn activity for UI, but SPEAKING geometry requires actual playback.
         active = bool(snap.get("active")) or (enabled and turn_open)
+        audible = bool(enabled and phase == "speaking")
+        preparing = bool(
+            enabled
+            and (
+                phase == "synthesizing"
+                or (synthesizing and not audible)
+                or (queued > 0 and not audible and phase in {"queued", "synthesizing", "idle"})
+            )
+        )
         return {
             "enabled": enabled,
             "speaking": speaking,
             "queued": queued,
-            "synthesizing": bool(enabled and (synthesizing or phase == "synthesizing")),
+            "synthesizing": preparing and not audible,
             "phase": phase,
             "turn_open": turn_open,
             "active": active,
-            "speaking_playback": bool(enabled and active),
+            "speaking_playback": audible,
         }
 
     def get_tts_settings(self) -> dict[str, Any]:

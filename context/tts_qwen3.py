@@ -461,7 +461,11 @@ class Qwen3TtsBackend:
         return (cleaned or "").strip()
 
     def prepare_utterance(
-        self, text: str, *, cancel_event: threading.Event | None = None
+        self,
+        text: str,
+        *,
+        cancel_event: threading.Event | None = None,
+        announce: bool = True,
     ):
         """Synthesize to a temp WAV without playing. Used for playback prefetch."""
         cleaned = self._clean_for_en(text)
@@ -480,7 +484,8 @@ class Qwen3TtsBackend:
         if cancel_event is not None and cancel_event.is_set():
             return None
         out = self._tmpdir / f"qwen3_prep_{int(time.time() * 1000)}.wav"
-        self._emit_speech_phase("synthesizing")
+        if announce:
+            self._emit_speech_phase("synthesizing")
         reply = self._holder.synthesize(self.cfg, text=cleaned, out=out)
         self.last_gen_s = float(reply.get("gen_s") or 0.0)
         self.last_mlx = reply.get("mlx") if isinstance(reply.get("mlx"), dict) else None

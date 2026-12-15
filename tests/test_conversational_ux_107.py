@@ -86,10 +86,21 @@ class MascotSynthTests(unittest.TestCase):
                 busy=True,
                 orch_phase="thinking",
                 tts_synthesizing=True,
-                speaking_playback=True,
+                speaking_playback=False,
             )
         )
         self.assertEqual(state, STATE_SYNTHESIZING)
+
+    def test_speaking_outranks_overlapping_synthesis(self) -> None:
+        state = resolve_mascot_state(
+            MascotSignals(
+                busy=True,
+                orch_phase="thinking",
+                tts_synthesizing=True,
+                speaking_playback=True,
+            )
+        )
+        self.assertEqual(state, STATE_SPEAKING)
 
     def test_speaking_when_audible(self) -> None:
         state = resolve_mascot_state(

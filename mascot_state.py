@@ -134,10 +134,11 @@ def resolve_mascot_state(signals: MascotSignals | dict[str, Any]) -> str:
     elif outcome in {"completed", "success"} and signals.executed:
         candidates.append(STATE_SUCCESS)
 
-    if signals.tts_synthesizing:
-        candidates.append(STATE_SYNTHESIZING)
-    elif signals.speaking_playback:
+    # Actual playback always outranks overlapping synthesis (prefetch of N+1).
+    if signals.speaking_playback:
         candidates.append(STATE_SPEAKING)
+    elif signals.tts_synthesizing:
+        candidates.append(STATE_SYNTHESIZING)
 
     orch = signals.orch_phase or ""
     resp = signals.response_phase or ""
