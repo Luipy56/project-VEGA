@@ -602,17 +602,50 @@ class VegaApi:
             return {"ok": True, "has_outcome": False, "seq": seq}
         return {"ok": True, "has_outcome": True, "seq": seq, "outcome": last}
 
-    def stop_next(self) -> dict[str, Any]:
-        """STOP/NEXT: cancel active turn + speech and advance the queue."""
+    def stop_next(
+        self,
+        target_request_id: str | None = None,
+        client_click_ms: float | None = None,
+    ) -> dict[str, Any]:
+        """S/N: cancel the targeted active turn + speech and advance the queue."""
+        import time as _time
         from listen.logging_util import log_event
 
-        result = self._mq.stop_next()
+        entry_ms = _time.time() * 1000.0
+        log_event(
+            "ui",
+            "mq.stop_next_enter",
+            level="INFO",
+            target_request_id=target_request_id,
+            client_click_ms=client_click_ms,
+            handler_entry_ms=entry_ms,
+        )
+        result = self._mq.stop_next(
+            target_request_id=target_request_id,
+            client_click_ms=client_click_ms,
+        )
+        ack_ms = _time.time() * 1000.0
+        result = dict(result)
+        result["gui_ack_ms"] = ack_ms
+        if client_click_ms is not None:
+            result["click_to_handler_ms"] = round(entry_ms - float(client_click_ms), 3)
+            result["click_to_ack_ms"] = round(ack_ms - float(client_click_ms), 3)
         log_event(
             "ui",
             "mq.stop_next",
             level="INFO",
+            action=result.get("action"),
+            reason=result.get("reason"),
+            target_request_id=target_request_id,
             canceled_request_id=result.get("canceled_request_id"),
             pending=result.get("pending"),
+            client_click_ms=client_click_ms,
+            handler_entry_ms=entry_ms,
+            cancel_applied_ms=result.get("cancel_applied_ms"),
+            audio_terminated_ms=result.get("audio_terminated_ms"),
+            gui_ack_ms=ack_ms,
+            click_to_handler_ms=result.get("click_to_handler_ms"),
+            click_to_ack_ms=result.get("click_to_ack_ms"),
         )
         return result
 
@@ -620,7 +653,7 @@ class VegaApi:
         return self._mq.cancel_pending(str(request_id or ""))
 
     def cancel(self) -> dict[str, str]:
-        # STOP/NEXT semantics: cancel active turn/speech and advance queue.
+        # Legacy alias: S/N without a target id (cancels whatever is active).
         self.stop_next()
         try:
             self.speech.cancel()

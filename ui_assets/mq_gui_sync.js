@@ -1,5 +1,5 @@
 /**
- * VEGA 0.0.125 — pure GUI sync rules for Message Queue active turn.
+ * VEGA 0.0.126 — MQ active-turn sync + S/N idempotent cancel helpers.
  * Loaded before app.js. Keep decision logic here so tests can mirror it.
  */
 (function (global) {
@@ -63,9 +63,44 @@
     return { changed: false, activeId: prev };
   }
 
+  /**
+   * Whether S/N pending state should clear after a queue snapshot.
+   * Pending clears when the active id is no longer the canceled target
+   * (next turn visibly established, or idle).
+   */
+  function shouldClearSnPending(snInFlight, snPendingTargetId, activeMqRequestId) {
+    if (!snInFlight) return false;
+    const pending =
+      snPendingTargetId == null || snPendingTargetId === ""
+        ? null
+        : String(snPendingTargetId);
+    const active =
+      activeMqRequestId == null || activeMqRequestId === ""
+        ? null
+        : String(activeMqRequestId);
+    if (pending === null) return true;
+    return active !== pending;
+  }
+
+  /**
+   * S/N button label / disabled / hidden while a cancel is in flight.
+   */
+  function snControlState(snInFlight, canStopNext) {
+    if (snInFlight) {
+      return { disabled: true, hidden: false, label: "Stopping..." };
+    }
+    return {
+      disabled: !canStopNext,
+      hidden: !canStopNext,
+      label: "S/N",
+    };
+  }
+
   global.VegaMqGuiSync = {
     shouldApplyMqOutcome: shouldApplyMqOutcome,
     statusAfterOutcome: statusAfterOutcome,
     activeTurnTransition: activeTurnTransition,
+    shouldClearSnPending: shouldClearSnPending,
+    snControlState: snControlState,
   };
 })(typeof window !== "undefined" ? window : globalThis);

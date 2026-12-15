@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.126
+
+- S/N (formerly STOP/NEXT) targets the displayed active `mq_request_id`.
+- Repeat clicks for an already-canceled id are idempotent (do not cancel the next turn).
+- Immediate `Stopping...` feedback; control stays disabled until the next active request appears in the Python queue snapshot.
+- Instrument click → handler → cancel → audio terminate → GUI ack timestamps; report click-to-cancel latency.
+- No fixed sleeps in cancellation; FIFO / per-epoch drain / Reference B / GUI 3.0 preserved.
+
+
 ## 0.0.125
 
 - GUI RESPONSE/status/mascot bind to the active Message Queue request id.

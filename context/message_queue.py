@@ -62,7 +62,7 @@ CancelHooks = Callable[[QueueItem], None]
 
 
 class MessageQueue:
-    """Authoritative coordinator: enqueue, STOP/NEXT, FIFO drain, one active turn."""
+    """Authoritative coordinator: enqueue, S/N (stop/next), FIFO drain, one active turn."""
 
     def __init__(
         self,
@@ -160,35 +160,85 @@ class MessageQueue:
             "snapshot": snap,
         }
 
-    def stop_next(self) -> dict[str, Any]:
+    def stop_next(
+        self,
+        target_request_id: str | None = None,
+        *,
+        client_click_ms: float | None = None,
+    ) -> dict[str, Any]:
+        """Cancel the active turn if it matches target_request_id (idempotent).
+
+        When target_request_id is set and the active turn is already a different
+        request (or idle), this is a no-op: repeated S/N clicks must not cancel
+        the newly dispatched next turn.
+        """
+        handler_entry_ms = time.time() * 1000.0
+        target = str(target_request_id or "").strip() or None
         with self._cv:
             active = self._active
+            active_id = None if active is None else active.request_id
+            snap_before = self._snapshot_unlocked()
+            if target is not None and active_id != target:
+                _mq_log(
+                    "stop_next_idempotent",
+                    target_request_id=target,
+                    active_request_id=active_id,
+                    client_click_ms=client_click_ms,
+                    handler_entry_ms=handler_entry_ms,
+                )
+                return {
+                    "ok": True,
+                    "action": "idempotent_noop",
+                    "reason": "target_not_active",
+                    "target_request_id": target,
+                    "active_request_id": active_id,
+                    "canceled_request_id": None,
+                    "pending": len(self._pending),
+                    "snapshot": snap_before,
+                    "before": snap_before,
+                    "client_click_ms": client_click_ms,
+                    "handler_entry_ms": handler_entry_ms,
+                    "cancel_applied_ms": None,
+                    "audio_terminated_ms": None,
+                }
             self._epoch += 1
             self._cancel_active.set()
             hooks_item = active
-            snap_before = self._snapshot_unlocked()
+        cancel_applied_ms = time.time() * 1000.0
         if hooks_item is not None:
             _mq_log(
                 "stop_next",
                 request_id=hooks_item.request_id,
+                target_request_id=target,
                 pending=len(snap_before.get("pending") or []),
+                client_click_ms=client_click_ms,
+                handler_entry_ms=handler_entry_ms,
+                cancel_applied_ms=cancel_applied_ms,
             )
+        audio_terminated_ms = None
         if hooks_item is not None and self._cancel_hooks is not None:
             try:
                 self._cancel_hooks(hooks_item)
             except Exception:
                 pass
+            audio_terminated_ms = time.time() * 1000.0
         with self._cv:
             self._cv.notify_all()
+            snap = self._snapshot_unlocked()
             return {
                 "ok": True,
                 "action": "stop_next",
+                "target_request_id": target,
                 "canceled_request_id": (
                     None if hooks_item is None else hooks_item.request_id
                 ),
                 "pending": len(self._pending),
-                "snapshot": self._snapshot_unlocked(),
+                "snapshot": snap,
                 "before": snap_before,
+                "client_click_ms": client_click_ms,
+                "handler_entry_ms": handler_entry_ms,
+                "cancel_applied_ms": cancel_applied_ms,
+                "audio_terminated_ms": audio_terminated_ms,
             }
 
     def cancel_pending(self, request_id: str) -> dict[str, Any]:
@@ -210,7 +260,7 @@ class MessageQueue:
             if self._active is not None and self._active.request_id == rid:
                 return {
                     "ok": False,
-                    "error": "Cannot remove the active turn; use STOP/NEXT",
+                    "error": "Cannot remove the active turn; use S/N",
                     "code": "active",
                     "snapshot": self._snapshot_unlocked(),
                 }

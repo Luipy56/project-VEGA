@@ -234,6 +234,9 @@
   let mqBusy = false;
   /** Authoritative active MQ request id from Python snapshot. */
   let activeMqRequestId = null;
+  /** S/N in flight: disable repeats until next active is established. */
+  let snInFlight = false;
+  let snPendingTargetId = null;
   let lastQueueHasWork = false;
   let submitTimer = null;
   let lastEditAt = 0;
@@ -319,10 +322,18 @@
     els.command.disabled = recording;
     els.execute.disabled = false;
     const canStopNext =
-      busy || speechBusy || mqBusy || recording || whisperBusy;
-    els.cancelBtn.disabled = !canStopNext;
-    els.cancelBtn.hidden = !canStopNext;
-    els.cancelBtn.textContent = "STOP/NEXT";
+      busy || speechBusy || mqBusy || recording || whisperBusy || snInFlight;
+    const sync = window.VegaMqGuiSync;
+    const sn = sync && sync.snControlState
+      ? sync.snControlState(snInFlight, canStopNext)
+      : {
+          disabled: snInFlight || !canStopNext,
+          hidden: snInFlight ? false : !canStopNext,
+          label: snInFlight ? "Stopping..." : "S/N",
+        };
+    els.cancelBtn.disabled = sn.disabled;
+    els.cancelBtn.hidden = sn.hidden;
+    els.cancelBtn.textContent = sn.label;
     els.micBtn.disabled =
       busy || whisperBusy || speechMode !== MODE_WHISPER;
     if (els.modeDictation) els.modeDictation.disabled = recording || whisperBusy;
@@ -900,7 +911,20 @@
     else if (!speechBusy && !mascotSpeakingLive && !mascotTtsSynthesizing) {
       setBusy(false);
     }
+    maybeClearSnPending(nextActiveId);
     syncControls();
+  }
+
+  function maybeClearSnPending(nextActiveId) {
+    const sync = window.VegaMqGuiSync;
+    const clear = sync && sync.shouldClearSnPending
+      ? sync.shouldClearSnPending(snInFlight, snPendingTargetId, nextActiveId)
+      : snInFlight &&
+        (snPendingTargetId == null ||
+          String(snPendingTargetId) !== String(nextActiveId || ""));
+    if (!clear) return;
+    snInFlight = false;
+    snPendingTargetId = null;
   }
 
   async function removePending(requestId) {
@@ -1056,36 +1080,72 @@
 
   async function cancel() {
     if (!apiReady()) return;
+    // Idempotent guard: ignore repeat clicks while S/N is pending for a target.
+    if (snInFlight) return;
+    const targetId = activeMqRequestId ? String(activeMqRequestId) : null;
+    const clientClickMs = Date.now();
+    snInFlight = true;
+    snPendingTargetId = targetId;
+    setStatus("cancelling", "Stopping...");
+    els.resultBadge.textContent = "Stopping...";
+    els.resultBadge.dataset.tone = "warn";
+    els.resultAction.textContent = "S/N";
+    els.resultDetail.textContent = targetId
+      ? "Canceling " + targetId.slice(0, 12) + "..."
+      : "Canceling active turn...";
+    syncControls();
     try {
-      if (window.pywebview.api.stop_next) {
-        await window.pywebview.api.stop_next();
-      } else {
-        await window.pywebview.api.cancel();
+      if (window.console && console.info) {
+        console.info("[vega] sn.click", {
+          target_request_id: targetId,
+          client_click_ms: clientClickMs,
+        });
       }
     } catch (_) {
       /* ignore */
     }
-    setBusy(false);
-    speechBusy = false;
-    speechPhase = "idle";
-    document.body.dataset.speechPhase = "idle";
-    mascotOrchPhase = null;
-    mascotOutcomeState = null;
-    mascotResponsePhase = null;
-    mascotSpeakingLive = false;
-    mascotTtsSynthesizing = false;
-    stopTtsPlaybackPoll();
-    syncMascot();
-    if (mascot) mascot.flash("error", 600);
-    setStatus("cancelled", "Cancelled");
-    els.resultBadge.textContent = "Cancelled";
-    els.resultBadge.dataset.tone = "err";
-    els.resultAction.textContent = "STOP/NEXT";
-    els.resultDetail.textContent = "Cancelled - advancing queue if pending";
-    els.dWorker.textContent = "none";
-    stopResponseProgressPoll();
-    const gen = beginResponseGeneration();
-    setResponsePanel("failed", "Cancelled", "", gen);
+    let result = null;
+    try {
+      if (window.pywebview.api.stop_next) {
+        result = await window.pywebview.api.stop_next(targetId, clientClickMs);
+      } else {
+        result = await window.pywebview.api.cancel();
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    try {
+      if (window.console && console.info) {
+        console.info("[vega] sn.ack", {
+          action: result && result.action,
+          reason: result && result.reason,
+          canceled_request_id: result && result.canceled_request_id,
+          click_to_handler_ms: result && result.click_to_handler_ms,
+          click_to_ack_ms: result && result.click_to_ack_ms,
+          gui_ack_ms: result && result.gui_ack_ms,
+        });
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    if (result && result.action === "stop_next") {
+      if (mascot) mascot.flash("error", 600);
+      stopResponseProgressPoll();
+      const gen = beginResponseGeneration();
+      setResponsePanel("failed", "Cancelled", "", gen);
+      els.resultBadge.textContent = "Cancelled";
+      els.resultBadge.dataset.tone = "err";
+      els.resultAction.textContent = "S/N";
+      els.resultDetail.textContent = "Cancelled - advancing queue if pending";
+    } else if (result && result.action === "idempotent_noop") {
+      els.resultDetail.textContent = "S/N ignored (target already inactive)";
+    }
+    // Do not force Ready/idle here: wait for authoritative MQ snapshot.
+    if (result && result.snapshot) {
+      applyQueueSnapshot(result.snapshot);
+    } else {
+      maybeClearSnPending(activeMqRequestId);
+    }
     startMqPoll();
     syncControls();
     focusCommand();
