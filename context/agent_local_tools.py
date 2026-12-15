@@ -594,12 +594,46 @@ def _tool_maestro_work(
                 selected_tool="maestro_work",
                 tool_result_state="rejected",
             )
-        resp = client.work(
-            prompt=forward_prompt,
-            client_request_id=client_request_id,
-            hints=hints or None,
-            session_ref=ref or None,
+        from context.vema_authorized_egress import (
+            AuthorizedMaestroEgress,
+            AuthzContext,
+            WorkMode,
         )
+
+        # Preview is enforced inside egress via execute_allowed on AuthzContext.
+        execute_allowed = bool(
+            (prompt_config or {}).get("_execute_allowed", True)
+        )
+        if isinstance(prompt_config, dict):
+            execute_allowed = bool(prompt_config.get("_execute_allowed", True))
+        mode = WorkMode.CONFIRMED_CREATE if decision.action == "execute_create" else WorkMode.CONFIRMED_RESUME
+        authz = AuthzContext(
+            execute_allowed=execute_allowed,
+            client_request_id=client_request_id,
+            operator_text=str(original_user_text or ""),
+            forward_prompt=forward_prompt,
+            mode=mode,
+            session_ref=ref,
+            prefer="create" if mode == WorkMode.CONFIRMED_CREATE else "resume",
+        )
+        eg = AuthorizedMaestroEgress(client, vema_cfg=cfg).submit_work(authz)
+        resp = eg.raw if eg.raw else {
+            "ok": eg.ok,
+            "action": eg.action,
+            "state": eg.state or eg.reason,
+            "request_id": eg.request_id,
+            "session_ref": eg.session_ref,
+            "message": eg.text,
+        }
+        if not eg.ok and not eg.remote_work:
+            return ToolExecutionResult(
+                ok=False,
+                text=eg.text[:800],
+                reason=eg.reason,
+                selected_tool="maestro_work",
+                client_request_id=client_request_id,
+                tool_result_state=eg.reason or "rejected",
+            )
         if decision.binding is not None and ref:
             store.touch_validated(client_request_id=client_request_id)
         if bool(getattr(cfg, "smart_session_client", False)):

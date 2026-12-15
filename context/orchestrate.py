@@ -925,13 +925,44 @@ def _handle_maestro_delegation(
             filters: dict[str, Any] = {}
             if clarify_of:
                 filters["clarify_request_id"] = clarify_of
-            resp = client.work(
-                prompt=work_prompt,
-                client_request_id=client_request_id,
-                hints=hints or None,
-                session_ref=session_ref,
-                filters=filters or None,
+            from context.vema_authorized_egress import (
+                AuthorizedMaestroEgress,
+                AuthzContext,
+                WorkMode,
+                allow_authorized_work_for_tests,
             )
+
+            # Orchestrate tool path: require confirmed session_ref to resume;
+            # otherwise resolve-only (no silent create).
+            if session_ref:
+                mode = WorkMode.CONFIRMED_RESUME
+                prefer = "resume"
+            else:
+                # Fail closed: do not smart-create from orchestrate.
+                return (
+                    "Maestro work from orchestration requires a confirmed "
+                    "session_ref. No remote work was started."
+                )
+            authz = AuthzContext(
+                execute_allowed=True,
+                client_request_id=client_request_id,
+                operator_text=str(original_user_text or work_prompt or ""),
+                forward_prompt=str(work_prompt or original_user_text or ""),
+                mode=mode,
+                session_ref=session_ref,
+                prefer=prefer,
+            )
+            eg = AuthorizedMaestroEgress(client, vema_cfg=cfg).submit_work(authz)
+            resp = eg.raw if eg.raw else {
+                "ok": eg.ok,
+                "action": eg.action,
+                "state": eg.state,
+                "request_id": eg.request_id,
+                "session_ref": eg.session_ref,
+                "message": eg.text,
+            }
+            if not eg.ok:
+                return eg.text[:800]
             if bool(getattr(cfg, "smart_session_client", False)):
                 parsed = parse_maestro_work_response(resp)
                 if parsed.phase == "status_unavailable" or parsed.action == "status_unavailable":

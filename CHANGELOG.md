@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.0.129
+## 0.0.130
+
+- AuthorizedMaestroEgress: sole outbound Maestro work boundary (fail closed; no unsafe bypass flag).
+- Preview cannot remote-work; confirmed resume sends prefer=resume / resume_only.
+- Legacy answer_vema_query and orchestrate routed through the same gate.
+- Host English VEMA speech via SpeechScheduler / Qwen3-TTS; stale MQ speech drain addressed at speak time.
+- Faithful operator prompt forwarding for delegation.
+
+0.0.129
 
 - VEMA confirmation contract: no legacy unsafe `maestro_work` when `safe_session_continuity` is off.
 - Model `session_ref` / `force_create` removed from the effective work tool path; Python owns routing.

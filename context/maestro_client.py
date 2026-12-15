@@ -469,11 +469,11 @@ class HttpMaestroClient:
     ) -> dict[str, Any]:
         """POST /vema/v1/work (Maestro v0.6.35+ contract).
 
-        - Optional top-level ``session_ref`` (also mirrored into hints for compatibility).
-        - Do **not** inject ``hints.prefer`` here; prefer is a hard gate on Maestro.
-        - Clarification continue: empty/optional prompt + ``filters.clarify_request_id``
-          + selected ``session_ref`` + a **new** ``client_request_id``.
+        0.0.130: requires AuthorizedMaestroEgress token. No unsafe bypass flag.
         """
+        from context.vema_authorized_egress import assert_work_authorized
+
+        assert_work_authorized(source="HttpMaestroClient.work")
         body: dict[str, Any] = {
             "kind": "work",
             "prompt": prompt if prompt is not None else "",
@@ -500,8 +500,11 @@ class HttpMaestroClient:
     def create_task(self, payload: Mapping[str, Any]) -> str:
         """Explicit force-create → Maestro work with hints.prefer=create.
 
-        Ordinary semantic handoff must use ``work()`` without prefer.
+        0.0.130: requires AuthorizedMaestroEgress token. No unsafe bypass flag.
         """
+        from context.vema_authorized_egress import assert_work_authorized
+
+        assert_work_authorized(source="HttpMaestroClient.create_task")
         if _looks_like_envelope(payload):
             inner = payload.get("payload") if isinstance(payload.get("payload"), dict) else {}
             title = str(inner.get("title") or "")

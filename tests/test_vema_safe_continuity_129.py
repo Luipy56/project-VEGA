@@ -28,7 +28,7 @@ class SafeContinuity129Tests(unittest.TestCase):
     def test_version(self) -> None:
         from version import __version__
 
-        self.assertEqual(__version__, "0.0.129")
+        self.assertGreaterEqual(tuple(int(x) for x in __version__.split(".")), (0, 0, 129))
 
     def test_flag_off_blocks_work_no_legacy(self) -> None:
         from context.agent_local_tools import _tool_maestro_work

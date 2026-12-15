@@ -432,16 +432,39 @@ class CommandService:
         with self._lock:
             if self._active is not None:
                 iid = getattr(self._active, "interaction_id", "") or ""
-        routed = answer_vema_query(
-            text,
-            vema_config=cfg,
-            maestro=self._maestro() if cfg.enabled else None,
-            sanitize_client=self._vema_sanitize() if cfg.enabled else None,
-            buffer=self.context_buffer,
-            vema_raw=vema_raw,
-            context_raw=context_raw,
-            interaction_id=iid,
-        )
+        execute_allowed = False
+        with self._lock:
+            if self._active is not None:
+                execute_allowed = bool(
+                    getattr(self._active, "execute_allowed", False)
+                )
+        answer_vema_query._execute_allowed = execute_allowed  # type: ignore[attr-defined]
+        try:
+            routed = answer_vema_query(
+                text,
+                vema_config=cfg,
+                maestro=self._maestro() if cfg.enabled else None,
+                sanitize_client=self._vema_sanitize() if cfg.enabled else None,
+                buffer=self.context_buffer,
+                vema_raw=vema_raw,
+                context_raw=context_raw,
+                interaction_id=iid,
+            )
+        finally:
+            try:
+                delattr(answer_vema_query, "_execute_allowed")
+            except Exception:
+                pass
+        try:
+            from context.vema_speech import speak_vema_host_text
+
+            speak_vema_host_text(
+                str(getattr(routed, "text", "") or ""),
+                prompt_config=getattr(self.config, "raw", None),
+                user_text=text,
+            )
+        except Exception:
+            pass
         if not routed.matched:
             return None
         state = (getattr(routed, "outcome_state", None) or "").strip()
