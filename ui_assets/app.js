@@ -232,6 +232,9 @@
   let mqPollTimer = null;
   let enqueueInFlight = false;
   let mqBusy = false;
+  /** Authoritative active MQ request id from Python snapshot. */
+  let activeMqRequestId = null;
+  let lastQueueHasWork = false;
   let submitTimer = null;
   let lastEditAt = 0;
   let detailsOpen = false;
@@ -446,9 +449,14 @@
       // Keep Speaking fresher while amplitude is procedural.
       syncMascot();
     }
+    // Keep header status aligned with the active turn audio lifecycle.
+    if (pipelineActive && (lastQueueHasWork || activeMqRequestId)) {
+      if (next) setStatus("speaking", "Speaking");
+      else if (nextSynth) setStatus("processing", "Processing");
+    }
     // Do not stop the poll at the first playback gap while synth/queue remains
     // (that froze SYNTHESIZING after LLM busy cleared).
-    if (!pipelineActive && !busy) {
+    if (!pipelineActive && !busy && !lastQueueHasWork) {
       stopTtsPlaybackPoll();
     }
   }
@@ -658,16 +666,48 @@
     if (token !== responseGeneration) {
       return;
     }
+    const outcomeMqId =
+      outcome.mq_request_id != null
+        ? String(outcome.mq_request_id)
+        : outcome.request_id != null
+          ? String(outcome.request_id)
+          : null;
+    const sync = window.VegaMqGuiSync;
+    const speakingOrSynth = !!(mascotSpeakingLive || mascotTtsSynthesizing);
+    const allow = sync
+      ? sync.shouldApplyMqOutcome(activeMqRequestId, outcomeMqId, lastQueueHasWork)
+      : !(activeMqRequestId && outcomeMqId && outcomeMqId !== activeMqRequestId);
+    if (!allow) {
+      // Stale callback from a previous MQ turn — ignore.
+      return;
+    }
+    if (outcomeMqId) {
+      activeMqRequestId = outcomeMqId;
+    }
     const state = outcome.state || "Error";
     const badge = state === "Completed" ? "Success" : state;
     const badgeMap = { Idle: "Idle", Success: "Success", Completed: "Success", Preview: "Preview", Rejected: "Rejected", Error: "Error", Cancelled: "Cancelled" };
     els.resultBadge.textContent = badgeMap[badge] || badge;
     els.resultBadge.dataset.tone = toneForState(state);
-    if (state === "Error" || state === "Cancelled") {
-      setStatus(state, state);
-    } else {
-      setStatus("ready", "Ready");
-    }
+    const statusInfo = sync
+      ? sync.statusAfterOutcome(state, lastQueueHasWork, speakingOrSynth)
+      : {
+          key:
+            state === "Error" || state === "Cancelled"
+              ? String(state).toLowerCase()
+              : lastQueueHasWork || speakingOrSynth
+                ? "processing"
+                : "ready",
+          label:
+            state === "Error" || state === "Cancelled"
+              ? state
+              : lastQueueHasWork || speakingOrSynth
+                ? speakingOrSynth
+                  ? "Speaking"
+                  : "Processing"
+                : "Ready",
+        };
+    setStatus(statusInfo.key, statusInfo.label);
 
     const intentLabel = labelForIntent(outcome.intent);
     if (state === "Rejected" && !outcome.intent) {
@@ -754,6 +794,34 @@
   }
 
 
+
+  function queueHasWorkFromSnap(snap) {
+    if (!snap) return false;
+    return !!(snap.has_work || snap.busy || snap.active || (snap.pending_count > 0));
+  }
+
+  function presentActiveMqTurn(requestId, preview) {
+    // New dispatch: clear previous turn presentation and bind to this request.
+    activeMqRequestId = requestId ? String(requestId) : null;
+    if (!activeMqRequestId) return;
+    const gen = beginResponseGeneration();
+    setBusy(true);
+    setStatus("processing", "Processing");
+    els.resultBadge.textContent = "Processing";
+    els.resultBadge.dataset.tone = "warn";
+    els.resultAction.textContent = "Deciding…";
+    els.resultDetail.textContent = preview
+      ? `Active: ${preview}`
+      : "Asking Ollaya";
+    setResponsePanel("thinking", "Thinking…", "", gen);
+    startResponseProgressPoll(gen);
+    startTtsPlaybackPoll();
+    mascotOrchPhase = "thinking";
+    mascotResponsePhase = "processing";
+    mascotOutcomeState = null;
+    syncMascot();
+  }
+
   function applyQueueSnapshot(snap) {
     if (!els.queuePanel) return;
     const pending = (snap && snap.pending) || [];
@@ -809,8 +877,29 @@
         if (span) span.textContent = item.preview || item.text || item.request_id;
       });
     }
+    lastQueueHasWork = hasWork;
+    const nextActiveId = active && active.request_id ? String(active.request_id) : null;
+    const sync = window.VegaMqGuiSync;
+    const transition = sync
+      ? sync.activeTurnTransition(activeMqRequestId, nextActiveId)
+      : {
+          changed: nextActiveId !== activeMqRequestId,
+          activeId: nextActiveId,
+        };
+    if (transition.changed) {
+      if (transition.activeId) {
+        presentActiveMqTurn(
+          transition.activeId,
+          active && (active.preview || active.text)
+        );
+      } else {
+        activeMqRequestId = null;
+      }
+    }
     if (mqBusy || hasWork) setBusy(true);
-    else if (!speechBusy) setBusy(false);
+    else if (!speechBusy && !mascotSpeakingLive && !mascotTtsSynthesizing) {
+      setBusy(false);
+    }
     syncControls();
   }
 
@@ -843,11 +932,41 @@
           if (pack && pack.has_outcome && pack.outcome) {
             mqOutcomeSeq = Number(pack.seq || mqOutcomeSeq);
             const outcome = pack.outcome;
-            const gen = beginResponseGeneration();
-            lastAppliedGeneration = gen;
-            applyOutcome(outcome, gen);
-            startTtsPlaybackPoll();
-            if (!snap.busy && !(snap.pending_count > 0)) {
+            const outcomeMqId =
+              outcome.mq_request_id != null
+                ? String(outcome.mq_request_id)
+                : null;
+            const hasWork = queueHasWorkFromSnap(snap);
+            lastQueueHasWork = hasWork;
+            const sync = window.VegaMqGuiSync;
+            const allow = sync
+              ? sync.shouldApplyMqOutcome(
+                  activeMqRequestId,
+                  outcomeMqId,
+                  hasWork
+                )
+              : true;
+            if (allow) {
+              // Keep current generation if this outcome matches the active turn
+              // already presented; otherwise open a fresh generation.
+              let gen = responseGeneration;
+              if (
+                !outcomeMqId ||
+                !activeMqRequestId ||
+                outcomeMqId !== activeMqRequestId
+              ) {
+                gen = beginResponseGeneration();
+              }
+              lastAppliedGeneration = gen;
+              applyOutcome(outcome, gen);
+              startTtsPlaybackPoll();
+            }
+            if (
+              !hasWork &&
+              !speechBusy &&
+              !mascotSpeakingLive &&
+              !mascotTtsSynthesizing
+            ) {
               setBusy(false);
             }
           }
@@ -911,15 +1030,10 @@
       manualCommandDirty = false;
       applyQueueSnapshot(outcome.mq);
       if (outcome.started) {
-        setBusy(true);
-        setStatus("processing", "Processing");
-        els.resultBadge.textContent = "Processing";
-        els.resultBadge.dataset.tone = "warn";
-        els.resultAction.textContent = "Deciding…";
-        els.resultDetail.textContent = "Asking Ollaya";
-        const gen = beginResponseGeneration();
-        setResponsePanel("thinking", "Thinking…", "", gen);
-        startResponseProgressPoll(gen);
+        presentActiveMqTurn(
+          outcome.request_id || (outcome.mq && outcome.mq.active && outcome.mq.active.request_id),
+          text
+        );
       } else {
         setStatus("queued", "Queued");
         els.resultBadge.textContent = "Queued";

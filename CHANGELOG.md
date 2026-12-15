@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.125
+
+- GUI RESPONSE/status/mascot bind to the active Message Queue request id.
+- On dispatch, clear prior turn presentation and show Processing for the new active turn.
+- Ignore stale MQ outcome callbacks from previous request ids (screenshot: Charlie running, Bravo Completed).
+- Do not show Ready while queue work or TTS playback remains.
+- No changes to MQ FIFO scheduling or SpeechQueue drain / Qwen3-TTS.
+
 ## 0.0.124
 
 - P0: Message Queue waited with bare `tts_enabled()` (no config) -> always `skipped` while TTS still played.
