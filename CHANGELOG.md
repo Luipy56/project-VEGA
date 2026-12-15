@@ -1,6 +1,21 @@
-## 0.0.107
+## [0.0.108] — 2026-12-15
 
-- Conversational UX: English-only spoken-first replies, contextual acks, TTS utterance sanitize, opt-in TTS debug traces, mascot synthesizing state.
+### Changed
+- Promote corrective conversational UX line to real macOS app (leave Preview channel).
+- English-only spoken-first contract, literal `Say` routing, numeric digit readback.
+- Qwen3.5 thinking separated via native Ollama `think=false` + structural tag FSM.
+- Speech completeness: cross-pop phrase hold, forced final remainder, soft budget headroom.
+- Language-policy retry is tool-less and side-effect safe; no canned English replace.
+
+### Notes
+- Continues from 0.0.107 Preview corrective work (`wt/corrective-107-ux`).
+- Stable marker for previous release: git tag `v0.0.106`.
+
+## [0.0.107] — 2026-12-15 (Preview corrective)
+
+- Conversational UX Preview line: English-only spoken-first replies, contextual acks, TTS utterance sanitize, opt-in TTS debug traces, mascot synthesizing state.
+
+# Changelog
 
 # Changelog
 
