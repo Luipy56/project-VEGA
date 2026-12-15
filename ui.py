@@ -815,7 +815,7 @@ class VegaApi:
         try:
             from listen.listening_gate import get_listening_gate
 
-            gate = get_listening_gate().snapshot()
+            gate = get_listening_gate().diagnostics()
             turn_open = bool(gate.get("turn_open") or gate.get("active"))
         except Exception:
             turn_open = False

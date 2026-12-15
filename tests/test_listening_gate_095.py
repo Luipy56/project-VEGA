@@ -123,10 +123,10 @@ class ListeningGate095Tests(unittest.TestCase):
         backend = FakeBackend(delay_s=0.01)
         q = SpeechQueue(backend=backend)
         q.enqueue(SpeechItem(text="Done.", kind="final", conversation_id="c", epoch=0))
-        time.sleep(0.05)
-        q.mark_speech_turn_complete(reason="test")
-        # Contaminate session during/after speak.
+        time.sleep(0.02)
+        # Contaminate while the speaking turn is still open (audio/gate active).
         self.gate.note_recognition_session(9)
+        q.mark_speech_turn_complete(reason="test")
         time.sleep(0.15)
         self._final("VEGA pending after say exit", session_id=9)
         self.assertEqual(self.commands, [])
