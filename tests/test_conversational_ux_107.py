@@ -273,6 +273,80 @@ class LanguageRetrySafetyTests(unittest.TestCase):
 
 
 
+
+class ThinkingSeparationTests(unittest.TestCase):
+    def test_filters_think_tags_split_across_chunks(self) -> None:
+        from context.thinking_sep import ThinkingStreamFilter
+
+        filt = ThinkingStreamFilter()
+        # Split closing tag across chunks.
+        self.assertEqual(filt.push("<thi"), "")
+        self.assertEqual(filt.push("nk>secret"), "")
+        self.assertEqual(filt.push(" draft</thi"), "")
+        visible = filt.push("nk>Hello there.")
+        visible += filt.finish()
+        self.assertIn("Hello there.", visible)
+        self.assertNotIn("secret", visible)
+        self.assertNotIn("think", visible.casefold())
+
+    def test_extract_visible_dedupes_repeated_answer(self) -> None:
+        from context.thinking_sep import extract_visible_answer
+
+        ans = (
+            "Hi! That is a casual way to ask how I am doing. "
+            "I am VEGA, your local voice assistant."
+        )
+        raw = f"{ans}\n</think>\n\n{ans}"
+        out = extract_visible_answer(raw)
+        self.assertEqual(out.count("I am VEGA"), 1)
+        self.assertNotIn("</think>", out)
+
+    def test_turn_completed_replaces_dirty_stream(self) -> None:
+        from context.response_events import (
+            KIND_TEXT_DELTA,
+            KIND_TURN_COMPLETED,
+            KIND_TURN_STARTED,
+            begin_stream,
+            end_stream,
+            get_stream_snapshot,
+            publish,
+            ResponseEvent,
+        )
+
+        begin_stream(conversation_id="c-think", turn_id="t1", epoch=1)
+        publish(
+            ResponseEvent(
+                kind=KIND_TURN_STARTED,
+                conversation_id="c-think",
+                turn_id="t1",
+                epoch=1,
+            )
+        )
+        publish(
+            ResponseEvent(
+                kind=KIND_TEXT_DELTA,
+                conversation_id="c-think",
+                turn_id="t1",
+                epoch=1,
+                text="DRAFT</think>\n\nHi!",
+            )
+        )
+        publish(
+            ResponseEvent(
+                kind=KIND_TURN_COMPLETED,
+                conversation_id="c-think",
+                turn_id="t1",
+                epoch=1,
+                text="Hi! How can I help you today?",
+            )
+        )
+        snap = get_stream_snapshot()
+        self.assertEqual(snap.get("streamed_text"), "Hi! How can I help you today?")
+        self.assertEqual(snap.get("display_text"), "Hi! How can I help you today?")
+        self.assertNotIn("</think>", snap.get("streamed_text") or "")
+        end_stream()
+
+
 class LiteralSayTests(unittest.TestCase):
     def test_parse_say_hi_yoel(self) -> None:
         from context.literal_say import format_literal_say, parse_literal_say

@@ -233,8 +233,9 @@ def publish(event: ResponseEvent, *, on_event: EventCallback | None = None) -> b
             _state.phase = "finalizing"
             _state.active = False
             if event.text:
-                if not _state.streamed_text:
-                    _state.streamed_text = event.text
+                # Accepted final answer owns display - do not keep a dirty stream
+                # that may contain duplicated or thinking-tagged fragments.
+                _state.streamed_text = event.text
                 _state.display_text = event.text
         elif kind in {KIND_TURN_CANCELLED, KIND_TURN_FAILED}:
             _state.phase = "failed" if kind == KIND_TURN_FAILED else "cancelled"

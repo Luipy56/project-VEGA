@@ -236,7 +236,9 @@ def _voice_num_predict(user_text: str) -> int | None:
     """Soft generation budget for spoken defaults. None = no soft cap."""
     if _wants_long_form(user_text):
         return None
-    return 220
+    # Keep headroom for short spoken answers. Native think=false is preferred;
+    # this budget must not truncate a complete greeting mid-sentence.
+    return 360
 
 
 def _build_agent(cfg: PydanticAIConfig) -> Any:
@@ -255,8 +257,20 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
     model = OllamaModel(
         cfg.model,
         provider=OllamaProvider(base_url=cfg.base_url),
-        settings={"extra_body": {"options": {"num_ctx": int(cfg.num_ctx)}}},
+        settings={
+            "thinking": False,
+            "extra_body": {
+                "think": False,
+                "options": {"num_ctx": int(cfg.num_ctx)},
+            },
+        },
     )
+    try:
+        from context.ollama_think_off import install_ollama_think_off
+
+        install_ollama_think_off(model.client)
+    except Exception:
+        pass
     agent: Agent[VegaDeps, str] = Agent(
         model,
         instructions=_load_instructions(),
@@ -762,16 +776,31 @@ def _cancel_requested(cancel_event: Any | None) -> bool:
 
 
 def _text_chunk_from_stream_event(event: Any) -> str:
-    """Visible assistant text only. Ignore thinking / tool internals."""
-    from pydantic_ai.messages import PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
+    """Visible assistant text only. Ignore thinking / tool internals.
+
+    ThinkingPart / ThinkingPartDelta are never returned. Text parts still pass
+    through a structural thinking-tag filter at publish time.
+    """
+    from pydantic_ai.messages import (
+        PartDeltaEvent,
+        PartStartEvent,
+        TextPart,
+        TextPartDelta,
+        ThinkingPart,
+        ThinkingPartDelta,
+    )
 
     if isinstance(event, PartStartEvent):
         part = getattr(event, "part", None)
+        if isinstance(part, ThinkingPart) or getattr(part, "part_kind", "") == "thinking":
+            return ""
         if isinstance(part, TextPart) or getattr(part, "part_kind", "") == "text":
             return str(getattr(part, "content", "") or "")
         return ""
     if isinstance(event, PartDeltaEvent):
         delta = getattr(event, "delta", None)
+        if isinstance(delta, ThinkingPartDelta) or getattr(delta, "part_delta_kind", "") == "thinking":
+            return ""
         if isinstance(delta, TextPartDelta):
             return str(getattr(delta, "content_delta", "") or "")
         if delta is not None and getattr(delta, "part_delta_kind", "") == "text":
@@ -813,14 +842,16 @@ def _run_pydantic_stream(
     run_kwargs = dict(run_kwargs)
     run_kwargs["cancellation_token"] = token
     soft = _voice_num_predict(cleaned)
+    extra = dict(run_kwargs.get("model_settings") or {})
+    extra.setdefault("thinking", False)
+    body = dict(extra.get("extra_body") or {})
+    body["think"] = False
+    options = dict(body.get("options") or {})
     if soft is not None:
-        extra = dict(run_kwargs.get("model_settings") or {})
-        body = dict(extra.get("extra_body") or {})
-        options = dict(body.get("options") or {})
         options.setdefault("num_predict", int(soft))
-        body["options"] = options
-        extra["extra_body"] = body
-        run_kwargs["model_settings"] = extra
+    body["options"] = options
+    extra["extra_body"] = body
+    run_kwargs["model_settings"] = extra
 
     def _publish_authorized(chunk: str) -> None:
         if not chunk:
@@ -846,8 +877,11 @@ def _run_pydantic_stream(
                 speech._enqueue(sentence, "fragment")
 
     async def _consume() -> tuple[Any, str, bool, dict[str, Any]]:
+        from context.thinking_sep import ThinkingStreamFilter
+
         result_holder: list[Any] = []
         cancelled = False
+        think_filter = ThinkingStreamFilter()
         async with agent.run_stream_events(cleaned, **run_kwargs) as stream:
             async for event in stream:
                 if _cancel_requested(cancel_event):
@@ -882,6 +916,9 @@ def _run_pydantic_stream(
                         )
                     continue
                 chunk = _text_chunk_from_stream_event(event)
+                if chunk:
+                    # Drop structural thinking regions even if misrouted into TextPart.
+                    chunk = think_filter.push(chunk)
                 if chunk:
                     if speech is not None:
                         authorized = bool(speech.safe.final_active)
@@ -1514,6 +1551,28 @@ def orchestrate_pydantic_ai_query(
         )
 
     model_text = str(result.output or "")
+    # Structural thinking separation on the graph final (defense in depth).
+    from context.thinking_sep import extract_visible_answer
+
+    cleaned_out = extract_visible_answer(model_text)
+    if cleaned_out != model_text:
+        log_event(
+            "pydantic_ai",
+            "pydantic_ai.thinking_separated",
+            level="INFO",
+            raw_len=len(model_text),
+            visible_len=len(cleaned_out),
+        )
+        model_text = cleaned_out
+    if not model_text.strip():
+        log_event(
+            "pydantic_ai",
+            "pydantic_ai.empty_visible_answer",
+            level="WARNING",
+        )
+        model_text = (
+            "I could not produce a complete spoken answer. Please ask again."
+        )
     # Validate English contract before final speech. Never canned-replace as success.
     from context.output_policy import (
         assistant_output_language,
