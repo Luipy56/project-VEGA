@@ -950,6 +950,9 @@ class VegaApi:
             "dry_run": bool(cfg.dry_run),
             "ollama_model": str(cfg.ollama_model),
             "transport": str(cfg.transport),
+            # Effective runtime flag (config.toml ⊕ config.local.toml merge).
+            "safe_session_continuity": bool(cfg.safe_session_continuity),
+            "smart_session_client": bool(cfg.smart_session_client),
         }
 
     def _invalidate_vema_clients(self) -> None:

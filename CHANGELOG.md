@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.129
+
+- VEMA confirmation contract: no legacy unsafe `maestro_work` when `safe_session_continuity` is off.
+- Model `session_ref` / `force_create` removed from the effective work tool path; Python owns routing.
+- Read-only resolve → confirm → execute; host English speakable text for confirm/ack.
+- Faithful operator prompt forwarding; `need_confirm` does not mark the turn as delegated.
+- Expose effective `safe_session_continuity` in VEMA settings (runtime merge).
+
+
 ## 0.0.128
 
 - Safe VEMA session continuity (feature flag `safe_session_continuity`, default **off**).

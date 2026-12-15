@@ -35,7 +35,7 @@ class SafeContinuity128Tests(unittest.TestCase):
         self.assertFalse(cfg.safe_session_continuity)
         from version import __version__
 
-        self.assertEqual(__version__, "0.0.128")
+        self.assertGreaterEqual(tuple(int(x) for x in __version__.split(".")), (0, 0, 128))
 
     def test_sanitize_strips_model_routing(self) -> None:
         s = sanitize_model_work_args(
