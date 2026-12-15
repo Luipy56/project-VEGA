@@ -1,108 +1,118 @@
-"""Operator sequence: ambient buffer fill then Manual Run context ask.
-
-Ambient lines are captured without routing (Always Listening / direct append).
-Manual Run does **not** require a wake word (LLM-first FEAT 1302).
-"""
+"""Operator sequence: ambient buffer + wake/manual ask without requiring wake for buffer."""
 
 from __future__ import annotations
 
+import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
-
-from context.buffer import ContextConfig, TemporalBuffer
-from context.intent_route import GENERAL_INTENT
-from context.llm_response import STATUS_COMPLETE, LlmResponse
-from context.ollama_client import StructuredChatResult
-from context.router import is_context_query
-from listen.wake import extract_command
-from main import CommandService, load_config
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from context.buffer import ContextConfig, TemporalBuffer  # noqa: E402
+from context.intent_route import ROUTE_LLM  # noqa: E402
+from context.orchestrate import OrchestrationResult  # noqa: E402
+from main import CommandService, load_config  # noqa: E402
 
 
-def _manual_run(service, text: str) -> dict:
-    """Mirror ui.submit Manual Run: optional wake strip, then process_text."""
-    wake = extract_command(text)
-    if wake.reason in {"wake_only", "too_short", "empty"}:
-        return {"state": "Rejected", "intent": None, "result": wake.reason}
-    command = wake.command if wake.activated and wake.command else text
-    handle = service.begin_request(execute_allowed=False)
-    assert handle is not None
-    outcome = service.process_text(command, handle, execute_now=lambda: False)
-    service.clear_active(handle)
-    if not is_context_query(command) and getattr(outcome, "intent", None) != GENERAL_INTENT:
-        service.note_user_utterance(command, engine="typed")
-    return {
-        "state": outcome.state,
-        "intent": outcome.intent,
-        "result": outcome.result_text or "",
-    }
+def _orch_ok(text: str) -> OrchestrationResult:
+    return OrchestrationResult(
+        ok=True,
+        text=text,
+        reason="ok",
+        iterations=1,
+        status="complete",
+        elapsed_ms=1.0,
+        phases=("thinking",),
+        prompt_version="pydantic_ai",
+    )
 
 
 class OperatorSequenceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.buf = TemporalBuffer(ContextConfig(enabled=True, hard_gap_seconds=120.0))
+        self.service = CommandService(load_config(ROOT / "config.toml"))
+        self.client = MagicMock()
+        self.service.attach_context(self.buf, ollama_client=self.client)
+
     def test_exact_phrases_feed_context_ask(self) -> None:
-        cfg = load_config(ROOT / "config.toml")
-        raw = dict(cfg.raw.get("context") or {})
-        raw["enabled"] = True
-        buf = TemporalBuffer(ContextConfig.from_mapping(raw))
-        client = MagicMock()
-        client.chat_structured.return_value = StructuredChatResult(
-            ok=True,
-            response=LlmResponse(
-                status=STATUS_COMPLETE,
-                answer="Hablabas de leer algo y decir 3030, luego Buah, Sí, No sé y Uy.",
-            ),
-            reason="ok",
-            text="Hablabas de leer algo y decir 3030, luego Buah, Sí, No sé y Uy.",
+        self.buf.append("exact phrase alpha about the redmine outage", engine="apple")
+        self.buf.append("exact phrase beta rollback checklist", engine="apple")
+        handle = self.service.begin_request(execute_allowed=True)
+        assert handle is not None
+        decision = MagicMock(
+            status="rejected",
+            intent=None,
+            model_score=0.1,
+            confidence=0.1,
+            reason="unknown",
+            decide_ms=1.0,
+            server_eval_ms=None,
             raw={},
-            elapsed_ms=10.0,
-            parse=None,
         )
-        service = CommandService(cfg)
-        service.attach_context(buf, ollama_client=client)
 
-        # Ambient capture (no routing) — Always Listening without wake.
-        for p in ("Si lees esto, di 3030", "Buah", "Sí", "No sé", "Uy..."):
-            buf.append(p, engine="typed")
+        def _orch(buffer, query, **kwargs):
+            texts = [f.text for f in buffer.list()]
+            self.assertTrue(any("alpha" in t for t in texts))
+            self.assertTrue(any("beta" in t for t in texts))
+            return _orch_ok("You mentioned alpha outage and beta rollback.")
 
-        # Manual Run: wake optional.
-        last = _manual_run(service, "de qué estabamos hablando?")
-        self.assertEqual(last["state"], "Completed")
-        self.assertEqual(last["intent"], GENERAL_INTENT)
-        self.assertIn("3030", " ".join(f.text for f in buf.list()))
-        self.assertIn("Buah", " ".join(f.text for f in buf.list()))
-        self.assertTrue(client.chat_structured.called)
-        args, kwargs = client.chat_structured.call_args
-        user = ""
-        if args:
-            user = args[0][0]["content"] if args[0] else ""
-        if not user and kwargs:
-            msgs = kwargs.get("messages") or []
-            user = msgs[0]["content"] if msgs else ""
-        if not user and kwargs:
-            user = str(kwargs.get("user") or kwargs.get("prompt") or "")
-        self.assertIn("3030", user)
-        self.assertIn("Buah", user)
+        with patch.object(self.service.client, "decide", return_value=decision):
+            with patch("main.dispatch") as dispatch_mock:
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    side_effect=_orch,
+                ) as orch_mock:
+                    outcome = self.service.process_text(
+                        "what was I saying",
+                        handle,
+                        execute_now=lambda: True,
+                    )
+        self.service.clear_active(handle)
+        self.assertEqual(outcome.route, ROUTE_LLM)
+        self.assertFalse(outcome.executed)
+        dispatch_mock.assert_not_called()
+        orch_mock.assert_called_once()
+        self.client.chat_structured.assert_not_called()
 
     def test_manual_run_without_wake_routes(self) -> None:
-        cfg = load_config(ROOT / "config.toml")
-        service = CommandService(cfg)
-        client = MagicMock()
-        client.chat_structured.return_value = StructuredChatResult(
-            ok=True,
-            response=LlmResponse(status=STATUS_COMPLETE, answer="A short hello."),
-            reason="ok",
-            text="A short hello.",
+        self.buf.append("manual ambient note about phase gates", engine="apple")
+        handle = self.service.begin_request(execute_allowed=True)
+        assert handle is not None
+        decision = MagicMock(
+            status="rejected",
+            intent=None,
+            model_score=0.1,
+            confidence=0.1,
+            reason="unknown",
+            decide_ms=1.0,
+            server_eval_ms=None,
             raw={},
-            elapsed_ms=5.0,
-            parse=None,
         )
-        service.attach_context(None, ollama_client=client)
-        got = _manual_run(service, "hello there")
-        self.assertEqual(got["state"], "Completed")
-        self.assertEqual(got["intent"], GENERAL_INTENT)
-        self.assertTrue(client.chat_structured.called)
+
+        def _orch(buffer, query, **kwargs):
+            self.assertTrue(any("phase gates" in f.text for f in buffer.list()))
+            return _orch_ok("Phase gates were in the ambient notes.")
+
+        with patch.object(self.service.client, "decide", return_value=decision):
+            with patch("main.dispatch") as dispatch_mock:
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    side_effect=_orch,
+                ) as orch_mock:
+                    outcome = self.service.process_text(
+                        "catch me up",
+                        handle,
+                        execute_now=lambda: True,
+                    )
+        self.service.clear_active(handle)
+        self.assertEqual(outcome.route, ROUTE_LLM)
+        self.assertFalse(outcome.executed)
+        dispatch_mock.assert_not_called()
+        orch_mock.assert_called_once()
+        self.client.chat_structured.assert_not_called()
 
 
 if __name__ == "__main__":

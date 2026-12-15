@@ -38,11 +38,15 @@ class ResponseEvent:
         return asdict(self)
 
 
-def cheap_acknowledgement(user_text: str) -> str:
-    """Deterministic activity line. Not a tool claim."""
+TOOL_PROGRESS_ACK = "I'll check that, sir."
+
+
+def should_speak_acknowledgement(user_text: str, *, tool_seen: bool = False) -> bool:
+    """Speak an ack only when a longer / tool-bound wait is likely."""
+    if tool_seen:
+        return True
     low = (user_text or "").casefold()
-    # Maestro-bound intent only. Avoid words like bare "check" / "project".
-    maestro_cues = (
+    wait_cues = (
         "investigate",
         "look into",
         "maestro",
@@ -54,12 +58,48 @@ def cheap_acknowledgement(user_text: str) -> str:
         "investigation finished",
         "request status",
         "maestro session",
+        "check my mac",
+        "temperature",
+        "status of",
+        "diagnose",
     )
-    if any(cue in low for cue in maestro_cues):
+    return any(cue in low for cue in wait_cues)
+
+
+def cheap_acknowledgement(user_text: str, *, tool_seen: bool = False) -> str:
+    """Deterministic English activity line. Empty means skip spoken ack.
+
+    Progressive tool interventions (0.0.113): one generic phrase after a real
+    tool start. Simple factual questions return "" so the answer is first audio.
+    """
+    if tool_seen:
+        return TOOL_PROGRESS_ACK
+    if not should_speak_acknowledgement(user_text, tool_seen=False):
+        return ""
+    # Pre-tool grace path kept for Maestro/wait cues only (no tool claim yet).
+    low = (user_text or "").casefold()
+    if any(
+        cue in low
+        for cue in (
+            "investigate",
+            "look into",
+            "maestro",
+            "what is happening with",
+            "what's happening with",
+            "whats happening with",
+            "has that investigation",
+            "has the investigation",
+            "investigation finished",
+            "request status",
+            "maestro session",
+        )
+    ):
         return "I'll check that with Maestro."
-    if any(w in low for w in ("explain", "what is", "why ", "how ")):
-        return "Let me explain."
-    return "On it."
+    if "temperature" in low or "how hot" in low or "cpu" in low:
+        return "Checking your Mac's status."
+    if "diagnose" in low or "status of" in low or "check my mac" in low:
+        return "I'll look into that."
+    return "One moment."
 
 
 @dataclass
@@ -199,8 +239,9 @@ def publish(event: ResponseEvent, *, on_event: EventCallback | None = None) -> b
             _state.phase = "finalizing"
             _state.active = False
             if event.text:
-                if not _state.streamed_text:
-                    _state.streamed_text = event.text
+                # Accepted final answer owns display - do not keep a dirty stream
+                # that may contain duplicated or thinking-tagged fragments.
+                _state.streamed_text = event.text
                 _state.display_text = event.text
         elif kind in {KIND_TURN_CANCELLED, KIND_TURN_FAILED}:
             _state.phase = "failed" if kind == KIND_TURN_FAILED else "cancelled"

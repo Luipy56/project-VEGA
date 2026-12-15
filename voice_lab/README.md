@@ -22,3 +22,8 @@ When disabled, VEGA must not import MLX/RVC.
 ## Recommendation
 
 See `docs/REPORT.json`: keep as Voice Lab; do not default-enable until human speaker listen and Qwen-resident latency are accepted.
+
+
+## Production adapter (0.0.103)
+
+See `docs/tts_rvc_103.md` on branch `wt/rvc-0.0.103`. Opt-in `[tts_rvc]`; English RVC only.

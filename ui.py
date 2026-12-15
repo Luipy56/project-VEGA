@@ -348,16 +348,34 @@ class VegaApi:
         with self._lock:
             handle = self.service.begin_request(execute_allowed=bool(execute))
             if handle is None:
-                return {
-                    "state": "Error",
-                    "transcript": text,
-                    "intent": None,
-                    "model_score": None,
-                    "result_text": "Another request is active",
-                    "decide_ms": 0.0,
-                    "tool_ms": 0.0,
-                    "details_json": "—",
-                }
+                # Typed RUN must interrupt prior speech/LLM immediately (same as voice preempt).
+                log_event(
+                    "ui",
+                    "submit.preempt",
+                    level="INFO",
+                    command_len=len(command),
+                )
+                try:
+                    self.service.cancel()
+                    self.speech.cancel()
+                except Exception:
+                    pass
+                stuck = self._active_handle
+                if stuck is not None:
+                    self.service.clear_active(stuck)
+                    self._active_handle = None
+                handle = self.service.begin_request(execute_allowed=bool(execute))
+                if handle is None:
+                    return {
+                        "state": "Error",
+                        "transcript": text,
+                        "intent": None,
+                        "model_score": None,
+                        "result_text": "Another request is active",
+                        "decide_ms": 0.0,
+                        "tool_ms": 0.0,
+                        "details_json": "—",
+                    }
             self._active_handle = handle
 
         try:
@@ -797,22 +815,43 @@ class VegaApi:
         try:
             from listen.listening_gate import get_listening_gate
 
-            gate = get_listening_gate().snapshot()
+            gate = get_listening_gate().diagnostics()
             turn_open = bool(gate.get("turn_open") or gate.get("active"))
         except Exception:
             turn_open = False
         speaking = bool(snap.get("speaking"))
         queued = int(snap.get("queued") or 0)
-        # Keep Speaking geometry for the whole assistant turn (incl. gaps
-        # between sentence chunks), not only while `say` holds the process.
-        active = bool(snap.get("active")) or (enabled and turn_open)
+        phase = str(snap.get("phase") or "idle")
+        pending_synth = int(snap.get("pending_synth") or 0)
+        epoch = int(snap.get("epoch") or 0)
+        # ListeningGate turn_open is NOT mascot activity.
+        audible = bool(enabled and phase == "speaking")
+        preparing = bool(
+            enabled
+            and not audible
+            and (
+                phase == "synthesizing"
+                or pending_synth > 0
+                or (queued > 0 and phase in {"queued", "synthesizing"})
+            )
+        )
+        pipeline_active = bool(
+            enabled and (audible or preparing or queued > 0 or speaking)
+        )
         return {
             "enabled": enabled,
             "speaking": speaking,
             "queued": queued,
+            "pending_synth": pending_synth,
+            "synthesizing": preparing,
+            "phase": phase,
+            "epoch": epoch,
             "turn_open": turn_open,
-            "active": active,
-            "speaking_playback": bool(enabled and active),
+            # Speech pipeline only (mascot). Gate remains separate.
+            "active": pipeline_active,
+            "speaking_playback": audible,
+            "assistant_turn_active": bool(snap.get("assistant_turn_active")),
+            "speech_turn_complete": bool(snap.get("speech_turn_complete")),
         }
 
     def get_tts_settings(self) -> dict[str, Any]:

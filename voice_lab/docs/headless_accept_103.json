@@ -1,0 +1,51 @@
+{
+  "version": "0.0.103",
+  "cwd": "/Users/luipy/Repos/project-VEGA-wt-rvc-integrate",
+  "checks": {
+    "voice_a_baseline": "PASS",
+    "lang_detect": "PASS",
+    "factory_rvc": "PASS",
+    "english_rvc": "PASS",
+    "spanish_native": "PASS",
+    "cancel": "PASS",
+    "disable_restores_say": "PASS",
+    "disabled_speak": "PASS"
+  },
+  "rvc_enabled_env": true,
+  "rvc_cfg": {
+    "index_rate": 0.5,
+    "protect": 0.5,
+    "filter_radius": 3,
+    "pitch": 0,
+    "voice_en_source": "Daniel",
+    "fp16": true
+  },
+  "lang_detect": {
+    "hola": "es",
+    "explica": "es",
+    "en": "en"
+  },
+  "backend": "doom_vega_rvc",
+  "en": {
+    "ok": true,
+    "path": "rvc_en",
+    "error": null,
+    "wall_s": 4.266,
+    "convert_s": 0.36540608399081975,
+    "load_s": 0.2232294169953093
+  },
+  "es": {
+    "hola_ok": true,
+    "hola_path": "say_es",
+    "explica_ok": true,
+    "explica_path": "say_es"
+  },
+  "cancel": {
+    "ok_returned": false,
+    "wall_s": 0.236,
+    "path": "say_es"
+  },
+  "disabled_backend": "macos_say",
+  "disabled_speak": true,
+  "result": "PASS"
+}

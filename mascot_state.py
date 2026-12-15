@@ -14,6 +14,7 @@ from typing import Any
 STATE_IDLE = "idle"
 STATE_LISTENING = "listening"
 STATE_THINKING = "thinking"
+STATE_SYNTHESIZING = "synthesizing"
 STATE_SPEAKING = "speaking"
 
 # Operational / variant states (derived geometries).
@@ -29,6 +30,7 @@ _PRIORITY: dict[str, int] = {
     STATE_ERROR: 100,
     STATE_SUCCESS: 90,
     STATE_SPEAKING: 80,
+    STATE_SYNTHESIZING: 75,
     STATE_EXECUTING: 70,
     STATE_DELEGATING: 60,
     STATE_THINKING: 50,
@@ -76,6 +78,7 @@ class MascotSignals:
     outcome_state: str | None = None
     executed: bool = False
     speaking_playback: bool = False
+    tts_synthesizing: bool = False
     muted: bool = False
     force_state: str | None = None
     transient: str | None = None  # "success" | "error" | None
@@ -107,6 +110,10 @@ def resolve_mascot_state(signals: MascotSignals | dict[str, Any]) -> str:
             outcome_state=_norm(signals.get("outcome_state")) or None,
             executed=bool(signals.get("executed", False)),
             speaking_playback=bool(signals.get("speaking_playback", False)),
+            tts_synthesizing=bool(
+                signals.get("tts_synthesizing", False)
+                or signals.get("synthesizing", False)
+            ),
             muted=bool(signals.get("muted", False)),
             force_state=_norm(signals.get("force_state")) or None,
             transient=_norm(signals.get("transient")) or None,
@@ -127,8 +134,11 @@ def resolve_mascot_state(signals: MascotSignals | dict[str, Any]) -> str:
     elif outcome in {"completed", "success"} and signals.executed:
         candidates.append(STATE_SUCCESS)
 
+    # Actual playback always outranks overlapping synthesis (prefetch of N+1).
     if signals.speaking_playback:
         candidates.append(STATE_SPEAKING)
+    elif signals.tts_synthesizing:
+        candidates.append(STATE_SYNTHESIZING)
 
     orch = signals.orch_phase or ""
     resp = signals.response_phase or ""
@@ -199,6 +209,7 @@ def visual_brightness(
         STATE_MUTED: 0.38,
         STATE_LISTENING: 0.96,
         STATE_THINKING: 0.92,
+        STATE_SYNTHESIZING: 0.95,
         STATE_SPEAKING: 0.98,
         STATE_EXECUTING: 1.0,
         STATE_DELEGATING: 0.88,

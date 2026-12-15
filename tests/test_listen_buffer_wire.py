@@ -7,11 +7,13 @@ import unittest
 from unittest import mock
 
 from context import ContextConfig, TemporalBuffer
+from listen.listening_gate import reset_listening_gate_for_tests
 from listen.manager import AlwaysListenManager
 
 
 class ListenBufferWireTests(unittest.TestCase):
     def setUp(self) -> None:
+        reset_listening_gate_for_tests()
         self.clock = {"t": 1_000.0}
 
         def _now() -> float:

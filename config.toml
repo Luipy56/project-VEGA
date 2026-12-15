@@ -14,6 +14,13 @@ score_temperature = 0.7
 step_percent = 10
 
 [ui]
+# Assistant spoken+typed replies (en default). User STT may stay Spanish.
+assistant_language = "en"
+companion_y = 243
+companion_x = 655
+presentation_mode = "interaction"
+interaction_y = 181
+interaction_x = 516
 window_width = 480
 window_height = 620
 window_height_details = 740
@@ -133,11 +140,44 @@ voice_en = "Samantha"
 voice_es = "Mónica"
 # rate = 175
 # Spoken budget for long answers (no second LLM summarizer).
-max_spoken_sentences = 4
-max_spoken_chars = 480
+max_spoken_sentences = 12
+max_spoken_chars = 1600
 
 # Experimental DOOM VEGA RVC (Voice Lab). Off by default. Weights not in git.
+# English only when enabled; Spanish always uses native macOS say.
+# Env override: VEGA_TTS_RVC=1|0
 [tts_rvc]
 enabled = false
-# model_dir is outside the repo on homemac:
-# model_dir = "~/Library/Caches/vega-voice-lab/models/Vega_unpacked"
+voice_en_source = "Daniel"
+# Prosody B (approved): English say→RVC source rate only. Spanish ignores this.
+say_rate_en = 160
+pitch = 0
+index_rate = 0.5
+protect = 0.5
+filter_radius = 3
+f0_method = "rmvpe"
+fp16 = true
+keep_warm = true
+# Paths default to ~/Library/Caches/vega-voice-lab/ (override only if needed):
+# model_path = "~/Library/Caches/vega-voice-lab/models/Vega_unpacked/Vega.pth"
+# index_path = "~/Library/Caches/vega-voice-lab/models/Vega_unpacked/added_IVF694_Flat_nprobe_1_Vega_v2.index"
+# rvc_root = "~/Library/Caches/vega-voice-lab/rvc-mlx-realtime"
+
+# Experimental native Qwen3-TTS (Voice Lab). Off by default. Weights not in git.
+# English only when enabled; Spanish always uses native macOS say.
+# Takes priority over [tts_rvc] when both are enabled (do not warm both).
+# Env override: VEGA_TTS_QWEN3=1|0
+[tts_qwen3]
+enabled = false
+model_id = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
+# 0.0.108: approved Reference B (excerpt_01b_v1). Do not use excerpt_03.
+# Original excerpt_01 preserved for rollback / stable 0.0.106.
+ref_audio = "~/Library/Caches/vega-voice-lab/refs/excerpt_01b_v1.wav"
+ref_text_path = "~/Library/Caches/vega-voice-lab/refs/excerpt_01b_v1.txt"
+# python_path = "~/Library/Caches/vega-voice-lab/qwen3-tts/env/.venv/bin/python"
+temperature = 0.3
+repetition_penalty = 1.3
+keep_warm = true
+idle_unload_s = 120
+fallback_rvc = true
+

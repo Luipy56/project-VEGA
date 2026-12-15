@@ -4,6 +4,14 @@ All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]
 
+## [0.0.116] — 2026-12-15
+
+### Changed
+- Merge `wt/corrective-107-ux` (speech / TTS / progressive tool acks through 0.0.113) into `main` with GUI 3.0 Liquid Minimal (0.0.114-0.0.115). Single canonical line going forward.
+
+### Notes
+- Live app should run from this tree / a fresh 0.0.116 release dump, not the old 0.0.113 dump alone.
+
 ## [0.0.115] — 2026-12-15
 
 ### Changed
@@ -23,6 +31,127 @@ All notable changes to Project VEGA are documented here.
 
 ### Fixed
 - TOML `[ui]` prefs writer repairs glued section headers and merges duplicate `[ui]` blocks before patching.
+
+## [0.0.113] — 2026-12-15
+
+### Changed
+- Progressive tool interventions: after a verified long-running tool start, speak one generic English acknowledgment (`I'll check that, sir.`) with no extra LLM call.
+- Fast tools (complete before `min_tool_ack_ms`) discard the pending acknowledgment before playback.
+- Pending acknowledgments yield to final/fragment speech so audio never stacks.
+
+### Notes
+- Rollback: tag `v0.0.112` / backup of installed app.
+- No Qwen3-TTS weight, reference, or synthesis parameter changes.
+
+## [0.0.112] — 2026-12-15
+
+### Fixed
+- UnboundLocalError on `log_event` inside pydantic orchestration (local import shadowed the module binding and broke turns).
+
+### Notes
+- Rollback: tag `v0.0.111` / `project-VEGA-release-0.0.111`.
+
+## [0.0.111] — 2026-12-15
+
+### Fixed
+- Microphone recognition no longer stays blocked after TTS when Compact Mode (or any path) restarts the Apple Speech listener and reuses low session ids.
+- ListeningGate clears sticky session contamination on listener enable; post-playback echo filtering for the speaking turn is preserved.
+- Drop diagnostics now report turn/release/ceiling state without capturing microphone audio.
+
+### Notes
+- Rollback: tag `v0.0.110` / `project-VEGA-release-0.0.110`.
+- No Qwen3-TTS weight, reference, or synthesis parameter changes.
+
+## [0.0.110] — 2026-12-15
+
+### Fixed
+- Progressive speech no longer duplicates when final markup cleanup arrives: keep the stream plan and speak only the unspoken suffix.
+- Stale-epoch chunks synthesized during cancel are dropped before playback.
+- ListeningGate no longer ends on scheduler_complete while synthesis is still pending; internal cancel can keep the gate open.
+
+### Notes
+- Rollback: tag `v0.0.109` / `project-VEGA-release-0.0.109`.
+- No Qwen3-TTS weight, reference, or synthesis parameter changes.
+
+## [0.0.109] — 2026-12-15
+
+### Fixed
+- Real-app release dump now carries `config.local.toml` so Qwen3-TTS / Reference B stays enabled.
+- 0.0.108 fell back to Apple `say` because gitignored local TTS prefs were omitted from `project-VEGA-release-0.0.108`.
+
+### Notes
+- Rollback: tag `v0.0.108` / `project-VEGA-release-0.0.108`, or `v0.0.106`.
+- Do not rely on Preview for voice acceptance.
+
+## [0.0.108] — 2026-12-15
+
+### Changed
+- Promote corrective conversational UX line to real macOS app (leave Preview channel).
+- English-only spoken-first contract, literal `Say` routing, numeric digit readback.
+- Qwen3.5 thinking separated via native Ollama `think=false` + structural tag FSM.
+- Speech completeness: cross-pop phrase hold, forced final remainder, soft budget headroom.
+- Language-policy retry is tool-less and side-effect safe; no canned English replace.
+
+### Notes
+- Continues from 0.0.107 Preview corrective work (`wt/corrective-107-ux`).
+- Stable marker for previous release: git tag `v0.0.106`.
+
+## [0.0.107] — 2026-12-15 (Preview corrective)
+
+- Conversational UX Preview line: English-only spoken-first replies, contextual acks, TTS utterance sanitize, opt-in TTS debug traces, mascot synthesizing state.
+
+## [0.0.106] — 2026-12-14
+
+### Added
+- Stable consolidation candidate: Companion/mascot WIP + Qwen3-TTS Aqua adapter + RVC Prosody B fallback.
+- `update_tts_qwen3_toml` / `update_tts_rvc_toml` helpers for local enablement.
+
+### Notes
+- Shared defaults keep `[tts_qwen3]` / `[tts_rvc]` disabled; enable via `config.local.toml` (gitignored).
+- Branch `wt/stable-consolidate-106` only — do not promote to main / VEGA.app until Phase 3.
+- Prosody C not included.
+
+## [0.0.105] — 2026-12-14
+
+### Added
+- Experimental English-only native Qwen3-TTS 1.7B Base 8-bit adapter (`context/tts_qwen3.py`), opt-in via `[tts_qwen3]` / `VEGA_TTS_QWEN3`.
+- Warm MLX worker (`scripts/qwen3_tts_warm_worker.py`) with configurable idle unload; SpeechScheduler selects Qwen3 > RVC > say.
+- EN failure falls back once to DOOM RVC Voice A + Prosody B (then say); never double-plays. Spanish stays native `say`.
+- Automated accept: `scripts/accept_aqua_qwen3_105.py`; docs `docs/tts_qwen3_105.md`.
+
+### Notes
+- Disabled by default. Uses approved `excerpt_01` reference only (`excerpt_03` rejected).
+- No Prosody C segmentation. Sentence streaming remains SpeechQueue / speech_safe.
+- Branch `wt/qwen3tts-aqua-105` only — do not merge into dirty main / installed VEGA.app until human Aqua listen.
+
+## [0.0.104] — 2026-12-14
+
+### Changed
+- English DOOM RVC uses Prosody B speaking rate (`[tts_rvc] say_rate_en = 160`) whenever RVC is enabled.
+- No C-style artificial clause segmentation or inserted pauses.
+
+### Notes
+- Voice A RVC params unchanged (`index_rate=0.5`, `protect=0.5`, `filter_radius=3`).
+- Spanish stays native macOS `say` (scheduler rate / system default).
+- RVC remains opt-in (`[tts_rvc] enabled` / `VEGA_TTS_RVC`).
+
+
+## [0.0.103] — 2026-12-14
+
+### Fixed
+- Speech language detect: punctuation no longer breaks Spanish markers (`Hola.` → native say, not RVC).
+- Aqua launch on clean HEAD: export minimal `update_ui_toml` (Companion prefs writer was only in dirty main WIP).
+
+### Added
+- Experimental English-only DOOM VEGA RVC TTS adapter (`context/tts_rvc.py`), opt-in via `[tts_rvc]` / `VEGA_TTS_RVC`.
+- SpeechScheduler uses `make_tts_backend` (RVC off by default; Spanish stays native `say`).
+- Warm single-engine holder; convert/play on SpeechQueue worker (not Aqua UI thread).
+- Scripts: `scripts/bench_rvc_qwen.py`, `scripts/gen_en_tuning_samples.py`; docs `docs/tts_rvc_103.md`.
+
+### Notes
+- Default TTS remains macOS `say`. RVC failure falls back once (no duplicated audio).
+- Branch `wt/rvc-0.0.103` only — do not merge into a dirty main GUI checkout until verified.
+- Reuses Voice Lab cache/model/MLX; no new training.
 
 ## [0.0.102] — 2026-12-14
 

@@ -209,6 +209,7 @@
   let mascotOutcomeState = null;
   let mascotExecuted = false;
   let mascotSpeakingLive = false;
+  let mascotTtsSynthesizing = false;
   let ttsPlaybackTimer = null;
   let mascotAlways = {
     enabled: false,
@@ -233,6 +234,7 @@
       outcome_state: mascotOutcomeState,
       executed: !!mascotExecuted,
       speaking_playback: !!mascotSpeakingLive,
+      tts_synthesizing: !!mascotTtsSynthesizing,
       muted: false,
       ...(extra || {}),
     };
@@ -328,14 +330,44 @@
   function applyTtsPlayback(snap) {
     if (!snap) return;
     const next = !!snap.speaking_playback;
+    const nextSynth = !!snap.synthesizing;
+    const queued = Number(snap.queued || 0);
+    const phase = String(snap.phase || "idle").toLowerCase();
+    // Pipeline active only for real speech work — not ListeningGate turn_open.
+    const pipelineActive = !!(
+      next ||
+      nextSynth ||
+      queued > 0 ||
+      phase === "speaking" ||
+      phase === "synthesizing" ||
+      phase === "queued"
+    );
+    let changed = false;
     if (next !== mascotSpeakingLive) {
       mascotSpeakingLive = next;
+      changed = true;
+    }
+    if (nextSynth !== mascotTtsSynthesizing) {
+      mascotTtsSynthesizing = nextSynth;
+      changed = true;
+    }
+    if (!pipelineActive) {
+      // Force-clear sticky Processing/Synthesizing after drain.
+      if (mascotSpeakingLive || mascotTtsSynthesizing) {
+        mascotSpeakingLive = false;
+        mascotTtsSynthesizing = false;
+        changed = true;
+      }
+    }
+    if (changed) {
       syncMascot();
-    } else if (next) {
+    } else if (next || nextSynth) {
       // Keep Speaking fresher while amplitude is procedural.
       syncMascot();
     }
-    if (!next && !busy) {
+    // Do not stop the poll at the first playback gap while synth/queue remains
+    // (that froze SYNTHESIZING after LLM busy cleared).
+    if (!pipelineActive && !busy) {
       stopTtsPlaybackPoll();
     }
   }
@@ -731,6 +763,9 @@
     mascotOrchPhase = null;
     mascotOutcomeState = null;
     mascotResponsePhase = null;
+    mascotSpeakingLive = false;
+    mascotTtsSynthesizing = false;
+    stopTtsPlaybackPoll();
     syncMascot();
     if (mascot) mascot.flash("error", 600);
     setStatus("cancelled", "Cancelled");

@@ -25,12 +25,14 @@ if [[ "$ICON_SRC" != "${BUILD}/resources/vega-icon.svg" ]]; then
   cp "$ICON_SRC" "${BUILD}/resources/vega-icon.svg"
 fi
 
+export VEGA_PACKAGING_ROOT="${BUILD}"
 "$PY" - <<'PY'
 from pathlib import Path
 import math
+import os
 from PIL import Image, ImageDraw
 
-out_dir = Path("/Users/luipy/Repos/project-VEGA/packaging/macos/AppIcon.iconset")
+out_dir = Path(os.environ["VEGA_PACKAGING_ROOT"]) / "AppIcon.iconset"
 out_dir.mkdir(parents=True, exist_ok=True)
 
 def render(size: int) -> Image.Image:
@@ -88,7 +90,7 @@ files = [
 ]
 for name, px in files:
     render(px).save(out_dir / name, "PNG")
-Path("/Users/luipy/Repos/project-VEGA/packaging/macos/resources/vega-icon-1024.png").write_bytes(
+(Path(os.environ["VEGA_PACKAGING_ROOT"]) / "resources" / "vega-icon-1024.png").write_bytes(
     (out_dir / "icon_512x512@2x.png").read_bytes()
 )
 print("iconset ready")
@@ -117,7 +119,7 @@ mkdir -p "$LOG_DIR"
 exec >>"$LOG_DIR/launcher.log" 2>&1
 echo "$(date '+%Y-%m-%d %H:%M:%S') launch ROOT=$ROOT"
 if [[ ! -x "$ROOT/run.sh" ]]; then
-  osascript -e 'display alert "VEGA" message "No encuentro project-VEGA/run.sh." as critical' || true
+  osascript -e 'display alert "VEGA" message "Cannot find VEGA run.sh (ProjectRoot)." as critical' || true
   exit 1
 fi
 exec "$ROOT/run.sh"
@@ -163,14 +165,27 @@ cat > "${APP}/Contents/Info.plist" <<EOF
 EOF
 printf 'APPL????' > "${APP}/Contents/PkgInfo"
 
-# Install
-mkdir -p "${HOME}/Applications"
-rm -rf "${HOME}/Applications/VEGA.app" "${HOME}/Desktop/VEGA.app"
-cp -R "$APP" "${HOME}/Applications/VEGA.app"
-cp -R "$APP" "${HOME}/Desktop/VEGA.app"
-LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-[[ -x "$LSREG" ]] && "$LSREG" -f "${HOME}/Applications/VEGA.app" || true
-[[ -x "$LSREG" ]] && "$LSREG" -f "${HOME}/Desktop/VEGA.app" || true
+# Install (set VEGA_APP_STAGE_ONLY=1 to build without replacing Finder apps)
+if [[ "${VEGA_APP_STAGE_ONLY:-0}" == "1" ]]; then
+  STAGE_DIR="${VEGA_APP_STAGE_DIR:-${ROOT}/packaging/macos/staged}"
+  mkdir -p "$STAGE_DIR"
+  rm -rf "${STAGE_DIR}/VEGA.app"
+  cp -R "$APP" "${STAGE_DIR}/VEGA.app"
+  echo "STAGED (not installed):"
+  echo "  ${STAGE_DIR}/VEGA.app"
+  echo "  ProjectRoot -> $ROOT"
+else
+  mkdir -p "${HOME}/Applications"
+  rm -rf "${HOME}/Applications/VEGA.app" "${HOME}/Desktop/VEGA.app"
+  cp -R "$APP" "${HOME}/Applications/VEGA.app"
+  cp -R "$APP" "${HOME}/Desktop/VEGA.app"
+  LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  [[ -x "$LSREG" ]] && "$LSREG" -f "${HOME}/Applications/VEGA.app" || true
+  [[ -x "$LSREG" ]] && "$LSREG" -f "${HOME}/Desktop/VEGA.app" || true
+  echo "Installed:"
+  echo "  ${HOME}/Applications/VEGA.app"
+  echo "  ${HOME}/Desktop/VEGA.app"
+fi
 
 # Do not commit generated .app / iconset noise — keep sources + script
 cat > "${ROOT}/scripts/install-desktop-app.sh" <<'EOF'
@@ -192,7 +207,6 @@ packaging/macos/AppIcon.iconset/
 EOF
 fi
 
-echo "Installed:"
-echo "  ${HOME}/Applications/VEGA.app"
-echo "  ${HOME}/Desktop/VEGA.app"
-echo "Spotlight: Cmd+Space → VEGA"
+if [[ "${VEGA_APP_STAGE_ONLY:-0}" != "1" ]]; then
+  echo "Spotlight: Cmd+Space → VEGA"
+fi

@@ -640,10 +640,14 @@ def answer_vema_query(
                 outcome_state="Rejected",
             )
 
+        work_hints: dict[str, Any] = {}
+        if excerpt:
+            # Ambient buffer excerpt for Maestro (same cap as force-create path).
+            work_hints["context_excerpt"] = excerpt[:4000]
         resp = work_fn(
             prompt=sanitized.prompt,
             client_request_id=client_request_id,
-            hints=None,
+            hints=work_hints or None,
             session_ref="",
             filters=None,
         )

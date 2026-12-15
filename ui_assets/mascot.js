@@ -59,6 +59,7 @@
     IDLE: "idle",
     LISTENING: "listening",
     THINKING: "thinking",
+    SYNTHESIZING: "synthesizing",
     SPEAKING: "speaking",
     EXECUTING: "executing",
     DELEGATING: "delegating",
@@ -71,6 +72,7 @@
     [STATE.ERROR]: 100,
     [STATE.SUCCESS]: 90,
     [STATE.SPEAKING]: 80,
+    [STATE.SYNTHESIZING]: 75,
     [STATE.EXECUTING]: 70,
     [STATE.DELEGATING]: 60,
     [STATE.THINKING]: 50,
@@ -277,7 +279,9 @@
       candidates.push(STATE.SUCCESS);
     }
 
+    // Actual playback always outranks overlapping synthesis (prefetch of N+1).
     if (signals.speaking_playback) candidates.push(STATE.SPEAKING);
+    else if (signals.tts_synthesizing) candidates.push(STATE.SYNTHESIZING);
 
     const orch = (signals.orch_phase || "").toLowerCase();
     const resp = (signals.response_phase || "").toLowerCase();
@@ -345,6 +349,8 @@
           brightness: 0.96,
           pulse: 0.08,
         };
+      case STATE.SYNTHESIZING:
+        // Hold processing geometry while TTS generates (before audible play).
       case STATE.THINKING:
         return {
           ...base,

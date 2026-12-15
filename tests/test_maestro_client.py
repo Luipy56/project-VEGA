@@ -59,7 +59,8 @@ class VemaConfigTests(unittest.TestCase):
         app = load_config(ROOT / "config.toml")
         raw = app.raw.get("vema", {}) or {}
         cfg = VemaConfig.from_mapping(raw)
-        self.assertTrue(cfg.enabled)
+        # Shipped default: disabled until operator enables VEMA; HTTP transport ready.
+        self.assertFalse(cfg.enabled)
         self.assertTrue(cfg.smart_session_client)
         self.assertEqual(cfg.transport, "http")
 
@@ -70,6 +71,7 @@ class StubMaestroClientTests(unittest.TestCase):
 
     def test_implements_protocol(self) -> None:
         self.assertIsInstance(self.client, MaestroClient)
+        self.assertTrue(callable(getattr(self.client, "request_status", None)))
 
     def test_create_task_returns_id_and_get_status(self) -> None:
         task_id = self.client.create_task(SAMPLE_PAYLOAD)

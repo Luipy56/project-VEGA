@@ -180,6 +180,8 @@ def new_conversation(*, reason: str = "operator") -> str:
 def begin_turn() -> int:
     with _lock:
         sess = ensure_conversation()
+        # Bump per user turn so stale TTS/LLM callbacks cannot resume cancelled speech.
+        sess.epoch += 1
         sess.inflight_epoch = sess.epoch
         sess.turn_count += 1
         log_event(

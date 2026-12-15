@@ -207,7 +207,13 @@ class ListeningGate:
             )
 
     def note_recognition_session(self, session_id: Any) -> None:
-        """Record Apple session ids observed during the speaking turn."""
+        """Record Apple session ids observed while TTS audio is active.
+
+        Only while ``_turn_open``. Do not record during the post-playback
+        resume delay: end-turn recognition restart allocates fresh session
+        ids that must remain usable after release. Sticky ceiling after
+        listener restart was blocking all mic input (0.0.109 Compact Mode).
+        """
         try:
             sid = int(session_id)
         except (TypeError, ValueError):
@@ -215,7 +221,7 @@ class ListeningGate:
         with self._lock:
             if not self._protection_enabled:
                 return
-            if not (self._turn_open or self._release_timer is not None):
+            if not self._turn_open:
                 return
             self._blocked_sessions.add(sid)
             if self._session_ceiling is None or sid > self._session_ceiling:
@@ -299,6 +305,34 @@ class ListeningGate:
                 pass
         self._release(reason=reason, expected_generation=None)
 
+    def _clear_session_contamination_unlocked(self) -> None:
+        self._blocked_sessions.clear()
+        self._session_ceiling = None
+
+    def clear_session_contamination(self, *, reason: str = "clear") -> None:
+        """Drop sticky Apple session filters (listener restart / post-delay)."""
+        with self._lock:
+            had = bool(self._blocked_sessions) or self._session_ceiling is not None
+            prev_ceiling = self._session_ceiling
+            prev_blocked = len(self._blocked_sessions)
+            self._clear_session_contamination_unlocked()
+            if had:
+                self._mark(
+                    "listening_gate.session_contamination_cleared",
+                    reason=reason,
+                    prev_ceiling=prev_ceiling,
+                    prev_blocked=prev_blocked,
+                )
+                log_event(
+                    "voice",
+                    "listening_gate.session_contamination_cleared",
+                    level="INFO",
+                    reason=reason,
+                    prev_ceiling=prev_ceiling,
+                    prev_blocked=prev_blocked,
+                    generation=self._generation,
+                )
+
     def _release(self, *, reason: str, expected_generation: int | None) -> None:
         with self._lock:
             if expected_generation is not None and expected_generation != self._speaking_generation:
@@ -306,6 +340,9 @@ class ListeningGate:
             was = self._turn_open or self._release_timer is not None
             self._cancel_timer_unlocked()
             self._turn_open = False
+            # Keep session_ceiling / blocked_sessions after release so delayed
+            # Apple finals from the speaking turn still drop (0.0.95). Listener
+            # restart must call clear_session_contamination (0.0.111).
             if was or reason.startswith("delay:") or reason.startswith("tts_"):
                 self._generation += 1
                 self._mark(
@@ -322,17 +359,21 @@ class ListeningGate:
                     speaking_generation=self._speaking_generation,
                     drop_count=self._drop_count,
                     session_ceiling=self._session_ceiling,
+                    blocked_session_count=len(self._blocked_sessions),
                     conversation_id=self._conversation_id or None,
                     interaction_id=self._interaction_id or None,
                 )
             self._speaking_generation = self._generation
 
-    def should_drop_transcription(self, *, session_id: Any = None) -> bool:
+    def evaluate_transcription(self, *, session_id: Any = None) -> tuple[bool, str]:
+        """Return (drop?, reason). reason is empty when accepting."""
         with self._lock:
             if not self._protection_enabled:
-                return False
-            if self._turn_open or self._release_timer is not None:
-                return True
+                return False, ""
+            if self._turn_open:
+                return True, "tts_playback"
+            if self._release_timer is not None:
+                return True, "tts_release_delay"
             sid: int | None
             try:
                 sid = int(session_id) if session_id is not None else None
@@ -340,10 +381,14 @@ class ListeningGate:
                 sid = None
             if sid is not None:
                 if sid in self._blocked_sessions:
-                    return True
+                    return True, "contaminated_session"
                 if self._session_ceiling is not None and sid <= self._session_ceiling:
-                    return True
-            return False
+                    return True, "session_ceiling"
+            return False, ""
+
+    def should_drop_transcription(self, *, session_id: Any = None) -> bool:
+        drop, _reason = self.evaluate_transcription(session_id=session_id)
+        return drop
 
     def record_drop(
         self,
@@ -354,7 +399,9 @@ class ListeningGate:
         session_id: Any = None,
     ) -> None:
         with self._lock:
-            if session_id is not None:
+            # Only expand contamination while audio/safety window is active.
+            # Expanding after release poisoned restarted listeners (low sids).
+            if self._turn_open and session_id is not None:
                 try:
                     sid = int(session_id)
                     self._blocked_sessions.add(sid)
@@ -373,6 +420,9 @@ class ListeningGate:
                 event_type=event_type,
                 text_len=text_len,
                 session_id=session_id,
+                turn_open=self._turn_open,
+                release_pending=self._release_timer is not None,
+                session_ceiling=self._session_ceiling,
             )
             log_event(
                 "voice",
@@ -384,10 +434,32 @@ class ListeningGate:
                 session_id=session_id,
                 generation=self._speaking_generation,
                 drop_count=self._drop_count,
+                turn_open=self._turn_open,
+                release_pending=self._release_timer is not None,
+                session_ceiling=self._session_ceiling,
+                blocked_session_count=len(self._blocked_sessions),
                 conversation_id=self._conversation_id or None,
                 interaction_id=self._interaction_id or None,
                 rate_limit_s=0.4,
             )
+
+    def diagnostics(self) -> dict[str, Any]:
+        """Safe mic/gate diagnostics (no audio samples)."""
+        with self._lock:
+            return {
+                "protection_enabled": self._protection_enabled,
+                "resume_delay_ms": self._resume_delay_ms,
+                "turn_open": self._turn_open,
+                "suppressing": self._suppressing_unlocked(),
+                "release_pending": self._release_timer is not None,
+                "generation": self._generation,
+                "speaking_generation": self._speaking_generation,
+                "drop_count": self._drop_count,
+                "session_ceiling": self._session_ceiling,
+                "blocked_session_count": len(self._blocked_sessions),
+                "conversation_id": self._conversation_id,
+                "interaction_id": self._interaction_id,
+            }
 
 
 _gate: ListeningGate | None = None

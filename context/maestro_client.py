@@ -215,20 +215,24 @@ class StubMaestroClient:
             action, state, message = "resume", "running", "stub semantic work accepted"
         if not ref:
             ref = f"vs_stub{uuid.uuid4().hex[:16]}"
+        payload = {
+            "prompt": prompt,
+            "hints": hints_out,
+            "session_ref": ref,
+            "filters": dict(filters or {}),
+            "client_request_id": rid,
+            "dry_run": bool(self.config.dry_run),
+        }
+        excerpt = hints_out.get("context_excerpt")
+        if excerpt:
+            payload["context_excerpt"] = excerpt
         record = {
             "id": rid,
             "status": _STATUS_QUEUED,
             "created_at": _utc_now_iso(),
             "message_id": None,
             "title": (prompt or "")[:80],
-            "payload": {
-                "prompt": prompt,
-                "hints": hints_out,
-                "session_ref": ref,
-                "filters": dict(filters or {}),
-                "client_request_id": rid,
-                "dry_run": bool(self.config.dry_run),
-            },
+            "payload": payload,
             "transport": DEFAULT_TRANSPORT,
             "work_response": True,
         }
@@ -250,6 +254,39 @@ class StubMaestroClient:
             "data": {"session_ref": ref, "thread_id": None},
         }
 
+    def request_status(self, *, request_id: str = "", client_request_id: str = "") -> dict[str, Any]:
+        """Protocol method: poll stub ledger by request id / client_request_id."""
+        rid = (request_id or client_request_id or "").strip()
+        if not rid:
+            raise MaestroClientError(
+                "request_status requires request_id or client_request_id"
+            )
+        with self._lock:
+            record = self._tasks.get(rid)
+        if record is None:
+            return {
+                "ok": False,
+                "state": "status_unavailable",
+                "request_id": rid,
+                "data": {"request": {"request_id": rid, "session_ref": ""}},
+            }
+        payload = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+        state = str(record.get("status") or "")
+        work_state = {
+            _STATUS_QUEUED: "running",
+            _STATUS_UNKNOWN: "status_unavailable",
+        }.get(state, state or "status_unavailable")
+        return {
+            "ok": True,
+            "state": work_state,
+            "request_id": rid,
+            "data": {
+                "request": {
+                    "request_id": rid,
+                    "session_ref": str(payload.get("session_ref") or ""),
+                }
+            },
+        }
 
     def create_task(self, payload: Mapping[str, Any]) -> str:
         if not isinstance(payload, Mapping):

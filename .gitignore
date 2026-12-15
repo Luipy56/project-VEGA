@@ -55,3 +55,7 @@ artifacts/
 *.index
 voice_lab/**/*.npz
 voice_lab/**/*.npz
+
+# Versioned Preview TTS reference clips (exception to *.wav)
+!assets/tts-refs/
+!assets/tts-refs/**

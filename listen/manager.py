@@ -317,6 +317,14 @@ class AlwaysListenManager:
             self._cancel_extended(reason="always_listen_off")
         if turning_on:
             self._cancel_recovery()
+            try:
+                from listen.listening_gate import get_listening_gate
+
+                get_listening_gate().clear_session_contamination(
+                    reason="listener_enable"
+                )
+            except Exception:
+                pass
             log_event(
                 "always",
                 "listener.enable",
@@ -739,15 +747,16 @@ class AlwaysListenManager:
 
             gate = get_listening_gate()
             session_id = None if not event else event.get("session_id")
-            # Always record sessions observed while the speaking turn is open.
+            # Record sessions only while TTS audio is active (gate enforces).
             if session_id is not None:
                 gate.note_recognition_session(session_id)
-            if not gate.should_drop_transcription(session_id=session_id):
+            drop, drop_reason = gate.evaluate_transcription(session_id=session_id)
+            if not drop:
                 return False
             gate.record_drop(
                 event_type=event_type,
                 text_len=len(text or ""),
-                reason="tts_playback",
+                reason=drop_reason or "tts_playback",
                 session_id=session_id,
             )
             # Stale wake arm from echo must not fire after release.

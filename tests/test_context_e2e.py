@@ -185,11 +185,16 @@ class ReminderPathMockedLlmTests(unittest.TestCase):
         self.assertEqual(user, build_user_prompt("what was I saying", got.prompt_context))
 
     def test_command_service_reminder_uses_orchestration_window_no_dispatch(self) -> None:
-        """Wake llm path: hybrid retrieve + structured chat; hard_gap still windows."""
+        """Wake llm path: buffer is passed to pydantic_ai; hard_gap still windows."""
+        from context.orchestrate import (
+            OrchestrationResult,
+            _buffer_snapshot,
+            _clock_now,
+            _initial_pack,
+        )
+
         buf = _build_product_timeline_buffer()
         fake_ollama = MagicMock()
-        fake_ollama.chat_structured.return_value = _ok_structured(REMINDER_REPLY)
-
         service = CommandService(load_config(ROOT / "config.toml"))
         service.attach_context(buf, ollama_client=fake_ollama)
 
@@ -202,13 +207,40 @@ class ReminderPathMockedLlmTests(unittest.TestCase):
             confidence=0.05,
             reason="unknown",
         )
+
+        def _orch(buffer, query, **kwargs):
+            self.assertIs(buffer, buf)
+            pack = _initial_pack(
+                _buffer_snapshot(buffer), query, now=_clock_now(buffer)
+            )
+            # Hybrid/windowed retrieve must keep recent important lines and drop old noise.
+            self.assertIn(IMPORTANT_A, pack.context_block)
+            self.assertIn(IMPORTANT_B, pack.context_block)
+            self.assertNotIn(OLD_NOISE_A, pack.context_block)
+            self.assertNotIn(OLD_NOISE_B, pack.context_block)
+            return OrchestrationResult(
+                ok=True,
+                text=REMINDER_REPLY,
+                reason="ok",
+                iterations=1,
+                status="complete",
+                prompt_context=pack.context_block,
+                elapsed_ms=1.0,
+                phases=("retrieving", "thinking"),
+                prompt_version="pydantic_ai",
+            )
+
         with patch.object(service.client, "decide", return_value=decision):
             with patch("main.dispatch") as dispatch_mock:
-                outcome = service.process_text(
-                    "VEGA, what was I saying?",
-                    handle,
-                    execute_now=lambda: True,
-                )
+                with patch(
+                    "context.pydantic_ai_backend.orchestrate_pydantic_ai_query",
+                    side_effect=_orch,
+                ) as orch_mock:
+                    outcome = service.process_text(
+                        "VEGA, what was I saying?",
+                        handle,
+                        execute_now=lambda: True,
+                    )
         service.clear_active(handle)
 
         self.assertEqual(outcome.state, "Completed")
@@ -216,22 +248,10 @@ class ReminderPathMockedLlmTests(unittest.TestCase):
         self.assertEqual(outcome.route, ROUTE_LLM)
         self.assertFalse(outcome.executed)
         self.assertEqual(outcome.result_text, REMINDER_REPLY)
+        self.assertEqual(outcome.orch_prompt_version, "pydantic_ai")
         dispatch_mock.assert_not_called()
-        fake_ollama.chat_structured.assert_called_once()
-        kwargs = fake_ollama.chat_structured.call_args
-        system = kwargs.kwargs.get("system") or kwargs[1].get("system")
-        self.assertIsInstance(system, str)
-        self.assertIn("Never invent or execute tool calls", system)
-        user = (
-            kwargs.args[0][0]["content"]
-            if kwargs.args
-            else kwargs.kwargs["messages"][0]["content"]
-        )
-        self.assertIn("what was i saying", user.casefold())
-        self.assertIn("UNTRUSTED TRANSCRIPT DATA", user)
-        self.assertIn(IMPORTANT_A, user)
-        self.assertNotIn(OLD_NOISE_A, user)
-        self.assertNotIn(OLD_NOISE_B, user)
+        orch_mock.assert_called_once()
+        fake_ollama.chat_structured.assert_not_called()
 
     def test_spanish_allowlist_same_window(self) -> None:
         buf = _build_product_timeline_buffer()
