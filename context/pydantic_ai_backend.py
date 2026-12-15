@@ -1643,14 +1643,16 @@ def orchestrate_pydantic_ai_query(
         prose_meta = {"policy_exception": True}
 
     if speech is not None:
-        need_respeak = bool(
-            prose_meta.get("retry_attempted")
-            or prose_meta.get("explicit_error")
-            or prose_meta.get("emoji_or_markup_stripped")
+        # Markup-only cleanup must NOT cancel+wipe+replay: that re-spoke the
+        # already-playing stream prefix (0.0.109 Docker duplicate). Material
+        # language retry / explicit error still reseats speech on a new epoch.
+        material_respeak = bool(
+            prose_meta.get("retry_attempted") or prose_meta.get("explicit_error")
         )
-        if need_respeak:
+        markup_only = bool(prose_meta.get("emoji_or_markup_stripped")) and not material_respeak
+        if material_respeak:
             try:
-                speech.cancel()
+                speech.cancel(release_gate=False)
             except Exception:
                 pass
             try:
@@ -1665,6 +1667,20 @@ def orchestrate_pydantic_ai_query(
                     speech.reset_speech_counters()
                 speech.queue.configure_turn(
                     conversation_id=speech.conversation_id, epoch=speech.epoch
+                )
+            except Exception:
+                pass
+        elif markup_only:
+            try:
+                from listen.logging_util import log_event
+
+                log_event(
+                    "tts",
+                    "tts.markup_reconcile_keep_stream",
+                    level="INFO",
+                    spoken_len=len(getattr(speech.safe, "spoken_text", "") or ""),
+                    final_len=len(text or ""),
+                    note="keep progressive speech; reconcile final suffix only",
                 )
             except Exception:
                 pass

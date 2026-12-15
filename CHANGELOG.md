@@ -1,3 +1,14 @@
+## [0.0.110] — 2026-12-15
+
+### Fixed
+- Progressive speech no longer duplicates when final markup cleanup arrives: keep the stream plan and speak only the unspoken suffix.
+- Stale-epoch chunks synthesized during cancel are dropped before playback.
+- ListeningGate no longer ends on scheduler_complete while synthesis is still pending; internal cancel can keep the gate open.
+
+### Notes
+- Rollback: tag `v0.0.109` / `project-VEGA-release-0.0.109`.
+- No Qwen3-TTS weight, reference, or synthesis parameter changes.
+
 ## [0.0.109] — 2026-12-15
 
 ### Fixed

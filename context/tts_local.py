@@ -318,16 +318,26 @@ class SpeechQueue:
             pass
 
     def mark_speech_turn_complete(self, *, reason: str = "scheduler_complete") -> None:
-        """Scheduler finished enqueueing; end gate only after the queue drains."""
+        """Scheduler finished enqueueing; end gate only after playback + synth drain."""
         with self._lock:
             self._speech_turn_complete = True
-            drained = (not self._q) and (not self._speaking) and (not self._cancel.is_set())
+            drained = (
+                (not self._q)
+                and (not self._speaking)
+                and (not self._cancel.is_set())
+                and int(self._pending_synth) == 0
+            )
         if drained:
             self._gate_end_turn(reason=reason)
         else:
             self._wake.set()
 
-    def cancel(self) -> None:
+    def cancel(self, *, release_gate: bool = True) -> None:
+        """Drop queued/in-flight speech and bump epoch.
+
+        release_gate=False keeps ListeningGate open for internal reconcile
+        (cancel then immediately re-enqueue). User/UI cancel should leave True.
+        """
         with self._lock:
             self._q.clear()
             self._seen.clear()
@@ -346,7 +356,8 @@ class SpeechQueue:
         with self._lock:
             self._cancel.clear()
             self._speaking = False
-        self._gate_force_release(reason="tts_cancel")
+        if release_gate:
+            self._gate_force_release(reason="tts_cancel")
 
     def reset(self, *, reason: str = "reset") -> None:
         self.cancel()
@@ -509,6 +520,37 @@ class SpeechQueue:
                             except Exception:
                                 pass
                         synth_s = time.perf_counter() - t_s0
+                    # Stale epoch: cancel bumped while this chunk was synthesizing.
+                    with self._lock:
+                        live_epoch = self._epoch
+                        cancelled_now = self._cancel.is_set()
+                    if item.epoch != live_epoch or cancelled_now:
+                        try:
+                            from listen.logging_util import log_event
+
+                            log_event(
+                                "tts",
+                                "tts.stale_epoch_dropped",
+                                level="WARNING",
+                                item_epoch=item.epoch,
+                                live_epoch=live_epoch,
+                                kind=item.kind,
+                                text_len=len(item.text or ""),
+                                had_prepared=prepared is not None,
+                            )
+                        except Exception:
+                            pass
+                        if prepared is not None:
+                            try:
+                                from pathlib import Path as _P
+
+                                _P(str(prepared)).unlink(missing_ok=True)
+                            except Exception:
+                                pass
+                        with self._lock:
+                            self._speaking = False
+                            self._phase = "queued" if self._q else "idle"
+                        continue
                     if prepared is not None and hasattr(self.backend, "play_utterance"):
                         # Kick off next synth while playing, when safe.
                         nxt = None
@@ -611,7 +653,12 @@ class SpeechQueue:
                         self._spoken.append(item.text)
                     self._speech_done_at = time.perf_counter()
                     more = bool(self._q) and not self._cancel.is_set()
-                    turn_done = bool(self._speech_turn_complete) and not more
+                    pending = int(self._pending_synth)
+                    turn_done = (
+                        bool(self._speech_turn_complete)
+                        and not more
+                        and pending == 0
+                    )
                 if self._cancel.is_set():
                     self._gate_force_release(reason="tts_cancelled_mid_speak")
                     break

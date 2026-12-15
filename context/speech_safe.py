@@ -135,6 +135,9 @@ class SpeechSafeState:
     final_active: bool = False
     speech_buffer: str = ""
     spoken_chunks: list[str] = field(default_factory=list)
+    # Text that finished audible playback (not merely queued/synthesized).
+    committed_chunks: list[str] = field(default_factory=list)
+    committed_text: str = ""
     # Short phrase held across stream pops so soft budgets are not burned.
     phrase_hold: str = ""
 
@@ -214,12 +217,31 @@ class SpeechSafeState:
         self.spoken_text = (self.spoken_text + " " + tail).strip()
         return [tail]
 
+    def note_committed(self, text: str) -> None:
+        """Record text that finished playback (authoritative for conflict logs)."""
+        s = sanitize_tts_utterance(text or "")
+        if not s:
+            return
+        if s in self.committed_chunks:
+            return
+        self.committed_chunks.append(s)
+        self.committed_text = (self.committed_text + " " + s).strip()
+
+    def coverage_text(self) -> str:
+        """Prefer authorized speech plan; fall back to committed playback."""
+        return (self.spoken_text or self.committed_text or "").strip()
+
     def unspoken_remainder(self, model_output: str) -> str:
-        """Return accepted answer text not yet covered by spoken_text."""
+        """Return accepted answer text not yet covered by the speech plan.
+
+        Uses authorized/queued spoken_text so complete() does not re-enqueue a
+        prefix that is already mid-synthesis. committed_text is for divergence
+        logs and material-conflict decisions.
+        """
         full = sanitize_tts_utterance(strip_for_speech(model_output or ""))
         if not full:
             return ""
-        spoken = sanitize_tts_utterance(self.spoken_text or "")
+        spoken = sanitize_tts_utterance(self.coverage_text())
         if not spoken:
             return full
         if full.startswith(spoken):
@@ -228,11 +250,19 @@ class SpeechSafeState:
         compact_full = re.sub(r"\s+", " ", full).strip()
         compact_spoken = re.sub(r"\s+", " ", spoken).strip()
         if compact_full.startswith(compact_spoken):
-            # Map back approximately: drop spoken word count from full tokens.
             spoken_words = compact_spoken.split()
             full_words = compact_full.split()
             if len(full_words) > len(spoken_words):
                 return " ".join(full_words[len(spoken_words) :]).strip()
+            return ""
+        # Punctuation / markup cleanup drift: longest shared word prefix.
+        spoken_words = compact_spoken.split()
+        full_words = compact_full.split()
+        i = 0
+        while i < len(spoken_words) and i < len(full_words) and spoken_words[i] == full_words[i]:
+            i += 1
+        if i >= max(1, len(spoken_words) // 2):
+            return " ".join(full_words[i:]).strip()
         return ""
 
     def reconcile_final(self, model_output: str) -> None:
@@ -246,3 +276,23 @@ class SpeechSafeState:
         if norm_d != norm_o:
             # Prefer the agent graph final output over raw stream concat.
             self.display_text = out
+
+    def speech_plan_diverges(self, model_output: str) -> bool:
+        """True when final answer does not extend the already planned speech."""
+        full = sanitize_tts_utterance(strip_for_speech(model_output or ""))
+        spoken = sanitize_tts_utterance(self.coverage_text())
+        if not spoken or not full:
+            return False
+        if full.startswith(spoken):
+            return False
+        compact_full = re.sub(r"\s+", " ", full).strip()
+        compact_spoken = re.sub(r"\s+", " ", spoken).strip()
+        if compact_full.startswith(compact_spoken):
+            return False
+        spoken_words = compact_spoken.split()
+        full_words = compact_full.split()
+        i = 0
+        while i < len(spoken_words) and i < len(full_words) and spoken_words[i] == full_words[i]:
+            i += 1
+        # Material conflict: less than half of planned words still match.
+        return i < max(1, len(spoken_words) // 2)

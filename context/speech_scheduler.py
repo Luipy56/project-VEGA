@@ -332,9 +332,43 @@ class SpeechScheduler:
         remaining = self.safe.flush_remaining_speech()
         for part in remaining:
             self._enqueue(part, "final", force=True)
+        diverges = False
+        try:
+            diverges = bool(self.safe.speech_plan_diverges(model_output))
+        except Exception:
+            diverges = False
+        if diverges:
+            try:
+                from listen.logging_util import log_event
+
+                log_event(
+                    "tts",
+                    "tts.stream_final_conflict",
+                    level="WARNING",
+                    spoken_len=len(self.safe.coverage_text() or ""),
+                    final_len=len(model_output or ""),
+                    committed_len=len(self.safe.committed_text or ""),
+                    note="final differs materially from planned speech; speak remainder only",
+                )
+            except Exception:
+                pass
         # Cover accepted display/output not yet spoken (budget wall during stream).
         gap = self.safe.unspoken_remainder(model_output)
         if gap:
+            try:
+                from listen.logging_util import log_event
+
+                log_event(
+                    "tts",
+                    "tts.stream_final_reconcile",
+                    level="INFO",
+                    gap_len=len(gap),
+                    spoken_len=len(self.safe.coverage_text() or ""),
+                    final_len=len(model_output or ""),
+                    diverges=diverges,
+                )
+            except Exception:
+                pass
             self._enqueue(gap, "final", force=True)
         elif model_output and not self.safe.spoken_chunks and self.cfg.enabled:
             # Entire answer finished inside grace with no sentence split yet.
@@ -346,13 +380,13 @@ class SpeechScheduler:
         if self.cfg.enabled:
             self.queue.mark_speech_turn_complete(reason="scheduler_complete")
 
-    def cancel(self) -> None:
+    def cancel(self, *, release_gate: bool = True) -> None:
         with self._lock:
             self._cancelled = True
         if self._ack_timer is not None:
             self._ack_timer.cancel()
             self._ack_timer = None
-        self.queue.cancel()
+        self.queue.cancel(release_gate=release_gate)
 
     def metrics(self) -> dict[str, Any]:
         snap = self.queue.snapshot()
