@@ -380,8 +380,10 @@ def _run_language_policy_recovery(
         "POLICY CORRECTION: Your previous user-facing answer violated VEGA rules "
         "(must be English; no emoji/Markdown). Rewrite a correct, concise English "
         "answer to the user's original request. Keep technical identifiers intact. "
-        "Do not call tools. Do not apologize at length. Use only the facts below. "
-        "Reply with only the corrected English answer.\n\n"
+        "Do not call tools. Do not apologize. Do not mention language policy, "
+        "instructions, or that you are correcting yourself. Answer the question "
+        "directly. Use only the facts below. Reply with only the corrected English "
+        "answer.\n\n"
         f"Original user request:\n{deps.original_user_text or '(unknown)'}\n\n"
         f"Tool results from this turn (reuse; do not repeat actions):\n{tool_facts}\n\n"
         f"Invalid answer:\n{invalid_answer}"
@@ -1541,6 +1543,8 @@ def orchestrate_pydantic_ai_query(
                 speech._cancelled = False
                 speech._completed = False
                 speech.safe = SpeechSafeState()
+                if hasattr(speech, "reset_speech_counters"):
+                    speech.reset_speech_counters()
                 speech.queue.configure_turn(
                     conversation_id=speech.conversation_id, epoch=speech.epoch
                 )

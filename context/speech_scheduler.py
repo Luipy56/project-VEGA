@@ -164,7 +164,7 @@ class SpeechScheduler:
         )
         return any(c in low for c in cues)
 
-    def _enqueue(self, text: str, kind: str) -> None:
+    def _enqueue(self, text: str, kind: str, *, force: bool = False) -> None:
         if not self.cfg.enabled or self._cancelled:
             return
         spoken = sanitize_tts_utterance(text) if kind != "acknowledgement" else strip_for_speech(text)
@@ -185,6 +185,7 @@ class SpeechScheduler:
                     "visible_text": (self.safe.display_text or "")[:2000],
                     "final_answer_text": (self.safe.final_answer_text or "")[:2000],
                     "user_text": (self.user_text or "")[:500],
+                    "force": bool(force),
                 },
                 prompt_config=self.cfg.prompt_config,
             )
@@ -194,10 +195,44 @@ class SpeechScheduler:
         last_ack = getattr(self.queue, "_last_ack", "") or ""
         if kind != "acknowledgement" and last_ack and spoken == last_ack:
             return
-        if kind != "acknowledgement" and not self._allow_long_form():
+        # Soft streaming budget - never silently drop final/forced remainder.
+        if (
+            kind != "acknowledgement"
+            and not force
+            and kind != "final"
+            and not self._allow_long_form()
+        ):
             if self._spoken_sentence_count >= self.cfg.max_spoken_sentences:
+                try:
+                    from listen.logging_util import log_event
+
+                    log_event(
+                        "tts",
+                        "tts.speech_budget_hit",
+                        level="WARNING",
+                        reason="max_spoken_sentences",
+                        limit=self.cfg.max_spoken_sentences,
+                        spoken_sentence_count=self._spoken_sentence_count,
+                        preview=spoken[:160],
+                    )
+                except Exception:
+                    pass
                 return
             if self._spoken_char_count >= self.cfg.max_spoken_chars:
+                try:
+                    from listen.logging_util import log_event
+
+                    log_event(
+                        "tts",
+                        "tts.speech_budget_hit",
+                        level="WARNING",
+                        reason="max_spoken_chars",
+                        limit=self.cfg.max_spoken_chars,
+                        spoken_char_count=self._spoken_char_count,
+                        preview=spoken[:160],
+                    )
+                except Exception:
+                    pass
                 return
         ok = self.queue.enqueue(
             SpeechItem(
@@ -262,8 +297,29 @@ class SpeechScheduler:
             self.first_safe_text_ms = self._elapsed_ms()
         if not authorized_final:
             return
+        from context.output_policy import looks_non_english_prose
+
         for sentence in self.safe.pop_speech_sentences():
+            # Do not speak non-English fragments; final policy/recovery owns audio.
+            if looks_non_english_prose(sentence):
+                try:
+                    from listen.logging_util import log_event
+
+                    log_event(
+                        "tts",
+                        "tts.skip_non_english_fragment",
+                        level="WARNING",
+                        preview=sentence[:160],
+                    )
+                except Exception:
+                    pass
+                continue
             self._enqueue(sentence, "fragment")
+
+    def reset_speech_counters(self) -> None:
+        """Clear soft budgets (e.g. after language-recovery reseat)."""
+        self._spoken_sentence_count = 0
+        self._spoken_char_count = 0
 
     def complete(self, *, model_output: str = "") -> None:
         with self._lock:
@@ -272,14 +328,17 @@ class SpeechScheduler:
             self._ack_timer.cancel()
             self._ack_timer = None
         self.safe.reconcile_final(model_output)
-        # Fast responses: speak remaining final text once if nothing spoken yet.
+        # Speak any held/buffered remainder - final path must not silent-truncate.
         remaining = self.safe.flush_remaining_speech()
-        if remaining:
-            for part in remaining:
-                self._enqueue(part, "final")
+        for part in remaining:
+            self._enqueue(part, "final", force=True)
+        # Cover accepted display/output not yet spoken (budget wall during stream).
+        gap = self.safe.unspoken_remainder(model_output)
+        if gap:
+            self._enqueue(gap, "final", force=True)
         elif model_output and not self.safe.spoken_chunks and self.cfg.enabled:
             # Entire answer finished inside grace with no sentence split yet.
-            self._enqueue(model_output, "final")
+            self._enqueue(model_output, "final", force=True)
         snap = self.queue.snapshot()
         if snap.get("first_audio_ms") is not None:
             self.first_audio_ms = snap["first_audio_ms"]

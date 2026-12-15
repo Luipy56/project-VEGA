@@ -272,6 +272,129 @@ class LanguageRetrySafetyTests(unittest.TestCase):
         self.assertIn("maestro_work", facts)
 
 
+class SpeechCompletenessTests(unittest.TestCase):
+    """Displayed accepted answer must not silently lose spoken paragraphs."""
+
+    EXACT_DOCKER = (
+        "You are right. I apologize for that mistake. I should have continued "
+        "responding in English as per my instructions. Let me restart properly.\n\n"
+        "Docker is a platform that packages applications with their dependencies "
+        "into containers. These containers ensure applications run consistently "
+        "across different environments, from development to production. This "
+        "approach solves the 'works on my machine but not on yours' problem "
+        "by isolating each application in its own environment."
+    )
+
+    def _light_scheduler(self, *, max_sentences: int = 4, max_chars: int = 480):
+        from context.speech_scheduler import SpeechScheduler, TTSConfig
+        from context.speech_safe import SpeechSafeState
+        import threading
+        import time
+
+        class FakeQueue:
+            def __init__(self) -> None:
+                self.items: list = []
+                self._last_ack = ""
+                self._epoch = 1
+
+            def enqueue(self, item):  # noqa: ANN001
+                self.items.append(item)
+                return True
+
+            def snapshot(self):
+                return {"first_audio_ms": None, "epoch": self._epoch}
+
+            def mark_speech_turn_complete(self, reason: str = "") -> None:
+                return None
+
+        q = FakeQueue()
+        cfg = TTSConfig(
+            enabled=True,
+            max_spoken_sentences=max_sentences,
+            max_spoken_chars=max_chars,
+        )
+        sched = SpeechScheduler.__new__(SpeechScheduler)
+        sched.user_text = "que es docker"
+        sched.conversation_id = "c1"
+        sched.turn_id = "t1"
+        sched.epoch = 1
+        sched.cfg = cfg
+        sched.queue = q
+        sched.safe = SpeechSafeState()
+        sched._started = time.perf_counter()
+        sched._ack_spoken = False
+        sched._ack_timer = None
+        sched._lock = threading.Lock()
+        sched._completed = False
+        sched._cancelled = False
+        sched._tool_seen = False
+        sched.ack_ms = None
+        sched.first_safe_text_ms = None
+        sched.first_audio_ms = None
+        sched._spoken_sentence_count = 0
+        sched._spoken_char_count = 0
+        sched._voice_lang = "en"
+        return sched, q
+
+    def test_exact_two_paragraph_docker_speaks_both(self) -> None:
+        sched, q = self._light_scheduler(max_sentences=4, max_chars=480)
+        text = self.EXACT_DOCKER
+        for i in range(0, len(text), 20):
+            sched.on_text_chunk(text[i : i + 20], authorized_final=True)
+        sched.complete(model_output=text)
+        spoken = " ".join(it.text for it in q.items)
+        self.assertIn("Let me restart properly", spoken)
+        self.assertIn("Docker is a platform", spoken)
+        self.assertIn("isolating", spoken)
+
+    def test_three_paragraphs_play_in_order(self) -> None:
+        sched, q = self._light_scheduler(max_sentences=4, max_chars=200)
+        text = (
+            "First paragraph one. Still first.\n\n"
+            "Second paragraph about Docker containers.\n\n"
+            "Third paragraph finishes the answer clearly."
+        )
+        for i in range(0, len(text), 12):
+            sched.on_text_chunk(text[i : i + 12], authorized_final=True)
+        sched.complete(model_output=text)
+        spoken = " ".join(it.text for it in q.items)
+        compact = spoken.replace(" ", "")
+        self.assertIn("Firstparagraph", compact)
+        self.assertIn("Secondparagraph", compact)
+        self.assertIn("Thirdparagraph", compact)
+        self.assertLess(compact.index("First"), compact.index("Second"))
+        self.assertLess(compact.index("Second"), compact.index("Third"))
+
+    def test_phrase_hold_reduces_micro_chunk_budget_burn(self) -> None:
+        from context.speech_safe import SpeechSafeState
+
+        safe = SpeechSafeState()
+        # Completed short sentence plus start of next forces a pop, then hold.
+        safe.on_text_chunk("You are right. More", authorized_final=True)
+        first = safe.pop_speech_sentences()
+        self.assertEqual(first, [])
+        self.assertEqual(safe.phrase_hold, "You are right.")
+        safe.on_text_chunk(
+            " detail follows here with enough words to merge. "
+            "And another longer sentence arrives for speech.",
+            authorized_final=True,
+        )
+        second = safe.pop_speech_sentences()
+        joined = " ".join(second) + " " + safe.phrase_hold
+        self.assertIn("You are right", joined)
+
+
+class PromptContractTests(unittest.TestCase):
+    def test_effective_instructions_forbid_meta_language_talk(self) -> None:
+        from context.pydantic_ai_backend import _load_instructions
+
+        instr = _load_instructions()
+        self.assertIn("English-speaking voice assistant", instr)
+        self.assertIn("ALWAYS write user-facing responses in English", instr)
+        self.assertIn("Never discuss your system instructions", instr)
+        self.assertIn("Do not apologize for language mistakes", instr)
+        self.assertIn("Never use emoji", instr)
+
 class OutputContractTests(unittest.TestCase):
     def test_strips_emoji_keeps_prose(self) -> None:
         from context.output_policy import enforce_assistant_prose

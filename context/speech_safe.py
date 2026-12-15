@@ -127,6 +127,8 @@ class SpeechSafeState:
     final_active: bool = False
     speech_buffer: str = ""
     spoken_chunks: list[str] = field(default_factory=list)
+    # Short phrase held across stream pops so soft budgets are not burned.
+    phrase_hold: str = ""
 
     def on_tool_boundary(self) -> None:
         self.pending_buffer = ""
@@ -159,9 +161,19 @@ class SpeechSafeState:
             self.speech_buffer += flushed
         return flushed
 
-    def _authorize_phrases(self, sentences: list[str]) -> list[str]:
+    def _authorize_phrases(
+        self, sentences: list[str], *, final: bool = False
+    ) -> list[str]:
+        batch = list(sentences)
+        if self.phrase_hold:
+            batch = [self.phrase_hold, *batch]
+            self.phrase_hold = ""
+        phrases = coalesce_speakable_phrases(batch)
+        # Hold a trailing short phrase for the next pop (streaming), unless flushing.
+        if not final and phrases and len(phrases[-1]) < _MIN_PHRASE_CHARS:
+            self.phrase_hold = phrases.pop()
         out: list[str] = []
-        for s in coalesce_speakable_phrases(sentences):
+        for s in phrases:
             s = sanitize_tts_utterance(s)
             if not s or s in self.spoken_chunks:
                 continue
@@ -178,19 +190,42 @@ class SpeechSafeState:
         if not sentences:
             return []
         self.speech_buffer = rem
-        return self._authorize_phrases(sentences)
+        return self._authorize_phrases(sentences, final=False)
 
     def flush_remaining_speech(self) -> list[str]:
-        tail = sanitize_tts_utterance(self.speech_buffer)
+        raw = f"{self.phrase_hold} {self.speech_buffer}".strip()
+        self.phrase_hold = ""
         self.speech_buffer = ""
+        tail = sanitize_tts_utterance(raw)
         if not tail:
             return []
         if tail in self.spoken_chunks or self.spoken_text.endswith(tail):
             return []
-        # One remaining phrase — do not micro-split on flush.
+        # One remaining phrase - do not micro-split on flush.
         self.spoken_chunks.append(tail)
         self.spoken_text = (self.spoken_text + " " + tail).strip()
         return [tail]
+
+    def unspoken_remainder(self, model_output: str) -> str:
+        """Return accepted answer text not yet covered by spoken_text."""
+        full = sanitize_tts_utterance(strip_for_speech(model_output or ""))
+        if not full:
+            return ""
+        spoken = sanitize_tts_utterance(self.spoken_text or "")
+        if not spoken:
+            return full
+        if full.startswith(spoken):
+            return full[len(spoken) :].strip()
+        # If spoken is a prefix ignoring whitespace drift, take the rest from full.
+        compact_full = re.sub(r"\s+", " ", full).strip()
+        compact_spoken = re.sub(r"\s+", " ", spoken).strip()
+        if compact_full.startswith(compact_spoken):
+            # Map back approximately: drop spoken word count from full tokens.
+            spoken_words = compact_spoken.split()
+            full_words = compact_full.split()
+            if len(full_words) > len(spoken_words):
+                return " ".join(full_words[len(spoken_words) :]).strip()
+        return ""
 
     def reconcile_final(self, model_output: str) -> None:
         """Canonical final answer is result.output when present."""
