@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.127
+
+- Cancellation visual lifecycle: after S/N, next active turn owns RESPONSE (no stuck Failed/Cancelled).
+- Color semantics: orange/amber = intentional Cancelled; red = Failed/error; cyan = Processing/Speaking; green = Ready.
+- Mascot amber cancel pulse (~600 ms); Speaking outranks cancel; design tokens via `--cancel` / `--active`.
+- Cancelled is not Failed. MQ/SpeechQueue/TTS unchanged.
+
+
 ## 0.0.126
 
 - S/N (formerly STOP/NEXT) targets the displayed active `mq_request_id`.

@@ -64,6 +64,7 @@
     EXECUTING: "executing",
     DELEGATING: "delegating",
     SUCCESS: "success",
+    CANCELLED: "cancelled",
     ERROR: "error",
     MUTED: "muted",
   };
@@ -72,6 +73,8 @@
     [STATE.ERROR]: 100,
     [STATE.SUCCESS]: 90,
     [STATE.SPEAKING]: 80,
+    /* Intentional cancel below Speaking so next-turn audio wins. */
+    [STATE.CANCELLED]: 78,
     [STATE.SYNTHESIZING]: 75,
     [STATE.EXECUTING]: 70,
     [STATE.DELEGATING]: 60,
@@ -101,10 +104,31 @@
     "transcribing",
   ]);
 
+  // Prefer CSS design tokens when available (GUI 3.0); RGB fallbacks match styles.css.
+  function readCssRgb(varName, fallback) {
+    try {
+      const raw = getComputedStyle(document.documentElement)
+        .getPropertyValue(varName)
+        .trim();
+      const hex = raw.startsWith("#") ? raw.slice(1) : "";
+      if (hex.length === 6) {
+        return {
+          r: parseInt(hex.slice(0, 2), 16),
+          g: parseInt(hex.slice(2, 4), 16),
+          b: parseInt(hex.slice(4, 6), 16),
+        };
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    return fallback;
+  }
+
   // Clean cyan (Liquid Minimal / palette #38C3D6); Idle must not read grey/sad.
-  const CYAN = { r: 56, g: 195, b: 214 };
-  const SUCCESS = { r: 61, g: 214, b: 140 };
-  const ERR = { r: 226, g: 117, b: 117 };
+  const CYAN = readCssRgb("--vega-mascot", { r: 56, g: 195, b: 214 });
+  const SUCCESS = readCssRgb("--ok", { r: 107, g: 169, b: 155 });
+  const AMBER = readCssRgb("--warn", { r: 224, g: 179, b: 90 });
+  const ERR = readCssRgb("--err", { r: 226, g: 117, b: 117 });
 
   function clamp(v, a, b) {
     return Math.max(a, Math.min(b, v));
@@ -265,13 +289,20 @@
 
     const candidates = [];
     const transient = (signals.transient || "").toLowerCase();
-    if (transient === STATE.SUCCESS || transient === STATE.ERROR) {
-      candidates.push(transient);
+    if (
+      transient === STATE.SUCCESS ||
+      transient === STATE.ERROR ||
+      transient === STATE.CANCELLED ||
+      transient === "cancel"
+    ) {
+      candidates.push(transient === "cancel" ? STATE.CANCELLED : transient);
     }
 
     const outcome = (signals.outcome_state || "").toLowerCase();
-    if (["error", "failed", "cancelled", "timeout"].includes(outcome)) {
+    if (["error", "failed", "timeout"].includes(outcome)) {
       candidates.push(STATE.ERROR);
+    } else if (["cancelled", "canceled"].includes(outcome)) {
+      candidates.push(STATE.CANCELLED);
     } else if (
       ["completed", "success"].includes(outcome) &&
       signals.executed
@@ -408,6 +439,16 @@
           brightness: 1,
           color: SUCCESS,
           pulse: 0.2,
+        };
+      case STATE.CANCELLED:
+        return {
+          ...base,
+          eyeW: 0.34,
+          eyeH: 0.14,
+          eyeGap: 0.68,
+          brightness: 1,
+          color: AMBER,
+          pulse: 0.35,
         };
       case STATE.ERROR:
         return {
@@ -1015,6 +1056,7 @@
         visualState === STATE.EXECUTING ||
         visualState === STATE.DELEGATING ||
         visualState === STATE.SUCCESS ||
+        visualState === STATE.CANCELLED ||
         visualState === STATE.ERROR;
       const glowBlur = glowForState ? 12 : 0;
       const glowAlpha = glowForState ? 0.45 * alpha : 0;
@@ -1124,9 +1166,19 @@
 
     function flash(kind, ms) {
       const k = String(kind || "").toLowerCase();
-      if (k !== STATE.SUCCESS && k !== STATE.ERROR) return;
-      signals._transient = k;
-      transientUntil = performance.now() + (ms || (k === STATE.SUCCESS ? 700 : 800));
+      let mapped = k;
+      if (k === "cancel" || k === "canceled") mapped = STATE.CANCELLED;
+      if (
+        mapped !== STATE.SUCCESS &&
+        mapped !== STATE.ERROR &&
+        mapped !== STATE.CANCELLED
+      ) {
+        return;
+      }
+      signals._transient = mapped;
+      const defaultMs =
+        mapped === STATE.SUCCESS ? 700 : mapped === STATE.CANCELLED ? 600 : 800;
+      transientUntil = performance.now() + (ms || defaultMs);
       interruptAmbient(true);
       schedule();
     }

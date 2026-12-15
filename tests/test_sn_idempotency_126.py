@@ -121,7 +121,7 @@ class SnIdempotency126Tests(unittest.TestCase):
         self.assertIn("snControlState", sync)
         from version import __version__
 
-        self.assertEqual(__version__, "0.0.126")
+        self.assertGreaterEqual(tuple(int(x) for x in __version__.split(".")), (0, 0, 126))
 
     def test_gui_sn_pending_rules(self) -> None:
         self.assertFalse(should_clear_sn_pending(False, "bravo", "bravo"))

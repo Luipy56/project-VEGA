@@ -52,8 +52,12 @@
   --warn: #e0b35a;
   --err: #e27575;
   --preview: #9db5c4;
+  /* Semantic accents (GUI 3.0): cyan=active work, amber=intentional cancel, red=failure, green=ready. */
+  --active: var(--vega-mascot);
+  --cancel: var(--warn);
   --dot-ready: #6ba99b;
-  --dot-busy: #e0b35a;
+  --dot-busy: var(--vega-mascot);
+  --dot-cancel: var(--warn);
   --dot-error: #e27575;
   --dot-reject: #a8a8b3;
   --focus-ring: rgba(255, 255, 255, 0.22);
@@ -80,11 +84,14 @@
     --btn-ghost: rgba(255, 255, 255, 0.42);
     --accent: #3969a5;
     --ok: #1a6c2d;
-    --warn: #8f4a00;
+    --warn: #c67a12;
     --err: #b31818;
     --preview: #3969a5;
+    --active: var(--vega-mascot);
+    --cancel: var(--warn);
     --dot-ready: #1a6c2d;
-    --dot-busy: #c67a12;
+    --dot-busy: var(--vega-mascot);
+    --dot-cancel: var(--warn);
     --dot-error: #b31818;
     --dot-reject: #6e6e73;
     --focus-ring: rgba(57, 105, 165, 0.35);
@@ -329,10 +336,15 @@ body::before {
   animation: pulse 1.2s ease-in-out infinite;
 }
 
-.dot[data-state="error"],
-.dot[data-state="cancelled"] {
+.dot[data-state="error"] {
   background: var(--dot-error);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot-error) 22%, transparent);
+}
+
+.dot[data-state="cancelled"],
+.dot[data-state="cancelling"] {
+  background: var(--dot-cancel);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot-cancel) 22%, transparent);
 }
 
 .dot[data-state="rejected"] {
@@ -1521,9 +1533,18 @@ body {
 }
 
 .result-badge[data-tone="err"],
-.result-badge[data-tone="error"],
-.result-badge[data-tone="cancelled"] {
+.result-badge[data-tone="error"] {
   color: var(--err);
+}
+
+.result-badge[data-tone="cancel"],
+.result-badge[data-tone="cancelled"],
+.result-badge[data-tone="cancelling"] {
+  color: var(--cancel);
+}
+
+.result-badge[data-tone="active"] {
+  color: var(--active);
 }
 
 .result-meta {
@@ -1613,18 +1634,31 @@ body {
   color: var(--ok);
 }
 
-.response-badge[data-tone="warn"],
+.response-badge[data-tone="warn"] {
+  color: var(--warn);
+}
+
 .response-badge[data-tone="generating"],
 .response-badge[data-tone="thinking"],
 .response-badge[data-tone="retrieving"],
-.response-badge[data-tone="finalizing"] {
-  color: var(--warn);
+.response-badge[data-tone="finalizing"],
+.response-badge[data-tone="active"] {
+  color: var(--active);
 }
 
 .response-badge[data-tone="err"],
 .response-badge[data-tone="failed"],
 .response-badge[data-tone="timeout"] {
   color: var(--err);
+}
+
+.response-badge[data-tone="cancel"],
+.response-badge[data-tone="cancelled"] {
+  color: var(--cancel);
+}
+
+.response-badge[data-tone="active"] {
+  color: var(--active);
 }
 
 .response-body {

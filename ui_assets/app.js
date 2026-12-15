@@ -376,6 +376,11 @@
 
 
   function toneForState(state) {
+    const sync = window.VegaMqGuiSync;
+    if (sync && sync.toneForSemantic) {
+      const mapped = sync.toneForSemantic(state);
+      if (mapped) return mapped;
+    }
     switch (String(state || "").toLowerCase()) {
       case "completed":
       case "success":
@@ -385,15 +390,24 @@
       case "recording":
         return "preview";
       case "rejected":
+        return "warn";
       case "loading_whisper":
       case "transcribing":
       case "generating":
       case "thinking":
       case "retrieving":
       case "finalizing":
-        return "warn";
-      case "error":
+      case "processing":
+      case "speaking":
+      case "synthesizing":
+      case "active":
+        return "active";
       case "cancelled":
+      case "canceled":
+      case "cancelling":
+      case "cancel":
+        return "cancel";
+      case "error":
       case "failed":
       case "timeout":
         return "err";
@@ -696,28 +710,39 @@
       activeMqRequestId = outcomeMqId;
     }
     const state = outcome.state || "Error";
-    const badge = state === "Completed" ? "Success" : state;
-    const badgeMap = { Idle: "Idle", Success: "Success", Completed: "Success", Preview: "Preview", Rejected: "Rejected", Error: "Error", Cancelled: "Cancelled" };
-    els.resultBadge.textContent = badgeMap[badge] || badge;
-    els.resultBadge.dataset.tone = toneForState(state);
     const statusInfo = sync
       ? sync.statusAfterOutcome(state, lastQueueHasWork, speakingOrSynth)
       : {
           key:
-            state === "Error" || state === "Cancelled"
-              ? String(state).toLowerCase()
-              : lastQueueHasWork || speakingOrSynth
-                ? "processing"
+            lastQueueHasWork || speakingOrSynth
+              ? speakingOrSynth
+                ? "speaking"
+                : "processing"
+              : state === "Error" || state === "Cancelled"
+                ? String(state).toLowerCase()
                 : "ready",
           label:
-            state === "Error" || state === "Cancelled"
-              ? state
-              : lastQueueHasWork || speakingOrSynth
-                ? speakingOrSynth
-                  ? "Speaking"
-                  : "Processing"
+            lastQueueHasWork || speakingOrSynth
+              ? speakingOrSynth
+                ? "Speaking"
+                : "Processing"
+              : state === "Error" || state === "Cancelled"
+                ? state
                 : "Ready",
         };
+    const stEarly = String(state || "").toLowerCase();
+    const cancelYields =
+      (stEarly === "cancelled" || stEarly === "canceled") &&
+      (lastQueueHasWork || speakingOrSynth);
+    const badge = state === "Completed" ? "Success" : state;
+    const badgeMap = { Idle: "Idle", Success: "Success", Completed: "Success", Preview: "Preview", Rejected: "Rejected", Error: "Error", Cancelled: "Cancelled" };
+    if (cancelYields) {
+      els.resultBadge.textContent = speakingOrSynth ? "Speaking" : "Processing";
+      els.resultBadge.dataset.tone = "active";
+    } else {
+      els.resultBadge.textContent = badgeMap[badge] || badge;
+      els.resultBadge.dataset.tone = toneForState(state);
+    }
     setStatus(statusInfo.key, statusInfo.label);
 
     const intentLabel = labelForIntent(outcome.intent);
@@ -725,6 +750,8 @@
       els.resultAction.textContent = "No action";
     } else if (outcome.intent) {
       els.resultAction.textContent = intentLabel;
+    } else if (cancelYields) {
+      els.resultAction.textContent = speakingOrSynth ? "Speaking" : "Deciding…";
     } else if (state === "Cancelled") {
       els.resultAction.textContent = "Cancelled";
     } else {
@@ -752,21 +779,49 @@
         : `${Number(outcome.tool_ms).toFixed(1)} ms`;
     els.dRaw.textContent = outcome.details_json || "—";
 
-    applyResponseFromOutcome(outcome, token);
+    const stLower = String(state || "").toLowerCase();
+    const isCancel = stLower === "cancelled" || stLower === "canceled";
+    const presentCancel = sync
+      ? sync.shouldPresentCancellation(
+          activeMqRequestId,
+          outcomeMqId,
+          lastQueueHasWork
+        )
+      : !(activeMqRequestId && outcomeMqId && outcomeMqId !== activeMqRequestId);
 
-    // Success/Error are transient flashes only — do not stick outcome_state.
+    if (isCancel) {
+      // Never treat intentional cancel as Failed (MQ may still send response_phase=failed).
+      if (presentCancel && !lastQueueHasWork && !speakingOrSynth) {
+        setResponsePanel("cancelled", "Cancelled", "", token);
+      } else if (!presentCancel || lastQueueHasWork || speakingOrSynth) {
+        // Next turn owns RESPONSE; skip sticking Cancelled / Failed.
+      } else {
+        setResponsePanel("cancelled", "Cancelled", "", token);
+      }
+    } else {
+      applyResponseFromOutcome(outcome, token);
+    }
+
+    // Success / cancel / error are transient flashes only — do not stick outcome_state.
     mascotOutcomeState = null;
     mascotExecuted = false;
     mascotResponseSource = outcome.response_source || mascotResponseSource;
     mascotOrchPhase = null;
-    const respPhase = String(outcome.response_phase || "").toLowerCase();
-    mascotResponsePhase = respPhase && respPhase !== "idle" ? respPhase : null;
+    if (!isCancel || (!lastQueueHasWork && !speakingOrSynth && presentCancel)) {
+      const respPhase = String(outcome.response_phase || "").toLowerCase();
+      if (isCancel) {
+        mascotResponsePhase = "cancelled";
+      } else {
+        mascotResponsePhase = respPhase && respPhase !== "idle" ? respPhase : null;
+      }
+    }
     syncMascot();
     if (mascot) {
-      const st = String(state || "").toLowerCase();
-      if (st === "error" || st === "cancelled" || st === "failed") {
+      if (isCancel) {
+        mascot.flash("cancel", 600);
+      } else if (stLower === "error" || stLower === "failed") {
         mascot.flash("error", 800);
-      } else if (st === "completed" && outcome.executed) {
+      } else if (stLower === "completed" && outcome.executed) {
         mascot.flash("success", 700);
       }
     }
@@ -819,7 +874,7 @@
     setBusy(true);
     setStatus("processing", "Processing");
     els.resultBadge.textContent = "Processing";
-    els.resultBadge.dataset.tone = "warn";
+    els.resultBadge.dataset.tone = "active";
     els.resultAction.textContent = "Deciding…";
     els.resultDetail.textContent = preview
       ? `Active: ${preview}`
@@ -1129,14 +1184,28 @@
       /* ignore */
     }
     if (result && result.action === "stop_next") {
-      if (mascot) mascot.flash("error", 600);
-      stopResponseProgressPoll();
-      const gen = beginResponseGeneration();
-      setResponsePanel("failed", "Cancelled", "", gen);
-      els.resultBadge.textContent = "Cancelled";
-      els.resultBadge.dataset.tone = "err";
-      els.resultAction.textContent = "S/N";
-      els.resultDetail.textContent = "Cancelled - advancing queue if pending";
+      // Amber intentional-cancel pulse; never red / Failed.
+      if (mascot) mascot.flash("cancel", 600);
+      const snap = result.snapshot;
+      const nextActiveId =
+        snap && snap.active && snap.active.request_id
+          ? String(snap.active.request_id)
+          : null;
+      const nextOwnsUi =
+        !!(nextActiveId && targetId && nextActiveId !== String(targetId)) ||
+        !!(snap && (snap.pending_count > 0 || (snap.pending || []).length));
+      if (!nextOwnsUi || !nextActiveId || nextActiveId === String(targetId || "")) {
+        // Brief Cancelled acknowledgement when next active is not yet established.
+        stopResponseProgressPoll();
+        const gen = beginResponseGeneration();
+        setStatus("cancelled", "Cancelled");
+        setResponsePanel("cancelled", "Cancelled", "", gen);
+        els.resultBadge.textContent = "Cancelled";
+        els.resultBadge.dataset.tone = "cancel";
+        els.resultAction.textContent = "S/N";
+        els.resultDetail.textContent = "Cancelled - advancing queue if pending";
+      }
+      // If the snapshot already advanced, applyQueueSnapshot presents the next turn.
     } else if (result && result.action === "idempotent_noop") {
       els.resultDetail.textContent = "S/N ignored (target already inactive)";
     }

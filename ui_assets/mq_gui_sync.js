@@ -1,5 +1,5 @@
 /**
- * VEGA 0.0.126 — MQ active-turn sync + S/N idempotent cancel helpers.
+ * VEGA 0.0.127 — MQ sync, S/N idempotency, cancellation presentation.
  * Loaded before app.js. Keep decision logic here so tests can mirror it.
  */
 (function (global) {
@@ -32,19 +32,78 @@
    */
   function statusAfterOutcome(state, queueHasWork, speakingOrSynth) {
     const st = String(state || "").toLowerCase();
-    if (st === "error" || st === "cancelled" || st === "canceled") {
-      return { key: st === "canceled" ? "cancelled" : st, label: st === "canceled" ? "Cancelled" : state };
-    }
+    // Next active / speaking always wins over a terminal cancel/error label.
     if (queueHasWork || speakingOrSynth) {
       if (speakingOrSynth) {
         return { key: "speaking", label: "Speaking" };
       }
       return { key: "processing", label: "Processing" };
     }
+    if (st === "error") {
+      return { key: "error", label: "Error" };
+    }
+    if (st === "cancelled" || st === "canceled") {
+      return { key: "cancelled", label: "Cancelled" };
+    }
     if (st === "completed" || st === "preview" || st === "rejected") {
       return { key: "ready", label: "Ready" };
     }
     return { key: "ready", label: "Ready" };
+  }
+
+  /**
+   * Whether a cancellation outcome may own the RESPONSE panel.
+   * Stale cancel for a previous id, or cancel while another turn is active, must not stick.
+   */
+  function shouldPresentCancellation(activeMqRequestId, canceledRequestId, queueHasWork) {
+    const active =
+      activeMqRequestId == null || activeMqRequestId === ""
+        ? null
+        : String(activeMqRequestId);
+    const canceled =
+      canceledRequestId == null || canceledRequestId === ""
+        ? null
+        : String(canceledRequestId);
+    if (queueHasWork && active && canceled && active !== canceled) {
+      return false;
+    }
+    if (active && canceled && active !== canceled) {
+      return false;
+    }
+    return true;
+  }
+
+  /** Badge / status tone: cancel is amber, failure is red, active work is cyan. */
+  function toneForSemantic(state) {
+    const st = String(state || "").toLowerCase();
+    if (st === "cancelled" || st === "canceled" || st === "cancelling" || st === "cancel") {
+      return "cancel";
+    }
+    if (st === "error" || st === "failed" || st === "timeout") {
+      return "err";
+    }
+    if (
+      st === "completed" ||
+      st === "success" ||
+      st === "ready" ||
+      st === "ok"
+    ) {
+      return "ok";
+    }
+    if (
+      st === "processing" ||
+      st === "speaking" ||
+      st === "thinking" ||
+      st === "generating" ||
+      st === "synthesizing" ||
+      st === "active"
+    ) {
+      return "active";
+    }
+    if (st === "preview" || st === "warn" || st === "rejected") {
+      return "warn";
+    }
+    return "";
   }
 
   /**
@@ -102,5 +161,7 @@
     activeTurnTransition: activeTurnTransition,
     shouldClearSnPending: shouldClearSnPending,
     snControlState: snControlState,
+    shouldPresentCancellation: shouldPresentCancellation,
+    toneForSemantic: toneForSemantic,
   };
 })(typeof window !== "undefined" ? window : globalThis);
