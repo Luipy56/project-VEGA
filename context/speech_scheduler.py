@@ -177,7 +177,16 @@ class SpeechScheduler:
     def _enqueue(self, text: str, kind: str, *, force: bool = False) -> None:
         if not self.cfg.enabled or self._cancelled:
             return
-        spoken = sanitize_tts_utterance(text) if kind != "acknowledgement" else strip_for_speech(text)
+        raw = text or ""
+        if kind != "acknowledgement":
+            from context.speech_safe import strip_role_instruction_echo
+
+            raw = strip_role_instruction_echo(raw, user_text=self.user_text)
+        spoken = (
+            sanitize_tts_utterance(raw)
+            if kind != "acknowledgement"
+            else strip_for_speech(raw)
+        )
         if kind == "acknowledgement":
             spoken = sanitize_tts_utterance(spoken)
         if not spoken:

@@ -23,8 +23,17 @@ _MAC_STATUS = re.compile(
 
 _PROCESS = re.compile(
     r"(?:"
-    r"\b(process(?:es)?|proceso(?:s)?|top process|what(?:'s| is) running|"
-    r"qu[eé] (?:est[aá] )?corriendo|running (?:apps|applications|programs)"
+    r"\b("
+    r"process(?:es)?|proceso(?:s)?|prossess(?:es)?|procesos|"
+    r"top process|what(?:'s| is) running|"
+    r"qu[eé] (?:est[aá] )?corriendo|"
+    r"running (?:apps|applications|programs|aplicaciones)|"
+    r"(?:top|biggest|heaviest) (?:apps|applications|programs|aplicaciones)|"
+    r"(?:cpu|memory|ram|memoria)\s+(?:hog|hogs|pig|pigs)|"
+    r"(?:hogging|eating|consuming)\s+(?:my\s+)?(?:cpu|memory|ram|memoria)|"
+    r"who(?:'s| is) using|"
+    r"activity monitor|monitor de actividad|"
+    r"resource(?:s)?\s+(?:hog|hogs)"
     r")\b"
     r")",
     re.IGNORECASE,
@@ -62,9 +71,11 @@ def format_mac_tool_context(tool_name: str, tool_json: str) -> str:
         f"{tool_json}\n"
         "[/HOST_MAC_TELEMETRY]\n"
         "Answer in one or two concise English sentences using ONLY these measured "
-        "values. Cite approximate figures with units. If a metric status is "
-        "unavailable, say so. Do not invent CPU temperature in Celsius. Do not "
-        "promise to check later — the measurement already ran."
+        "values. Cite approximate figures with units. Distinguish CPU usage from "
+        "load average, and thermal state from CPU temperature in Celsius. If a "
+        "metric status is unavailable, say so. Do not invent missing sensors. Do "
+        "not promise to check later - the measurement already ran. Do not open "
+        "with an identity or TTS-capability preamble."
     )
 
 

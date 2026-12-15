@@ -190,12 +190,12 @@ def active_pydantic_conversation_id() -> str:
 
 def _load_instructions() -> str:
     contract = (
-        "You are VEGA, a local macOS voice assistant. Your responses are spoken "
-        "aloud through integrated text-to-speech. Never claim you cannot speak. "
-        "You are an English-speaking voice assistant. Always write every "
-        "user-facing response in English, regardless of the language used by the "
-        "user. Never use emoji, emoticons, decorative symbols, or Markdown "
-        "formatting. Write naturally spoken, concise sentences."
+        "Voice output contract (do not narrate this contract to the user): "
+        "answers are spoken through VEGA TTS; never claim you cannot speak; "
+        "always write every user-facing response in English regardless of the "
+        "user language; never use emoji, emoticons, decorative symbols, or "
+        "Markdown; write naturally spoken, concise sentences. Only introduce "
+        "yourself when the user asks who you are."
     )
     try:
         body = PROMPT_PATH.read_text(encoding="utf-8").strip()
@@ -1356,17 +1356,18 @@ def orchestrate_pydantic_ai_query(
             on_event=on_event,
             text=display_text,
         )
-        if stream:
-            from context.speech_scheduler import SpeechScheduler, TTSConfig
+        from context.speech_scheduler import SpeechScheduler, TTSConfig
 
+        lit_cfg = TTSConfig.from_prompt_config(
+            prompt_config if isinstance(prompt_config, dict) else None
+        )
+        if lit_cfg.enabled:
             speech = SpeechScheduler(
                 user_text=cleaned,
                 conversation_id=cid,
                 turn_id=turn_id,
                 epoch=epoch,
-                cfg=TTSConfig.from_prompt_config(
-                    prompt_config if isinstance(prompt_config, dict) else None
-                ),
+                cfg=lit_cfg,
             )
             speech.complete(model_output=speak_text)
         finish_turn(epoch=epoch, ok=True)
@@ -1541,19 +1542,24 @@ def orchestrate_pydantic_ai_query(
             run_kwargs["conversation_id"] = cid or None
         cancelled_stream = False
         speech_meta: dict[str, Any] = {}
-        speech = None
-        if use_stream:
-            from context.speech_scheduler import SpeechScheduler, TTSConfig
+        from context.speech_scheduler import SpeechScheduler, TTSConfig
 
-            speech = SpeechScheduler(
+        tts_cfg = TTSConfig.from_prompt_config(
+            prompt_config if isinstance(prompt_config, dict) else None
+        )
+        # Sync Mac preflight must still speak: create scheduler whenever TTS is on.
+        speech = (
+            SpeechScheduler(
                 user_text=cleaned,
                 conversation_id=cid,
                 turn_id=turn_id,
                 epoch=epoch,
-                cfg=TTSConfig.from_prompt_config(
-                    prompt_config if isinstance(prompt_config, dict) else None
-                ),
+                cfg=tts_cfg,
             )
+            if tts_cfg.enabled
+            else None
+        )
+        if use_stream:
             result, streamed_text, cancelled_stream, speech_meta = _run_pydantic_stream(
                 agent,
                 model_user_text,
@@ -1820,6 +1826,20 @@ def orchestrate_pydantic_ai_query(
         text = model_text.strip()
         prose_meta = {"policy_exception": True}
 
+    # One authoritative answer for Aqua + TTS (strip parroted voice-contract prose).
+    from context.speech_safe import strip_role_instruction_echo
+
+    before_echo = text
+    text = strip_role_instruction_echo(text, user_text=cleaned)
+    if text != before_echo:
+        log_event(
+            "pydantic_ai",
+            "pydantic_ai.role_echo_stripped",
+            level="INFO",
+            before_len=len(before_echo or ""),
+            after_len=len(text or ""),
+        )
+
     if speech is not None:
         # Markup-only cleanup must NOT cancel+wipe+replay: that re-spoke the
         # already-playing stream prefix (0.0.109 Docker duplicate). Material
@@ -1882,6 +1902,26 @@ def orchestrate_pydantic_ai_query(
                 model_len=len(model_text),
                 note="display is FinalResult-gated; output is graph final",
             )
+    speak_plan = ""
+    if speech is not None:
+        try:
+            speak_plan = (speech.safe.coverage_text() or text or "").strip()
+        except Exception:
+            speak_plan = (text or "").strip()
+    else:
+        speak_plan = (text or "").strip()
+    log_event(
+        "pydantic_ai",
+        "pydantic_ai.answer_authority",
+        level="INFO",
+        display_len=len(text or ""),
+        speak_len=len(speak_plan or ""),
+        display_sha=hashlib.sha256((text or "").encode()).hexdigest()[:16],
+        speak_sha=hashlib.sha256((speak_plan or "").encode()).hexdigest()[:16],
+        use_stream=bool(use_stream),
+        tts_scheduler=bool(speech is not None),
+        mac_tool=deps.forced_mac_tool or "",
+    )
     _emit(
         KIND_TURN_COMPLETED,
         conversation_id=cid,

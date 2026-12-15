@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.119
+
+- Speak Mac telemetry answers on the sync/preflight path (SpeechScheduler).
+- Strip parroted identity/TTS-contract prose so Aqua and speech share one answer.
+- Broaden process-tool host routing; tighten concise Mac telemetry prompts.
+- Startup UX: mascot Processing + Preparing systems... with engine details secondary.
+
 All notable changes to Project VEGA are documented here.
 
 ## [Unreleased]

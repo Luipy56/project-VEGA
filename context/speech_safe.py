@@ -50,6 +50,53 @@ def strip_for_speech(text: str) -> str:
     return s.strip()
 
 
+
+_IDENTITY_ASK = re.compile(
+    r"(?i)\b("
+    r"who are you|what(?:'s| is) your name|what are you|"
+    r"qui[eé]n eres|c[oó]mo te llamas|qu[eé] eres"
+    r")\b"
+)
+
+# Leading instruction-echo openers parroted from the voice contract / system prompt.
+_ROLE_ECHO_LEAD = re.compile(
+    r"(?is)^\s*("
+    r"(?:I am|I'm)\s+VEGA\b[^.!?]{0,160}(?:speak\w*|text-to-speech|TTS|voice assistant)[^.!?]*[.!?]\s*"
+    r"|"
+    r"As (?:your )?(?:local )?(?:macOS )?voice assistant[^.!?]*[.!?]\s*"
+    r")+"
+)
+
+_ROLE_ECHO_TRAIL = re.compile(
+    r"(?is)\s*I will speak this aloud(?:\s+if you ask me to repeat it)?[.!]?\s*$"
+)
+
+
+def user_asks_identity(user_text: str) -> bool:
+    """True when the user is asking who/what VEGA is."""
+    return bool(_IDENTITY_ASK.search(user_text or ""))
+
+
+def strip_role_instruction_echo(text: str, *, user_text: str = "") -> str:
+    """Remove parroted identity/TTS-contract prose from an accepted answer.
+
+    Applied to the authoritative answer before both Aqua display and TTS so the
+    channels stay aligned. Does not run when the user asks who VEGA is.
+    """
+    s = (text or "").strip()
+    if not s:
+        return ""
+    if user_asks_identity(user_text):
+        return s
+    prev = None
+    while prev != s:
+        prev = s
+        s2 = _ROLE_ECHO_LEAD.sub("", s).strip()
+        s2 = _ROLE_ECHO_TRAIL.sub("", s2).strip()
+        s = s2
+    return s
+
+
 def sanitize_tts_utterance(text: str) -> str:
     """Final gate before TTS: structural cleanup only.
 

@@ -1,5 +1,5 @@
 
-  // Model startup readiness (0.0.118)
+  // Model startup readiness (0.0.119): mascot Processing + Preparing systems...
   const modelStartup = {
     timer: null,
     async refresh() {
@@ -7,6 +7,9 @@
         if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.model_startup_status) return;
         const st = await window.pywebview.api.model_startup_status();
         const el = document.getElementById("model-startup-banner");
+        if (typeof window.__vegaModelStartupUI === "function") {
+          try { window.__vegaModelStartupUI(st); } catch (e) {}
+        }
         if (!el) return;
         const phase = (st && st.phase) || "pending";
         const engines = (st && st.engines) || {};
@@ -21,7 +24,7 @@
           return;
         }
         el.hidden = false;
-        el.textContent = "Models " + phase + " — " + parts.join(" · ");
+        el.textContent = parts.join(" · ") || ("Models " + phase);
         if (phase === "failed") {
           el.textContent += " (tap to retry)";
           el.onclick = async () => {
@@ -318,6 +321,35 @@
     els.statusDot.dataset.state = key;
     els.statusLabel.textContent = label || state || "Ready";
   }
+
+  window.__vegaModelStartupUI = function (st) {
+    const phase = String((st && st.phase) || "pending").toLowerCase();
+    if (phase === "ready") {
+      if (document.body.dataset.modelStartup === "1") {
+        delete document.body.dataset.modelStartup;
+        setStatus("ready", "Ready");
+        mascotOrchPhase = null;
+        mascotResponsePhase = null;
+        syncMascot();
+      }
+      return;
+    }
+    document.body.dataset.modelStartup = "1";
+    if (phase === "failed") {
+      const engines = (st && st.engines) || {};
+      const failed = Object.keys(engines).filter((k) => (engines[k] || {}).status === "failed");
+      const detail = failed.length ? failed.join(", ") : "required engine";
+      setStatus("error", "Startup failed: " + detail);
+      mascotOrchPhase = null;
+      mascotResponsePhase = "failed";
+    } else {
+      setStatus("processing", "Preparing systems...");
+      mascotOrchPhase = "thinking";
+      mascotResponsePhase = "processing";
+    }
+    syncMascot();
+  };
+
 
   function toneForState(state) {
     switch (String(state || "").toLowerCase()) {
