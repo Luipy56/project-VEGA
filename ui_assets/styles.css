@@ -1945,3 +1945,81 @@ body[data-presentation="collapsing"] .mascot-canvas {
   cursor: default;
   user-select: none;
 }
+
+
+/* Message Queue (0.0.122) - compact strip under toolbar */
+.queue-panel {
+  margin: 0 16px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.queue-kicker {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.55;
+  font-size: 10px;
+}
+.queue-count {
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+.queue-active {
+  margin: 2px 0 4px;
+  opacity: 0.9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.queue-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.queue-list .q-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+.queue-list .q-remove {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.55;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.queue-list .q-remove:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+body[data-presentation="companion"] .queue-panel,
+body[data-presentation="collapsing"] .queue-panel,
+body[data-presentation="expanding"] .queue-panel {
+  display: none !important;
+}

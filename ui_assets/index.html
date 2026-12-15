@@ -136,8 +136,17 @@
           <button type="button" class="seg-btn" id="mode-execute" aria-pressed="false">Execute</button>
           <input type="checkbox" id="execute" class="sr-only" tabindex="-1" />
         </div>
-        <button type="button" class="btn ghost cancel-btn" id="cancel-btn" hidden disabled>Cancel</button>
+        <button type="button" class="btn ghost cancel-btn" id="cancel-btn" hidden disabled title="Stop current turn and run next">STOP/NEXT</button>
       </div>
+    </section>
+
+    <section class="queue-panel" id="queue-panel" hidden aria-label="Message queue">
+      <div class="queue-head">
+        <span class="queue-kicker">Queue</span>
+        <span class="queue-count" id="queue-count">0 pending</span>
+      </div>
+      <div class="queue-active" id="queue-active" hidden></div>
+      <ul class="queue-list" id="queue-list"></ul>
     </section>
 
     <section class="response-panel" id="response-panel" aria-label="VEGA Response" data-phase="idle">

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.122
+
+- Add application-level Message Queue for complete assistant turns (FIFO; one active until process + speech done).
+- RUN enqueues without interrupting; STOP/NEXT cancels active turn/speech and advances.
+- Freeze Preview/Execute at enqueue; bounded pending with visible rejection; GUI queue strip.
+- Deterministic FakeSpeech MQ tests (16 scenarios); headless verify script.
+
 ## 0.0.121
 
 - Add real Qwen3-TTS smoke (`excerpt_01b_v1` / 1.7B Base 8-bit); fail on Apple say / RVC / FakeSpeech.

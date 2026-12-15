@@ -115,6 +115,10 @@
     extendedCancelBtn: document.getElementById("extended-cancel-btn"),
     runBtn: document.getElementById("run-btn"),
     cancelBtn: document.getElementById("cancel-btn"),
+    queuePanel: document.getElementById("queue-panel"),
+    queueCount: document.getElementById("queue-count"),
+    queueActive: document.getElementById("queue-active"),
+    queueList: document.getElementById("queue-list"),
     execute: document.getElementById("execute"),
     statusDot: document.getElementById("status-dot"),
     statusLabel: document.getElementById("status-label"),
@@ -224,6 +228,10 @@
 
   let busy = false;
   let speechBusy = false;
+  let mqOutcomeSeq = 0;
+  let mqPollTimer = null;
+  let enqueueInFlight = false;
+  let mqBusy = false;
   let submitTimer = null;
   let lastEditAt = 0;
   let detailsOpen = false;
@@ -300,20 +308,22 @@
   }
 
   function syncControls() {
-    const blocked = busy || speechBusy;
-    els.runBtn.disabled = blocked;
-    els.command.disabled = busy;
-    els.execute.disabled = blocked;
-    const canCancel = busy || speechBusy || speechPhase === "recording";
-    els.cancelBtn.disabled = !canCancel;
-    els.cancelBtn.hidden = !canCancel;
+    const recording = speechPhase === "recording";
+    const whisperBusy =
+      speechPhase === "loading_whisper" || speechPhase === "transcribing";
+    // RUN stays available while processing/speaking so requests can enqueue.
+    els.runBtn.disabled = recording || enqueueInFlight;
+    els.command.disabled = recording;
+    els.execute.disabled = false;
+    const canStopNext =
+      busy || speechBusy || mqBusy || recording || whisperBusy;
+    els.cancelBtn.disabled = !canStopNext;
+    els.cancelBtn.hidden = !canStopNext;
+    els.cancelBtn.textContent = "STOP/NEXT";
     els.micBtn.disabled =
-      busy ||
-      speechPhase === "loading_whisper" ||
-      speechPhase === "transcribing" ||
-      speechMode !== MODE_WHISPER;
-    if (els.modeDictation) els.modeDictation.disabled = blocked;
-    if (els.modeWhisper) els.modeWhisper.disabled = blocked;
+      busy || whisperBusy || speechMode !== MODE_WHISPER;
+    if (els.modeDictation) els.modeDictation.disabled = recording || whisperBusy;
+    if (els.modeWhisper) els.modeWhisper.disabled = recording || whisperBusy;
   }
 
   function setStatus(state, label) {
@@ -743,15 +753,107 @@
     await runNow();
   }
 
+
+  function applyQueueSnapshot(snap) {
+    if (!els.queuePanel) return;
+    const pending = (snap && snap.pending) || [];
+    const active = snap && snap.active;
+    const count = Number((snap && snap.pending_count) || pending.length || 0);
+    mqBusy = !!(snap && snap.busy) || !!active;
+    const show = mqBusy || count > 0;
+    els.queuePanel.hidden = !show;
+    if (els.queueCount) {
+      els.queueCount.textContent =
+        count === 1 ? "1 pending" : `${count} pending`;
+    }
+    if (els.queueActive) {
+      if (active) {
+        els.queueActive.hidden = false;
+        els.queueActive.textContent = `Running: ${active.preview || active.text || ""}`;
+      } else {
+        els.queueActive.hidden = true;
+        els.queueActive.textContent = "";
+      }
+    }
+    if (els.queueList) {
+      els.queueList.innerHTML = "";
+      pending.forEach((item) => {
+        const li = document.createElement("li");
+        const span = document.createElement("span");
+        span.className = "q-text";
+        span.textContent = item.preview || item.text || item.request_id;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "q-remove";
+        btn.textContent = "Remove";
+        btn.title = "Remove pending request";
+        btn.addEventListener("click", () => removePending(item.request_id));
+        li.appendChild(span);
+        li.appendChild(btn);
+        els.queueList.appendChild(li);
+      });
+    }
+    if (mqBusy) setBusy(true);
+    else if (!speechBusy) setBusy(false);
+    syncControls();
+  }
+
+  async function removePending(requestId) {
+    if (!apiReady() || !window.pywebview.api.cancel_pending_request) return;
+    try {
+      const res = await window.pywebview.api.cancel_pending_request(requestId);
+      applyQueueSnapshot(res && res.snapshot);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  function stopMqPoll() {
+    if (mqPollTimer != null) {
+      clearInterval(mqPollTimer);
+      mqPollTimer = null;
+    }
+  }
+
+  function startMqPoll() {
+    stopMqPoll();
+    mqPollTimer = setInterval(async () => {
+      if (!apiReady() || !window.pywebview.api.get_message_queue) return;
+      try {
+        const snap = await window.pywebview.api.get_message_queue();
+        applyQueueSnapshot(snap);
+        if (window.pywebview.api.get_mq_outcome) {
+          const pack = await window.pywebview.api.get_mq_outcome(mqOutcomeSeq);
+          if (pack && pack.has_outcome && pack.outcome) {
+            mqOutcomeSeq = Number(pack.seq || mqOutcomeSeq);
+            const outcome = pack.outcome;
+            const gen = beginResponseGeneration();
+            lastAppliedGeneration = gen;
+            applyOutcome(outcome, gen);
+            startTtsPlaybackPoll();
+            if (!snap.busy && !(snap.pending_count > 0)) {
+              setBusy(false);
+            }
+          }
+        }
+        if (!snap.busy && !(snap.pending_count > 0) && !speechBusy) {
+          stopMqPoll();
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }, 200);
+  }
+
   async function runNow() {
-    if (busy || speechBusy) return;
+    if (enqueueInFlight) return;
     const text = els.command.value.trim();
     if (
       text &&
       text === lastAutoCommand &&
       Date.now() - lastAutoAt < 4000
     ) {
-      // Same utterance already auto-dispatched — do not double-run.
+      // Same utterance already auto-dispatched - do not double-run.
       return;
     }
     if (!text) {
@@ -770,52 +872,54 @@
       return;
     }
 
-    setBusy(true);
-    setStatus("processing", "Processing");
-    els.resultBadge.textContent = "Processing";
-    els.resultBadge.dataset.tone = "warn";
-    els.resultAction.textContent = "Deciding…";
-    els.resultDetail.textContent = "Asking Ollaya";
-    const gen = beginResponseGeneration();
-    setResponsePanel("thinking", "Thinking…", "", gen);
-    startResponseProgressPoll(gen);
+    enqueueInFlight = true;
+    syncControls();
+    startMqPoll();
     startTtsPlaybackPoll();
 
     try {
       const outcome = await window.pywebview.api.submit(text, !!els.execute.checked);
-      if (gen !== responseGeneration) {
+      if (!outcome || outcome.ok === false || outcome.queued === false) {
+        setStatus("rejected", "Rejected");
+        els.resultBadge.textContent = "Rejected";
+        els.resultBadge.dataset.tone = "warn";
+        els.resultAction.textContent = "Queue";
+        els.resultDetail.textContent =
+          (outcome && (outcome.result_text || outcome.response_text)) ||
+          "Could not queue request";
+        applyQueueSnapshot(outcome && outcome.mq);
         return;
       }
-      lastAppliedGeneration = gen;
-      applyOutcome(
-        outcome || {
-          state: "Error",
-          result_text: "No response",
-          response_phase: "failed",
-          response_text: "No response",
-          response_show_answer: true,
-        },
-        gen
-      );
+      // Clear only after successful queue insertion.
+      els.command.value = "";
+      manualCommandDirty = false;
+      applyQueueSnapshot(outcome.mq);
+      if (outcome.started) {
+        setBusy(true);
+        setStatus("processing", "Processing");
+        els.resultBadge.textContent = "Processing";
+        els.resultBadge.dataset.tone = "warn";
+        els.resultAction.textContent = "Deciding…";
+        els.resultDetail.textContent = "Asking Ollaya";
+        const gen = beginResponseGeneration();
+        setResponsePanel("thinking", "Thinking…", "", gen);
+        startResponseProgressPoll(gen);
+      } else {
+        setStatus("queued", "Queued");
+        els.resultBadge.textContent = "Queued";
+        els.resultBadge.dataset.tone = "warn";
+        els.resultAction.textContent = "Waiting";
+        els.resultDetail.textContent = "Request queued behind the active turn";
+      }
     } catch (err) {
-      if (gen !== responseGeneration) {
-        return;
-      }
       setStatus("error", "Error");
       els.resultBadge.textContent = "Error";
       els.resultBadge.dataset.tone = "err";
       els.resultAction.textContent = "Failed";
       els.resultDetail.textContent = String(err && err.message ? err.message : err);
-      setResponsePanel(
-        "failed",
-        String(err && err.message ? err.message : err),
-        "",
-        gen
-      );
     } finally {
-      stopResponseProgressPoll();
-      startTtsPlaybackPoll();
-      setBusy(false);
+      enqueueInFlight = false;
+      syncControls();
       focusCommand();
     }
   }
@@ -823,7 +927,11 @@
   async function cancel() {
     if (!apiReady()) return;
     try {
-      await window.pywebview.api.cancel();
+      if (window.pywebview.api.stop_next) {
+        await window.pywebview.api.stop_next();
+      } else {
+        await window.pywebview.api.cancel();
+      }
     } catch (_) {
       /* ignore */
     }
@@ -842,16 +950,16 @@
     setStatus("cancelled", "Cancelled");
     els.resultBadge.textContent = "Cancelled";
     els.resultBadge.dataset.tone = "err";
-    els.resultAction.textContent = "Cancelled";
-    els.resultDetail.textContent = "Cancelled";
+    els.resultAction.textContent = "STOP/NEXT";
+    els.resultDetail.textContent = "Cancelled - advancing queue if pending";
     els.dWorker.textContent = "none";
     stopResponseProgressPoll();
     const gen = beginResponseGeneration();
     setResponsePanel("failed", "Cancelled", "", gen);
+    startMqPoll();
     syncControls();
     focusCommand();
   }
-
 
   function setSettingsPane(pane) {
     const name = String(pane || "listen");

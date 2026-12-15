@@ -17,6 +17,7 @@ from typing import Any
 
 from main import CommandService
 from version import __version__, format_version
+from context.message_queue import MessageQueue, wait_associated_speech
 from speech.manager import MODE_DICTATION, MODE_WHISPER, SpeechManager, speech_deps_status
 from listen.wake import extract_command
 from context.router import CONTEXT_INTENT, is_context_query
@@ -204,6 +205,14 @@ class VegaApi:
         )
         self._presentation_lock = threading.Lock()
         self._companion_menu_target = None
+        self._mq_outcome_holder: dict[str, Any] = {"seq": 0, "outcome": None}
+        self._mq = MessageQueue(
+            turn_runner=self._mq_run_turn,
+            speech_waiter=self._mq_wait_speech,
+            cancel_hooks=self._mq_cancel_hooks,
+            max_pending=8,
+            on_outcome=self._mq_on_outcome,
+        )
 
     def bootstrap(self) -> dict[str, Any]:
         ok, msg = self.service.client.reachable()
@@ -288,6 +297,7 @@ class VegaApi:
         }
 
     def submit(self, text: str, execute: bool) -> dict[str, Any]:
+        """Enqueue a typed turn on the Message Queue (never preempts)."""
         self._execute_pref = bool(execute)
         text = (text or "").strip()
         if not text:
@@ -299,7 +309,9 @@ class VegaApi:
                 "result_text": "Empty input",
                 "decide_ms": 0.0,
                 "tool_ms": 0.0,
-                "details_json": "—",
+                "details_json": "-",
+                "queued": False,
+                "ok": False,
             }
 
         from listen.logging_util import log_event
@@ -310,10 +322,10 @@ class VegaApi:
         wake = extract_command(text)
         if wake.reason in {"wake_only", "too_short", "empty"}:
             reason = {
-                "wake_only": "Wake word only — add a command after VEGA or JARVIS.",
+                "wake_only": "Wake word only - add a command after VEGA or JARVIS.",
                 "too_short": "Command after the wake word is too short.",
                 "empty": "Empty input",
-            }.get(wake.reason, "Wake word only — add a command.")
+            }.get(wake.reason, "Wake word only - add a command.")
             log_event(
                 "ui",
                 "submit.rejected_wake",
@@ -333,7 +345,7 @@ class VegaApi:
                 "result_text": reason,
                 "decide_ms": 0.0,
                 "tool_ms": 0.0,
-                "details_json": "—",
+                "details_json": "-",
                 "response_phase": "idle",
                 "response_source": "none",
                 "response_text": "",
@@ -341,43 +353,99 @@ class VegaApi:
                 "response_show_answer": False,
                 "route": "unknown",
                 "route_reason": wake.reason,
+                "queued": False,
+                "ok": False,
             }
 
         command = wake.command if wake.activated and wake.command else text
+        enq = self._mq.enqueue(
+            command,
+            execute_allowed=bool(execute),
+            source="user",
+            kind="command",
+            meta={"raw_transcript": text},
+        )
+        log_event(
+            "ui",
+            "submit.enqueued" if enq.get("ok") else "submit.enqueue_rejected",
+            level="INFO" if enq.get("ok") else "WARNING",
+            command_len=len(command),
+            request_id=enq.get("request_id"),
+            started=bool(enq.get("started")),
+            code=enq.get("code"),
+            pending=(enq.get("snapshot") or {}).get("pending_count"),
+        )
+        if not enq.get("ok"):
+            return {
+                "state": "Rejected",
+                "transcript": text,
+                "intent": None,
+                "model_score": None,
+                "result_text": str(enq.get("error") or "Queue rejected"),
+                "decide_ms": 0.0,
+                "tool_ms": 0.0,
+                "details_json": "-",
+                "response_phase": "idle",
+                "response_source": "none",
+                "response_text": str(enq.get("error") or ""),
+                "response_label": "",
+                "response_show_answer": True,
+                "queued": False,
+                "ok": False,
+                "mq": enq.get("snapshot"),
+                "code": enq.get("code"),
+            }
+        started = bool(enq.get("started"))
+        return {
+            "state": "Started" if started else "Queued",
+            "transcript": text,
+            "intent": None,
+            "model_score": None,
+            "result_text": "Started" if started else "Queued",
+            "decide_ms": 0.0,
+            "tool_ms": 0.0,
+            "details_json": "-",
+            "request_id": enq.get("request_id"),
+            "response_phase": "thinking" if started else "idle",
+            "response_source": "none",
+            "response_text": "",
+            "response_label": "",
+            "response_show_answer": False,
+            "queued": True,
+            "started": started,
+            "ok": True,
+            "mq": enq.get("snapshot"),
+            "execute_allowed": bool(execute),
+        }
 
+    def _mq_run_turn(self, item: Any) -> dict[str, Any]:
+        """Execute one queued turn via CommandService (Preview/Execute frozen)."""
+        from listen.logging_util import log_event
+
+        execute = bool(getattr(item, "execute_allowed", False))
+        command = str(getattr(item, "text", "") or "")
         with self._lock:
-            handle = self.service.begin_request(execute_allowed=bool(execute))
+            handle = self.service.begin_request(execute_allowed=execute)
             if handle is None:
-                # Typed RUN must interrupt prior speech/LLM immediately (same as voice preempt).
-                log_event(
-                    "ui",
-                    "submit.preempt",
-                    level="INFO",
-                    command_len=len(command),
-                )
                 try:
                     self.service.cancel()
-                    self.speech.cancel()
                 except Exception:
                     pass
                 stuck = self._active_handle
                 if stuck is not None:
                     self.service.clear_active(stuck)
                     self._active_handle = None
-                handle = self.service.begin_request(execute_allowed=bool(execute))
-                if handle is None:
-                    return {
-                        "state": "Error",
-                        "transcript": text,
-                        "intent": None,
-                        "model_score": None,
-                        "result_text": "Another request is active",
-                        "decide_ms": 0.0,
-                        "tool_ms": 0.0,
-                        "details_json": "—",
-                    }
+                handle = self.service.begin_request(execute_allowed=execute)
+            if handle is None:
+                return {
+                    "state": "Error",
+                    "transcript": command,
+                    "result_text": "Another request is active",
+                    "response_phase": "failed",
+                    "response_show_answer": True,
+                    "request_id": getattr(item, "request_id", None),
+                }
             self._active_handle = handle
-
         try:
             log_event(
                 "ui",
@@ -385,34 +453,25 @@ class VegaApi:
                 level="INFO",
                 interaction_id=getattr(handle, "interaction_id", None) or None,
                 request_id=handle.request_id,
-                source="typed",
+                mq_request_id=getattr(item, "request_id", None),
+                source=str(getattr(item, "source", "user") or "user"),
                 command_len=len(command),
+                execute_allowed=execute,
             )
             outcome = self.service.process_text(
                 command,
                 handle,
                 execute_now=lambda: bool(execute),
             )
-            # Fill temporal buffer from typed wakes (except pure context asks)
-            # so "what were we talking about?" works without Always Listening.
-            if not is_context_query(command) and getattr(outcome, "intent", None) != CONTEXT_INTENT:
-                self.service.note_user_utterance(command, engine="typed")
+            if (
+                not is_context_query(command)
+                and getattr(outcome, "intent", None) != CONTEXT_INTENT
+            ):
+                engine = "typed"
+                if str(getattr(item, "kind", "") or "") == "voice_command":
+                    engine = "always"
+                self.service.note_user_utterance(command, engine=engine)
             buf = self.context
-            log_event(
-                "ui",
-                "ui.outcome",
-                level="INFO",
-                state=str(getattr(outcome, "state", "") or ""),
-                intent=getattr(outcome, "intent", None),
-                route=getattr(outcome, "route", None),
-                route_reason=getattr(outcome, "route_reason", None),
-                command_len=len(command),
-                result_len=len(str(getattr(outcome, "result_text", "") or "")),
-                context_enabled=bool(getattr(getattr(buf, "config", None), "enabled", False)),
-                buffer_fragments=len(buf) if buf is not None else 0,
-                request_id=handle.request_id,
-                interaction_id=getattr(handle, "interaction_id", None) or None,
-            )
             log_event(
                 "ui",
                 "submit.done",
@@ -423,16 +482,22 @@ class VegaApi:
                 route_reason=getattr(outcome, "route_reason", None),
                 command_len=len(command),
                 result_len=len(str(getattr(outcome, "result_text", "") or "")),
-                context_enabled=bool(getattr(getattr(buf, "config", None), "enabled", False)),
+                context_enabled=bool(
+                    getattr(getattr(buf, "config", None), "enabled", False)
+                ),
                 buffer_fragments=len(buf) if buf is not None else 0,
                 request_id=handle.request_id,
+                mq_request_id=getattr(item, "request_id", None),
                 interaction_id=getattr(handle, "interaction_id", None) or None,
             )
-            return self._serialize_outcome(outcome, request_id=handle.request_id)
+            payload = self._serialize_outcome(outcome, request_id=handle.request_id)
+            payload["mq_request_id"] = getattr(item, "request_id", None)
+            payload["execute_allowed"] = execute
+            return payload
         except Exception as exc:  # noqa: BLE001
             return {
                 "state": "Error",
-                "transcript": text,
+                "transcript": command,
                 "intent": None,
                 "model_score": None,
                 "result_text": str(exc),
@@ -440,6 +505,7 @@ class VegaApi:
                 "tool_ms": 0.0,
                 "details_json": str(exc),
                 "request_id": handle.request_id,
+                "mq_request_id": getattr(item, "request_id", None),
                 "response_phase": "failed",
                 "response_source": "none",
                 "response_text": str(exc),
@@ -452,16 +518,91 @@ class VegaApi:
                     self.service.clear_active(handle)
                     self._active_handle = None
 
-    def cancel(self) -> dict[str, str]:
-        # Cancel active classify and any Whisper work.
-        self.service.cancel()
-        self.speech.cancel()
-        self.service.clear_orch_progress()
+    def _mq_wait_speech(self, item: Any, cancel_event: Any) -> str:
+        return wait_associated_speech(item, cancel_event)
+
+    def _mq_cancel_hooks(self, item: Any) -> None:
+        del item
+        try:
+            self.service.cancel()
+        except Exception:
+            pass
+        try:
+            self.speech.cancel()
+        except Exception:
+            pass
+        try:
+            from context.tts_local import get_speech_queue
+
+            get_speech_queue().cancel(release_gate=True)
+        except Exception:
+            pass
+        try:
+            self.service.clear_orch_progress()
+        except Exception:
+            pass
         with self._lock:
             handle = self._active_handle
             if handle is not None:
-                self.service.clear_active(handle)
+                try:
+                    self.service.clear_active(handle)
+                except Exception:
+                    pass
                 self._active_handle = None
+
+    def _mq_on_outcome(self, item: Any, payload: dict[str, Any]) -> None:
+        holder = self._mq_outcome_holder
+        holder["seq"] = int(payload.get("mq_seq") or holder.get("seq") or 0)
+        holder["outcome"] = dict(payload)
+        if str(getattr(item, "kind", "") or "") == "voice_command":
+            mirrored = dict(payload)
+            mirrored["from_always_listen"] = True
+            self._window_holder["always_result_seq"] = (
+                int(self._window_holder.get("always_result_seq") or 0) + 1
+            )
+            mirrored["always_result_seq"] = self._window_holder["always_result_seq"]
+            self._window_holder["always_result"] = mirrored
+
+    def get_message_queue(self) -> dict[str, Any]:
+        snap = self._mq.snapshot()
+        last = self._mq.last_outcome()
+        return {
+            **snap,
+            "last_outcome": last,
+            "last_outcome_seq": int(snap.get("last_outcome_seq") or 0),
+        }
+
+    def get_mq_outcome(self, after_seq: int = 0) -> dict[str, Any]:
+        last = self._mq.last_outcome()
+        seq = int((last or {}).get("mq_seq") or 0)
+        if last is None or seq <= int(after_seq or 0):
+            return {"ok": True, "has_outcome": False, "seq": seq}
+        return {"ok": True, "has_outcome": True, "seq": seq, "outcome": last}
+
+    def stop_next(self) -> dict[str, Any]:
+        """STOP/NEXT: cancel active turn + speech and advance the queue."""
+        from listen.logging_util import log_event
+
+        result = self._mq.stop_next()
+        log_event(
+            "ui",
+            "mq.stop_next",
+            level="INFO",
+            canceled_request_id=result.get("canceled_request_id"),
+            pending=result.get("pending"),
+        )
+        return result
+
+    def cancel_pending_request(self, request_id: str) -> dict[str, Any]:
+        return self._mq.cancel_pending(str(request_id or ""))
+
+    def cancel(self) -> dict[str, str]:
+        # STOP/NEXT semantics: cancel active turn/speech and advance queue.
+        self.stop_next()
+        try:
+            self.speech.cancel()
+        except Exception:
+            pass
         return {"state": "Cancelled"}
 
     def get_response_progress(self) -> dict[str, Any]:
@@ -1489,103 +1630,65 @@ def run_app(service: CommandService) -> int:
 
         api_obj = api_holder.get("api")
         execute_allowed = bool(getattr(api_obj, "_execute_pref", False))
-        handle = service.begin_request(execute_allowed=execute_allowed)
-        if handle is None:
-            # A hung LLM / prior wake can leave service._active stuck. Voice
-            # should preempt: cancel, clear, then take the new command.
+        if api_obj is None or not hasattr(api_obj, "_mq"):
+            _store_always_result(
+                {
+                    "state": "Error",
+                    "transcript": command,
+                    "result_text": "UI API not ready",
+                    "from_always_listen": True,
+                    "response_phase": "failed",
+                    "response_show_answer": True,
+                }
+            )
+            return
+        enq = api_obj._mq.enqueue(
+            str(command or "").strip(),
+            execute_allowed=execute_allowed,
+            source="user",
+            kind="voice_command",
+        )
+        if not enq.get("ok"):
             log_event(
                 "ui",
-                "always.command_busy",
+                "always.enqueue_rejected",
                 level="WARNING",
                 command_len=len(command or ""),
+                code=enq.get("code"),
             )
-            try:
-                service.cancel()
-                if api_obj is not None:
-                    with api_obj._lock:
-                        stuck = api_obj._active_handle
-                        if stuck is not None:
-                            service.clear_active(stuck)
-                            api_obj._active_handle = None
-                else:
-                    # Best-effort: cancel marks the handle; force clear via cancel path.
-                    service.cancel()
-            except Exception as exc:  # noqa: BLE001
-                log_event(
-                    "ui",
-                    "always.preempt_failed",
-                    level="ERROR",
-                    error=str(exc),
-                )
-            handle = service.begin_request(execute_allowed=execute_allowed)
-            if handle is None:
-                # Still blocked — surface feedback instead of silent drop.
-                _store_always_result(
-                    {
-                        "state": "Rejected",
-                        "transcript": command,
-                        "intent": None,
-                        "model_score": None,
-                        "result_text": "VEGA is still answering the previous request. Say VEGA again in a moment.",
-                        "decide_ms": 0.0,
-                        "tool_ms": 0.0,
-                        "details_json": "—",
-                        "response_phase": "idle",
-                        "response_source": "none",
-                        "response_text": "",
-                        "response_label": "",
-                        "response_show_answer": False,
-                        "route": "unknown",
-                        "route_reason": "busy",
-                        "from_always_listen": True,
-                    }
-                )
-                return
-            log_event(
-                "ui",
-                "always.command_preempted",
-                level="INFO",
-                command_len=len(command or ""),
-                request_id=handle.request_id,
+            _store_always_result(
+                {
+                    "state": "Rejected",
+                    "transcript": command,
+                    "intent": None,
+                    "model_score": None,
+                    "result_text": str(enq.get("error") or "Queue rejected"),
+                    "decide_ms": 0.0,
+                    "tool_ms": 0.0,
+                    "details_json": "-",
+                    "response_phase": "idle",
+                    "response_source": "none",
+                    "response_text": str(enq.get("error") or ""),
+                    "response_label": "",
+                    "response_show_answer": True,
+                    "route": "unknown",
+                    "route_reason": enq.get("code") or "queue",
+                    "from_always_listen": True,
+                    "queued": False,
+                    "ok": False,
+                }
             )
-        try:
-            outcome = service.process_text(
-                command,
-                handle,
-                execute_now=lambda: bool(getattr(api_obj, "_execute_pref", False)),
-            )
-            payload = (
-                api_obj._serialize_outcome(outcome, request_id=handle.request_id)
-                if api_obj
-                else None
-            )
-            if payload is not None and not handle.cancelled:
-                payload["from_always_listen"] = True
-                _store_always_result(payload)
-                log_event(
-                    "ui",
-                    "always.command_done",
-                    level="INFO",
-                    state=str(payload.get("state") or ""),
-                    intent=payload.get("intent"),
-                    route=payload.get("route"),
-                    route_reason=payload.get("route_reason"),
-                    command_len=len(command or ""),
-                    request_id=handle.request_id,
-                    interaction_id=getattr(handle, "interaction_id", None) or None,
-                    always_result_seq=holder.get("always_result_seq"),
-                )
-        except Exception as exc:  # noqa: BLE001
-            print(f"Always Listening command failed: {exc}", file=sys.stderr)
-            log_event(
-                "ui",
-                "always.command_failed",
-                level="ERROR",
-                error=str(exc),
-                command_len=len(command or ""),
-            )
-        finally:
-            service.clear_active(handle)
+            return
+        log_event(
+            "ui",
+            "always.enqueued",
+            level="INFO",
+            command_len=len(command or ""),
+            request_id=enq.get("request_id"),
+            started=bool(enq.get("started")),
+            pending=(enq.get("snapshot") or {}).get("pending_count"),
+        )
+        # Outcome is published asynchronously via _mq_on_outcome.
 
     def _on_always_state(payload: dict[str, Any]) -> None:
         # Intentionally no evaluate_js here. Listener threads + WKWebView
