@@ -821,28 +821,37 @@ class VegaApi:
             turn_open = False
         speaking = bool(snap.get("speaking"))
         queued = int(snap.get("queued") or 0)
-        synthesizing = bool(snap.get("synthesizing"))
         phase = str(snap.get("phase") or "idle")
-        # Keep turn activity for UI, but SPEAKING geometry requires actual playback.
-        active = bool(snap.get("active")) or (enabled and turn_open)
+        pending_synth = int(snap.get("pending_synth") or 0)
+        epoch = int(snap.get("epoch") or 0)
+        # ListeningGate turn_open is NOT mascot activity.
         audible = bool(enabled and phase == "speaking")
         preparing = bool(
             enabled
+            and not audible
             and (
                 phase == "synthesizing"
-                or (synthesizing and not audible)
-                or (queued > 0 and not audible and phase in {"queued", "synthesizing", "idle"})
+                or pending_synth > 0
+                or (queued > 0 and phase in {"queued", "synthesizing"})
             )
+        )
+        pipeline_active = bool(
+            enabled and (audible or preparing or queued > 0 or speaking)
         )
         return {
             "enabled": enabled,
             "speaking": speaking,
             "queued": queued,
-            "synthesizing": preparing and not audible,
+            "pending_synth": pending_synth,
+            "synthesizing": preparing,
             "phase": phase,
+            "epoch": epoch,
             "turn_open": turn_open,
-            "active": active,
+            # Speech pipeline only (mascot). Gate remains separate.
+            "active": pipeline_active,
             "speaking_playback": audible,
+            "assistant_turn_active": bool(snap.get("assistant_turn_active")),
+            "speech_turn_complete": bool(snap.get("speech_turn_complete")),
         }
 
     def get_tts_settings(self) -> dict[str, Any]:

@@ -166,5 +166,48 @@ class InterruptQueueTests(unittest.TestCase):
         )
         self.assertFalse(ok)
 
+
+class OutputContractTests(unittest.TestCase):
+    def test_strips_emoji_keeps_prose(self) -> None:
+        from context.output_policy import enforce_assistant_prose
+
+        text, meta = enforce_assistant_prose("Docker is ready", language="en")
+        self.assertIn("Docker", text)
+        text2, meta2 = enforce_assistant_prose("Docker is ready \U0001F680", language="en")
+        self.assertIn("Docker", text2)
+        self.assertNotIn("\U0001F680", text2)
+        self.assertTrue(meta2.get("emoji_or_markup_stripped"))
+
+    def test_flags_spanish_prose(self) -> None:
+        from context.output_policy import enforce_assistant_prose
+
+        text, meta = enforce_assistant_prose(
+            "Docker es una plataforma de contenedores para aplicaciones modernas.",
+            language="en",
+        )
+        self.assertTrue(meta.get("non_english_prose"))
+        self.assertIn("English", text)
+
+    def test_keeps_english_with_else(self) -> None:
+        from context.output_policy import enforce_assistant_prose
+
+        text, meta = enforce_assistant_prose(
+            "Something else is ready.", language="en"
+        )
+        self.assertEqual(text, "Something else is ready.")
+        self.assertFalse(meta.get("non_english_prose"))
+
+
+class MascotPipelineIdleTests(unittest.TestCase):
+    def test_playback_over_synth_still(self) -> None:
+        state = resolve_mascot_state(
+            MascotSignals(speaking_playback=True, tts_synthesizing=True, busy=False)
+        )
+        self.assertEqual(state, STATE_SPEAKING)
+
+    def test_idle_when_quiet(self) -> None:
+        state = resolve_mascot_state(MascotSignals())
+        self.assertEqual(state, "idle")
+
 if __name__ == "__main__":
     unittest.main()

@@ -182,14 +182,23 @@ def active_pydantic_conversation_id() -> str:
 
 
 def _load_instructions() -> str:
+    contract = (
+        "You are VEGA, an English-speaking voice assistant. Always write every "
+        "user-facing response in English, regardless of the language used by the "
+        "user. Never use emoji, emoticons, decorative symbols, or Markdown "
+        "formatting. Write naturally spoken, concise sentences."
+    )
     try:
-        return PROMPT_PATH.read_text(encoding="utf-8").strip()
+        body = PROMPT_PATH.read_text(encoding="utf-8").strip()
     except OSError:
-        return (
+        body = (
             "You are VEGA, a local conversational assistant on this Mac. "
             "Answer ordinary questions directly. Use Maestro tools only for "
             "real project work."
         )
+    if "English-speaking voice assistant" not in body:
+        return contract + "\n\n" + body
+    return body
 
 
 def _instructions_digest() -> str:
@@ -533,6 +542,16 @@ def get_or_create_pydantic_agent(
         cfg = PydanticAIConfig.from_mapping(section)
         digest = _instructions_digest()
         if _agent is None or _config != cfg or _instructions_hash != digest:
+            try:
+                log_event(
+                    "agent",
+                    "pydantic_ai.instructions_loaded",
+                    prompt_path=str(PROMPT_PATH),
+                    prompt_digest=digest,
+                    model=cfg.model,
+                )
+            except Exception:
+                pass
             _agent = _build_agent(cfg)
             _config = cfg
             _instructions_hash = digest
@@ -1334,6 +1353,34 @@ def orchestrate_pydantic_ai_query(
         speech_meta = speech.metrics()
         text = (speech.safe.display_text or model_text).strip()
         streamed_text = speech.safe.display_text
+        try:
+            from context.output_policy import (
+                assistant_output_language,
+                enforce_assistant_prose,
+            )
+
+            lang = assistant_output_language(prompt_config)
+            text, prose_meta = enforce_assistant_prose(
+                text, language=lang, prompt_config=prompt_config
+            )
+            if streamed_text:
+                streamed_text, _ = enforce_assistant_prose(
+                    streamed_text, language=lang, prompt_config=prompt_config
+                )
+            if prose_meta.get("non_english_prose") or prose_meta.get(
+                "emoji_or_markup_stripped"
+            ):
+                log_event(
+                    "agent",
+                    "assistant_prose_enforced",
+                    **{k: v for k, v in prose_meta.items() if k != "raw"},
+                )
+            if speech is not None and text:
+                # Keep speech channel aligned with display after policy enforcement.
+                speech.safe.display_text = text
+                speech.safe.final_answer_text = text
+        except Exception:
+            pass
     elif use_stream and streamed_text:
         norm_s = streamed_text.replace("\r\n", "\n").rstrip("\n")
         norm_m = model_text.replace("\r\n", "\n").rstrip("\n")

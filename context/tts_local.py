@@ -208,6 +208,7 @@ class SpeechQueue:
         self._assistant_turn_active = False
         self._speech_turn_complete = False
         self._prefetch: dict[str, Any] | None = None
+        self._pending_synth = 0
 
     def configure_turn(self, *, conversation_id: str, epoch: int) -> None:
         with self._lock:
@@ -252,6 +253,22 @@ class SpeechQueue:
                 self._phase = "queued"
         # Arm half-duplex gate as soon as speech is queued (before say starts).
         self._gate_activate(item)
+        try:
+            from listen.logging_util import log_event
+
+            log_event(
+                "tts",
+                "tts.lifecycle",
+                stage="chunk_queued",
+                kind=item.kind,
+                epoch=item.epoch,
+                turn_id=item.turn_id,
+                queued=len(self._q),
+                pending_synth=self._pending_synth,
+                phase=self._phase,
+            )
+        except Exception:
+            pass
         self._wake.set()
         self.start()
         return True
@@ -321,6 +338,8 @@ class SpeechQueue:
             self._phase = "idle"
             self._assistant_turn_active = False
             self._speaking = False
+            self._pending_synth = 0
+            self._prefetch = None
         self.backend.stop()
         # Stop current audio, then allow new enqueues without a sticky cancel latch.
         time.sleep(0.05)
@@ -363,12 +382,14 @@ class SpeechQueue:
             speaking = bool(self._speaking)
             phase = str(self._phase or "idle")
             turn_active = bool(self._assistant_turn_active)
-            active = speaking or queued > 0 or turn_active
+            pending_synth = int(self._pending_synth)
+            active = speaking or queued > 0 or turn_active or pending_synth > 0
             return {
                 "queued": queued,
                 "speaking": speaking,
                 "phase": phase,
-                "synthesizing": phase == "synthesizing" or (queued > 0 and not speaking),
+                "pending_synth": pending_synth,
+                "synthesizing": phase == "synthesizing" or pending_synth > 0,
                 "assistant_turn_active": turn_active,
                 # True while synthesis/playback or ordered chunks remain.
                 "active": active,
@@ -450,9 +471,43 @@ class SpeechQueue:
                         self._prefetch = None
                     if prepared is None and hasattr(self.backend, "prepare_utterance"):
                         t_s0 = time.perf_counter()
-                        prepared = self.backend.prepare_utterance(
-                            item.text, cancel_event=self._cancel
-                        )
+                        with self._lock:
+                            self._pending_synth += 1
+                        try:
+                            try:
+                                from listen.logging_util import log_event
+
+                                log_event(
+                                    "tts",
+                                    "tts.lifecycle",
+                                    stage="synthesis_started",
+                                    epoch=item.epoch,
+                                    turn_id=item.turn_id,
+                                    pending_synth=self._pending_synth,
+                                    queued=len(self._q),
+                                )
+                            except Exception:
+                                pass
+                            prepared = self.backend.prepare_utterance(
+                                item.text, cancel_event=self._cancel
+                            )
+                        finally:
+                            with self._lock:
+                                self._pending_synth = max(0, self._pending_synth - 1)
+                            try:
+                                from listen.logging_util import log_event
+
+                                log_event(
+                                    "tts",
+                                    "tts.lifecycle",
+                                    stage="synthesis_finished",
+                                    epoch=item.epoch,
+                                    turn_id=item.turn_id,
+                                    pending_synth=self._pending_synth,
+                                    queued=len(self._q),
+                                )
+                            except Exception:
+                                pass
                         synth_s = time.perf_counter() - t_s0
                     if prepared is not None and hasattr(self.backend, "play_utterance"):
                         # Kick off next synth while playing, when safe.
@@ -466,7 +521,23 @@ class SpeechQueue:
                             and not self._cancel.is_set()
                         ):
                             def _prefetch_next(text: str = nxt.text, _q=self) -> None:
+                                with _q._lock:
+                                    _q._pending_synth += 1
                                 try:
+                                    try:
+                                        from listen.logging_util import log_event
+
+                                        log_event(
+                                            "tts",
+                                            "tts.lifecycle",
+                                            stage="synthesis_started",
+                                            epoch=_q._epoch,
+                                            pending_synth=_q._pending_synth,
+                                            queued=len(_q._q),
+                                            prefetch=True,
+                                        )
+                                    except Exception:
+                                        pass
                                     path = _q.backend.prepare_utterance(
                                         text,
                                         cancel_event=_q._cancel,
@@ -476,6 +547,23 @@ class SpeechQueue:
                                         _q._prefetch = {"text": text, "path": path}
                                 except Exception:
                                     pass
+                                finally:
+                                    with _q._lock:
+                                        _q._pending_synth = max(0, _q._pending_synth - 1)
+                                    try:
+                                        from listen.logging_util import log_event
+
+                                        log_event(
+                                            "tts",
+                                            "tts.lifecycle",
+                                            stage="synthesis_finished",
+                                            epoch=_q._epoch,
+                                            pending_synth=_q._pending_synth,
+                                            queued=len(_q._q),
+                                            prefetch=True,
+                                        )
+                                    except Exception:
+                                        pass
 
                             threading.Thread(
                                 target=_prefetch_next,
@@ -539,9 +627,32 @@ class SpeechQueue:
                     # Full assistant turn finished playing — close gate once.
                     with self._lock:
                         self._speech_turn_complete = False
-                    with self._lock:
                         self._assistant_turn_active = False
                         self._phase = "idle"
+                        self._prefetch = None
+                        pending = int(self._pending_synth)
+                    try:
+                        from listen.logging_util import log_event
+
+                        log_event(
+                            "tts",
+                            "tts.lifecycle",
+                            stage="queue_drained",
+                            epoch=epoch,
+                            turn_id=item.turn_id,
+                            pending_synth=pending,
+                            queued=0,
+                        )
+                        log_event(
+                            "tts",
+                            "tts.lifecycle",
+                            stage="turn_finished",
+                            epoch=epoch,
+                            turn_id=item.turn_id,
+                            pending_synth=pending,
+                        )
+                    except Exception:
+                        pass
                     self._gate_end_turn(reason="ok" if ok else "speak_failed")
                 else:
                     # Queue idle between incremental fragments: keep gate open.
