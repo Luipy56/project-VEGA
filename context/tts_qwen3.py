@@ -447,6 +447,77 @@ class Qwen3TtsBackend:
         except Exception:
             pass
 
+
+    def _clean_for_en(self, text: str) -> str:
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return ""
+        try:
+            from context.speech_safe import sanitize_tts_utterance
+
+            cleaned = sanitize_tts_utterance(cleaned)
+        except Exception:
+            pass
+        return (cleaned or "").strip()
+
+    def prepare_utterance(
+        self, text: str, *, cancel_event: threading.Event | None = None
+    ):
+        """Synthesize to a temp WAV without playing. Used for playback prefetch."""
+        cleaned = self._clean_for_en(text)
+        if not cleaned:
+            return None
+        force_en = True
+        try:
+            from context.output_policy import assistant_output_language
+
+            force_en = assistant_output_language(self.prompt_config) == "en"
+        except Exception:
+            force_en = True
+        lang = "en" if force_en else detect_speech_language(cleaned)
+        if lang != "en" or not self.available():
+            return None
+        if cancel_event is not None and cancel_event.is_set():
+            return None
+        out = self._tmpdir / f"qwen3_prep_{int(time.time() * 1000)}.wav"
+        self._emit_speech_phase("synthesizing")
+        reply = self._holder.synthesize(self.cfg, text=cleaned, out=out)
+        self.last_gen_s = float(reply.get("gen_s") or 0.0)
+        self.last_mlx = reply.get("mlx") if isinstance(reply.get("mlx"), dict) else None
+        try:
+            from context.tts_debug import record_tts_chunk
+
+            record_tts_chunk(
+                text=cleaned,
+                kind="qwen3_prep",
+                wav_path=out,
+                meta={"gen_s": reply.get("gen_s"), "path": "qwen3_en_prep"},
+                prompt_config=self.prompt_config
+                if isinstance(self.prompt_config, dict)
+                else None,
+            )
+        except Exception:
+            pass
+        return out
+
+    def play_utterance(
+        self, path, *, cancel_event: threading.Event | None = None
+    ) -> bool:
+        from pathlib import Path as _Path
+
+        wav = _Path(path)
+        if not wav.is_file():
+            return False
+        if cancel_event is not None and cancel_event.is_set():
+            return False
+        self._emit_speech_phase("speaking")
+        ok = self._play_wav(wav, cancel_event=cancel_event)
+        try:
+            wav.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return bool(ok)
+
     def speak(self, text: str, *, cancel_event: threading.Event | None = None) -> bool:
         cleaned = (text or "").strip()
         if not cleaned:

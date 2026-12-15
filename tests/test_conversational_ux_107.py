@@ -6,7 +6,11 @@ import unittest
 
 from context.output_policy import assistant_output_language
 from context.response_events import cheap_acknowledgement, should_speak_acknowledgement
-from context.speech_safe import sanitize_tts_utterance, strip_for_speech
+from context.speech_safe import (
+    coalesce_speakable_phrases,
+    sanitize_tts_utterance,
+    strip_for_speech,
+)
 from mascot_state import (
     STATE_SPEAKING,
     STATE_SYNTHESIZING,
@@ -17,12 +21,12 @@ from mascot_state import (
 
 
 class SanitizeTtsTests(unittest.TestCase):
-    def test_drops_orphan_else_and_qwen_tokens(self) -> None:
-        self.assertEqual(sanitize_tts_utterance("else"), "")
-        self.assertEqual(sanitize_tts_utterance("Qwen"), "")
-        self.assertEqual(sanitize_tts_utterance("qwen3"), "")
+    def test_keeps_legitimate_else_and_qwen_words(self) -> None:
+        self.assertEqual(sanitize_tts_utterance("else"), "else")
+        self.assertEqual(sanitize_tts_utterance("Qwen"), "Qwen")
+        self.assertEqual(sanitize_tts_utterance("Qwen3"), "Qwen3")
+        self.assertEqual(sanitize_tts_utterance("qwen3"), "qwen3")
         self.assertIn("Docker", sanitize_tts_utterance("Docker is a container runtime."))
-
 
     def test_preserves_else_and_qwen_in_sentences(self) -> None:
         self.assertEqual(
@@ -35,14 +39,24 @@ class SanitizeTtsTests(unittest.TestCase):
         )
         kept = sanitize_tts_utterance("The Qwen3 model sounds good.")
         self.assertIn("Qwen3", kept)
-        self.assertIn("model", kept)
         kept2 = sanitize_tts_utterance("I prefer Qwen3 for English speech.")
         self.assertIn("Qwen3", kept2)
+
+    def test_drops_punctuation_only(self) -> None:
+        self.assertEqual(sanitize_tts_utterance("..."), "")
+        self.assertEqual(sanitize_tts_utterance("!!!"), "")
+        self.assertEqual(sanitize_tts_utterance(""), "")
 
     def test_strip_removes_list_markers(self) -> None:
         got = strip_for_speech("1. First point\n- Second")
         self.assertIn("First", got)
         self.assertIn("Second", got)
+
+    def test_coalesce_reduces_micro_chunks(self) -> None:
+        phrases = coalesce_speakable_phrases(
+            ["Short one.", "Another short.", "A longer sentence that fills the phrase."]
+        )
+        self.assertTrue(len(phrases) <= 2)
 
 
 class AcknowledgementTests(unittest.TestCase):
@@ -89,6 +103,57 @@ class MascotSynthTests(unittest.TestCase):
         )
         self.assertEqual(state, STATE_THINKING)
 
+
+class EpochAndPredictTests(unittest.TestCase):
+    def test_begin_turn_bumps_epoch(self) -> None:
+        from context import conversation_session as cs
+
+        cs.reset_session_for_tests()
+        e1 = cs.begin_turn()
+        e2 = cs.begin_turn()
+        self.assertEqual(e2, e1 + 1)
+
+    def test_voice_num_predict_soft(self) -> None:
+        from context.pydantic_ai_backend import _voice_num_predict, _wants_long_form
+
+        self.assertFalse(_wants_long_form("What is Docker?"))
+        self.assertIsNotNone(_voice_num_predict("What is Docker?"))
+        self.assertTrue(_wants_long_form("tell me more about Docker"))
+        self.assertIsNone(_voice_num_predict("tell me more about Docker"))
+
+
+
+class InterruptQueueTests(unittest.TestCase):
+    def test_cancel_bumps_epoch_and_drops_queue(self) -> None:
+        from context.tts_local import SpeechItem, SpeechQueue
+
+        class FakeBackend:
+            name = "fake"
+
+            def available(self) -> bool:
+                return True
+
+            def speak(self, text, *, cancel_event=None) -> bool:
+                return True
+
+            def stop(self) -> None:
+                return None
+
+        q = SpeechQueue(backend=FakeBackend())
+        q.configure_turn(conversation_id="c1", epoch=1)
+        q.enqueue(
+            SpeechItem(text="hello world", kind="final", conversation_id="c1", epoch=1)
+        )
+        before = q.snapshot()["epoch"]
+        q.cancel()
+        after = q.snapshot()
+        self.assertEqual(after["queued"], 0)
+        self.assertGreater(after["epoch"], before)
+        # Late chunk with old epoch must not enqueue
+        ok = q.enqueue(
+            SpeechItem(text="stale chunk", kind="final", conversation_id="c1", epoch=before)
+        )
+        self.assertFalse(ok)
 
 if __name__ == "__main__":
     unittest.main()

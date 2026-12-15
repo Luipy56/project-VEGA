@@ -207,6 +207,7 @@ class SpeechQueue:
         self._phase = "idle"  # idle|queued|synthesizing|speaking
         self._assistant_turn_active = False
         self._speech_turn_complete = False
+        self._prefetch: dict[str, Any] | None = None
 
     def configure_turn(self, *, conversation_id: str, epoch: int) -> None:
         with self._lock:
@@ -312,9 +313,14 @@ class SpeechQueue:
     def cancel(self) -> None:
         with self._lock:
             self._q.clear()
+            self._seen.clear()
             self._speech_turn_complete = True
+            self._epoch += 1  # invalidate in-flight / late chunks for prior turn
             self._cancel.set()
             self._wake.set()
+            self._phase = "idle"
+            self._assistant_turn_active = False
+            self._speaking = False
         self.backend.stop()
         # Stop current audio, then allow new enqueues without a sticky cancel latch.
         time.sleep(0.05)
@@ -338,6 +344,7 @@ class SpeechQueue:
             self._speech_turn_complete = False
             self._phase = "idle"
             self._assistant_turn_active = False
+            self._prefetch = None
         self._gate_force_release(reason=f"tts_reset:{reason}")
 
     def new_conversation(self, *, conversation_id: str, epoch: int) -> None:
@@ -411,6 +418,10 @@ class SpeechQueue:
                 with self._lock:
                     self._speaking = True
                     self._phase = "synthesizing"
+                t_item0 = time.perf_counter()
+                synth_s = 0.0
+                play_s = 0.0
+                gap_before_s = 0.0
                 try:
                     # Backends that distinguish synth vs play may flip phase.
                     if hasattr(self.backend, "set_speech_phase_callback"):
@@ -422,7 +433,79 @@ class SpeechQueue:
                             self.backend.set_speech_phase_callback(_phase_cb)
                         except Exception:
                             pass
-                    ok = self.backend.speak(item.text, cancel_event=self._cancel)
+                    # Prefer prepare+play when available so the next chunk can
+                    # synthesize while the current WAV plays (single model lock).
+                    prepared = None
+                    prefetch = getattr(self, "_prefetch", None)
+                    if (
+                        isinstance(prefetch, dict)
+                        and prefetch.get("text") == item.text
+                        and prefetch.get("path")
+                    ):
+                        prepared = prefetch.get("path")
+                        self._prefetch = None
+                    if prepared is None and hasattr(self.backend, "prepare_utterance"):
+                        t_s0 = time.perf_counter()
+                        prepared = self.backend.prepare_utterance(
+                            item.text, cancel_event=self._cancel
+                        )
+                        synth_s = time.perf_counter() - t_s0
+                    if prepared is not None and hasattr(self.backend, "play_utterance"):
+                        # Kick off next synth while playing, when safe.
+                        nxt = None
+                        with self._lock:
+                            if self._q and not self._cancel.is_set():
+                                nxt = self._q[0]
+                        if (
+                            nxt is not None
+                            and hasattr(self.backend, "prepare_utterance")
+                            and not self._cancel.is_set()
+                        ):
+                            def _prefetch_next(text: str = nxt.text, _q=self) -> None:
+                                try:
+                                    path = _q.backend.prepare_utterance(
+                                        text, cancel_event=_q._cancel
+                                    )
+                                    if path and not _q._cancel.is_set():
+                                        _q._prefetch = {"text": text, "path": path}
+                                except Exception:
+                                    pass
+
+                            threading.Thread(
+                                target=_prefetch_next,
+                                name="vega-tts-prefetch",
+                                daemon=True,
+                            ).start()
+                        with self._lock:
+                            self._phase = "speaking"
+                        t_p0 = time.perf_counter()
+                        ok = bool(
+                            self.backend.play_utterance(
+                                prepared, cancel_event=self._cancel
+                            )
+                        )
+                        play_s = time.perf_counter() - t_p0
+                    else:
+                        ok = self.backend.speak(item.text, cancel_event=self._cancel)
+                        synth_s = time.perf_counter() - t_item0
+                    try:
+                        from listen.logging_util import log_event
+
+                        log_event(
+                            "tts",
+                            "tts.chunk_timeline",
+                            kind=item.kind,
+                            text_len=len(item.text or ""),
+                            synth_s=round(synth_s, 3),
+                            play_s=round(play_s, 3),
+                            total_s=round(time.perf_counter() - t_item0, 3),
+                            epoch=item.epoch,
+                            turn_id=item.turn_id,
+                            prefetched=bool(prepared is not None and prefetch),
+                        )
+                    except Exception:
+                        pass
+                    del gap_before_s  # reserved for future inter-chunk idle measure
                 except Exception:
                     speak_error = True
                     # Never leave Always Listening gated after a TTS crash.

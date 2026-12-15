@@ -21,13 +21,15 @@ _MD_ITALIC = re.compile(r"(\*|_)(.*?)\1")
 _MD_HEADING = re.compile(r"^#{1,6}\s+", re.MULTILINE)
 _HTML_TAG = re.compile(r"<[^>]+>")
 _MULTI_SPACE = re.compile(r"[ \t]{2,}")
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"\'\(])")
 
 
 _ELLIPSIS = re.compile(r"\.{3,}|…+")
-_ORPHAN_ELSE = re.compile(r"(?i)(?<![A-Za-z])else(?![A-Za-z])")
-_ORPHAN_QWEN = re.compile(r"(?i)(?<![A-Za-z])qwen(?:3(?:\.5)?)?(?![A-Za-z0-9_-])")
 _BARE_LIST_MARK = re.compile(r"(?m)^\s*([-*•]|\d+[.)])\s+")
+
+# Prefer coherent spoken phrases over one-sentence micro-chunks.
+_MIN_PHRASE_CHARS = 90
+_MAX_PHRASE_CHARS = 220
 
 
 def strip_for_speech(text: str) -> str:
@@ -49,25 +51,17 @@ def strip_for_speech(text: str) -> str:
 
 
 def sanitize_tts_utterance(text: str) -> str:
-    """Final gate before TTS: drop *whole-utterance* phantom fragments only.
+    """Final gate before TTS: structural cleanup only.
 
-    Legitimate sentences that contain words like "else" or "Qwen3" must pass
-    through unchanged. Only drop when the entire speakable string is an orphan
-    token (stream artifact), not when those tokens appear inside real prose.
+    Never delete legitimate English vocabulary (including "else") or model
+    names (including "Qwen" / "Qwen3") based on spelling. Drop only empty or
+    punctuation-only fragments that cannot be spoken usefully.
     """
     s = strip_for_speech(text)
     if not s:
         return ""
-    # Whole-utterance orphans only (after strip).
-    if _ORPHAN_ELSE.fullmatch(s.strip()):
-        return ""
-    if _ORPHAN_QWEN.fullmatch(s.strip()):
-        return ""
-    compact = re.sub(r"[^A-Za-z0-9]+", "", s).casefold()
-    if compact in {"else", "qwen", "qwen3", "qwen35", "vega"}:
-        return ""
     letters = sum(1 for ch in s if ch.isalpha())
-    if letters < 2:
+    if letters < 1:
         return ""
     return s
 
@@ -88,6 +82,33 @@ def split_speakable_sentences(buffer: str) -> tuple[list[str], str]:
     *complete, rem = parts
     sentences = [p.strip() for p in complete if p.strip()]
     return sentences, rem
+
+
+def coalesce_speakable_phrases(
+    sentences: list[str],
+    *,
+    min_chars: int = _MIN_PHRASE_CHARS,
+    max_chars: int = _MAX_PHRASE_CHARS,
+) -> list[str]:
+    """Merge short adjacent sentences to reduce inter-chunk TTS pauses."""
+    out: list[str] = []
+    buf = ""
+    for raw in sentences:
+        s = (raw or "").strip()
+        if not s:
+            continue
+        if not buf:
+            buf = s
+            continue
+        joined = f"{buf} {s}".strip()
+        if len(buf) < min_chars and len(joined) <= max_chars:
+            buf = joined
+            continue
+        out.append(buf)
+        buf = s
+    if buf:
+        out.append(buf)
+    return out
 
 
 @dataclass
@@ -138,14 +159,9 @@ class SpeechSafeState:
             self.speech_buffer += flushed
         return flushed
 
-    def pop_speech_sentences(self) -> list[str]:
-        cleaned = strip_for_speech(self.speech_buffer)
-        sentences, rem = split_speakable_sentences(cleaned)
-        if not sentences:
-            return []
-        self.speech_buffer = rem
+    def _authorize_phrases(self, sentences: list[str]) -> list[str]:
         out: list[str] = []
-        for s in sentences:
+        for s in coalesce_speakable_phrases(sentences):
             s = sanitize_tts_utterance(s)
             if not s or s in self.spoken_chunks:
                 continue
@@ -156,6 +172,14 @@ class SpeechSafeState:
             out.append(s)
         return out
 
+    def pop_speech_sentences(self) -> list[str]:
+        cleaned = strip_for_speech(self.speech_buffer)
+        sentences, rem = split_speakable_sentences(cleaned)
+        if not sentences:
+            return []
+        self.speech_buffer = rem
+        return self._authorize_phrases(sentences)
+
     def flush_remaining_speech(self) -> list[str]:
         tail = sanitize_tts_utterance(self.speech_buffer)
         self.speech_buffer = ""
@@ -163,6 +187,7 @@ class SpeechSafeState:
             return []
         if tail in self.spoken_chunks or self.spoken_text.endswith(tail):
             return []
+        # One remaining phrase — do not micro-split on flush.
         self.spoken_chunks.append(tail)
         self.spoken_text = (self.spoken_text + " " + tail).strip()
         return [tail]

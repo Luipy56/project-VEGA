@@ -197,6 +197,33 @@ def _instructions_digest() -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def _wants_long_form(user_text: str) -> bool:
+    low = (user_text or "").casefold()
+    cues = (
+        "explain further",
+        "tell me more",
+        "in detail",
+        "detailed",
+        "long answer",
+        "more detail",
+        "go deeper",
+        "elaborate",
+        "explicame mas",
+        "explícame más",
+        "explica más",
+        "más detalle",
+        "mas detalle",
+    )
+    return any(c in low for c in cues)
+
+
+def _voice_num_predict(user_text: str) -> int | None:
+    """Soft generation budget for spoken defaults. None = no soft cap."""
+    if _wants_long_form(user_text):
+        return None
+    return 220
+
+
 def _build_agent(cfg: PydanticAIConfig) -> Any:
     from pydantic_ai import Agent, RunContext
     from pydantic_ai.models.ollama import OllamaModel
@@ -656,6 +683,15 @@ def _run_pydantic_stream(
     token = CancellationToken()
     run_kwargs = dict(run_kwargs)
     run_kwargs["cancellation_token"] = token
+    soft = _voice_num_predict(cleaned)
+    if soft is not None:
+        extra = dict(run_kwargs.get("model_settings") or {})
+        body = dict(extra.get("extra_body") or {})
+        options = dict(body.get("options") or {})
+        options.setdefault("num_predict", int(soft))
+        body["options"] = options
+        extra["extra_body"] = body
+        run_kwargs["model_settings"] = extra
 
     def _publish_authorized(chunk: str) -> None:
         if not chunk:

@@ -348,16 +348,34 @@ class VegaApi:
         with self._lock:
             handle = self.service.begin_request(execute_allowed=bool(execute))
             if handle is None:
-                return {
-                    "state": "Error",
-                    "transcript": text,
-                    "intent": None,
-                    "model_score": None,
-                    "result_text": "Another request is active",
-                    "decide_ms": 0.0,
-                    "tool_ms": 0.0,
-                    "details_json": "—",
-                }
+                # Typed RUN must interrupt prior speech/LLM immediately (same as voice preempt).
+                log_event(
+                    "ui",
+                    "submit.preempt",
+                    level="INFO",
+                    command_len=len(command),
+                )
+                try:
+                    self.service.cancel()
+                    self.speech.cancel()
+                except Exception:
+                    pass
+                stuck = self._active_handle
+                if stuck is not None:
+                    self.service.clear_active(stuck)
+                    self._active_handle = None
+                handle = self.service.begin_request(execute_allowed=bool(execute))
+                if handle is None:
+                    return {
+                        "state": "Error",
+                        "transcript": text,
+                        "intent": None,
+                        "model_score": None,
+                        "result_text": "Another request is active",
+                        "decide_ms": 0.0,
+                        "tool_ms": 0.0,
+                        "details_json": "—",
+                    }
             self._active_handle = handle
 
         try:
