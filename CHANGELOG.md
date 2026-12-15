@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.128
+
+- Safe VEMA session continuity (feature flag `safe_session_continuity`, default **off**).
+- Persistent user-confirmed `SessionBindingStore`; MRU cache is not a binding.
+- Model `session_ref` and `force_create` are untrusted and ignored when the flag is on.
+- Strict resolve → user confirmation → execute (read-only resolve; no work side effects).
+- Maestro keeps `[source:vema]` from authenticated gateway context; no duplicate SessionStore.
+
 ## 0.0.127
 
 - Cancellation visual lifecycle: after S/N, next active turn owns RESPONSE (no stuck Failed/Cancelled).

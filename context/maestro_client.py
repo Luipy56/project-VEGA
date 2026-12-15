@@ -44,6 +44,9 @@ class VemaConfig:
     token: str = ""
     # Prep for Maestro Smart Session Resolver (VEGA client only; default off).
     smart_session_client: bool = False
+    # 0.0.128: confirmed SessionBindingStore + ignore model session_ref/force_create.
+    # Default off until confirmation gates are accepted.
+    safe_session_continuity: bool = False
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any] | None) -> VemaConfig:
@@ -69,6 +72,9 @@ class VemaConfig:
             base_url=base_url,
             token=token,
             smart_session_client=bool(data.get("smart_session_client", False)),
+            safe_session_continuity=bool(
+                data.get("safe_session_continuity", False)
+            ),
         )
 
 

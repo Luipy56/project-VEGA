@@ -476,6 +476,25 @@ def _prepare_tool_args(deps: VegaDeps, name: str, args: dict[str, Any]) -> tuple
                 constrained_chars=len(constrained),
             )
         cleaned["prompt"] = constrained
+        # 0.0.128: never let the model choose routing when safe continuity is on.
+        try:
+            from context.maestro_client import VemaConfig
+
+            vema_map = {}
+            if isinstance(getattr(deps, "prompt_config", None), Mapping):
+                vema_map = dict((deps.prompt_config or {}).get("vema") or {})
+            elif isinstance(getattr(deps, "config", None), Mapping):
+                vema_map = dict((deps.config or {}).get("vema") or {})
+            # VegaDeps may expose prompt_config differently; also check facts.
+            facts = getattr(deps, "facts", None) or {}
+            if isinstance(facts, Mapping) and facts.get("safe_session_continuity"):
+                cleaned["session_ref"] = ""
+                cleaned["force_create"] = False
+            elif VemaConfig.from_mapping(vema_map).safe_session_continuity:
+                cleaned["session_ref"] = ""
+                cleaned["force_create"] = False
+        except Exception:
+            pass
         return cleaned, None
     if name == "maestro_request_status":
         rid = str(cleaned.get("request_id") or "").strip()

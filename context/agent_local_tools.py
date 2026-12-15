@@ -22,6 +22,13 @@ from context.vema_compat import (
     user_message_for_resolution,
 )
 from context.vema_session_cache import get_maestro_session_cache
+from context.vema_session_binding import get_session_binding_store
+from context.vema_safe_routing import (
+    build_pending_from_query,
+    decide_safe_work,
+    format_pending_confirmation,
+    safe_session_continuity_enabled,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -466,16 +473,97 @@ def _tool_maestro_work(
     try:
         client, cfg = _client_or_error(prompt_config)
         client_request_id = (client_request_id or "").strip() or uuid.uuid4().hex
-        hints: dict[str, Any] = {}
-        if force_create:
-            hints["prefer"] = "create"
-        ref = (session_ref or "").strip()
-        resp = client.work(
-            prompt=prompt_s,
-            client_request_id=client_request_id,
-            hints=hints or None,
-            session_ref=ref or None,
-        )
+
+        # --- 0.0.128 safe continuity (feature-flagged; default off) ---
+        if safe_session_continuity_enabled(cfg):
+            store = get_session_binding_store()
+            decision = decide_safe_work(
+                store=store,
+                prompt=prompt_s,
+                original_user_text=str(original_user_text or ""),
+                model_session_ref=session_ref,
+                model_force_create=force_create,
+                client_request_id=client_request_id,
+                es=es,
+            )
+            client_request_id = decision.client_request_id or client_request_id
+            if decision.action in {"need_resolve"}:
+                # Read-only discovery — never POST /work here.
+                q = client.query(op="list_sessions")
+                pending = build_pending_from_query(
+                    sessions_payload=q,
+                    prompt=prompt_s,
+                    original_user_text=str(original_user_text or ""),
+                )
+                store.set_pending(pending)
+                text = format_pending_confirmation(pending, es=es)
+                return ToolExecutionResult(
+                    ok=True,
+                    text=text[:800],
+                    reason="need_confirm",
+                    selected_tool="maestro_work",
+                    client_request_id=client_request_id,
+                    tool_result_state="need_confirm",
+                    uncertain=True,
+                )
+            if decision.action == "need_confirm":
+                text = decision.message or format_pending_confirmation(
+                    decision.pending, es=es
+                )
+                return ToolExecutionResult(
+                    ok=True,
+                    text=text[:800],
+                    reason="need_confirm",
+                    selected_tool="maestro_work",
+                    client_request_id=client_request_id,
+                    tool_result_state="need_confirm",
+                    uncertain=True,
+                )
+            if decision.action in {"cancelled", "rejected"}:
+                return ToolExecutionResult(
+                    ok=decision.action == "cancelled",
+                    text=(decision.message or decision.action)[:800],
+                    reason=decision.action,
+                    selected_tool="maestro_work",
+                    client_request_id=client_request_id,
+                    tool_result_state=decision.action,
+                )
+            hints = {}
+            ref = ""
+            if decision.action == "execute_create":
+                hints["prefer"] = "create"
+            elif decision.action == "execute_resume" and decision.binding is not None:
+                ref = decision.binding.session_ref
+                if decision.binding.project_id:
+                    hints["project_id"] = decision.binding.project_id
+            else:
+                return ToolExecutionResult(
+                    ok=False,
+                    text="Safe routing rejected Maestro work.",
+                    reason="safe_routing_block",
+                    selected_tool="maestro_work",
+                    tool_result_state="rejected",
+                )
+            resp = client.work(
+                prompt=prompt_s,
+                client_request_id=client_request_id,
+                hints=hints or None,
+                session_ref=ref or None,
+            )
+            if decision.binding is not None and ref:
+                store.touch_validated(client_request_id=client_request_id)
+            # Fall through to shared response parsing below via resp.
+        else:
+            hints: dict[str, Any] = {}
+            if force_create:
+                hints["prefer"] = "create"
+            ref = (session_ref or "").strip()
+            resp = client.work(
+                prompt=prompt_s,
+                client_request_id=client_request_id,
+                hints=hints or None,
+                session_ref=ref or None,
+            )
         if bool(getattr(cfg, "smart_session_client", False)):
             parsed = parse_maestro_work_response(resp)
             if parsed.session_ref and parsed.action in {"resume", "create", "queue"}:
