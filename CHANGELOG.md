@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.121
+
+- Add real Qwen3-TTS smoke (`excerpt_01b_v1` / 1.7B Base 8-bit); fail on Apple say / RVC / FakeSpeech.
+- Root cause: `VEGA_TEST_MODE=1` (set by `tests/__init__.py`) skips `config.local.toml`, so unit runs kept TTS on with Qwen3 off and fell through to macOS `say`.
+- Keep unit Mac-tool tests silent (TTS off); FakeSpeech remains for fast tests.
+
 ## 0.0.120
 
 - Report physical RAM from `sysctl hw.memsize`; never treat free/available as total.

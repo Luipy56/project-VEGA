@@ -63,7 +63,12 @@ class MacToolPreflightOrchestrationTests(unittest.TestCase):
         from main import load_config
         from context.pydantic_ai_backend import orchestrate_pydantic_ai_query
 
-        cfg = load_config().raw
+        cfg = dict(load_config().raw)
+        # Unit test must not exercise real TTS (Qwen3 / RVC / Apple say).
+        # Real voice coverage lives in tests/test_tts_qwen3_smoke_121.py.
+        tts = dict(cfg.get("tts") or {})
+        tts["enabled"] = False
+        cfg["tts"] = tts
         buf = SimpleNamespace()
         result = orchestrate_pydantic_ai_query(
             buf,
