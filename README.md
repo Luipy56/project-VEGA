@@ -55,6 +55,23 @@ Dictation / Microphone / Speech Recognition (for **VegaListener**) and Automatio
 | [`CHANGELOG.md`](CHANGELOG.md) | Release notes |
 | [`AGENTS.md`](AGENTS.md) | Agent factory |
 
+## Voice TTS weights (not in git)
+
+VEGA can speak with experimental local TTS. **Model weights are not in this repository.**
+
+| Piece | In git? | Where it lives |
+| --- | --- | --- |
+| DOOM VEGA RVC v2 (`Vega.pth` + `.index`, ~134 MB) | **No** | `~/Library/Caches/vega-voice-lab/models/` on homemac |
+| Qwen3-TTS MLX runtime / weights | **No** | `~/Library/Caches/vega-voice-lab/qwen3-tts/` |
+| RVC MLX toolchain + venv | **No** | `~/Library/Caches/vega-voice-lab/rvc-mlx-realtime/` |
+| Adapter code (`context/tts_rvc.py`, `context/tts_qwen3.py`) | Yes | this repo |
+| Docs / provenance | Yes | `voice_lab/docs/PROVENANCE.md`, `docs/tts_rvc_103.md`, `docs/tts_qwen3_105.md` |
+| Approved ref clip `excerpt_01b_v1` | Yes | `assets/tts-refs/` |
+
+Upstream RVC model: [InductiveGrub/Vega](https://huggingface.co/InductiveGrub/Vega) (community weights; no clear license on the card). Do **not** commit `*.pth` / `*.index` or the Voice Lab cache. See `.gitignore` and `config.toml` (`[tts_rvc]` / `[tts_qwen3]` — off by default; “Weights not in git”).
+
+Product trail: Redmine **#8564**.
+
 ## License / notices
 
 Third-party attributions: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
