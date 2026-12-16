@@ -1,0 +1,25 @@
+test_ordinary_question_keeps_bare_utterance (tests.test_pydantic_ai_ambient.PydanticAmbientPackTests.test_ordinary_question_keeps_bare_utterance) ... ok
+test_recall_question_packs_untrusted_ambient (tests.test_pydantic_ai_ambient.PydanticAmbientPackTests.test_recall_question_packs_untrusted_ambient) ... ok
+test_maybe_compact_keeps_tool_pairs (tests.test_phase1_memory_reliability.ConversationContinuityOfflineTests.test_maybe_compact_keeps_tool_pairs) ... ok
+test_testmodel_multi_turn_continuity_and_all_messages (tests.test_phase1_memory_reliability.ConversationContinuityOfflineTests.test_testmodel_multi_turn_continuity_and_all_messages) ... ok
+test_tool_pairing_cut_preserves_call_and_result (tests.test_phase1_memory_reliability.ConversationContinuityOfflineTests.test_tool_pairing_cut_preserves_call_and_result) ... ok
+test_ambient_then_force_call_order_matches_orchestrate (tests.test_phase1_memory_reliability.ForceMacAmbientPreserveTests.test_ambient_then_force_call_order_matches_orchestrate) ... ok
+test_legacy_call_without_assembled_still_works (tests.test_phase1_memory_reliability.ForceMacAmbientPreserveTests.test_legacy_call_without_assembled_still_works) ... ok
+test_mac_selection_uses_cleaned_not_ambient_blob (tests.test_phase1_memory_reliability.ForceMacAmbientPreserveTests.test_mac_selection_uses_cleaned_not_ambient_blob) ... ok
+test_no_mac_tool_preserves_assembled_ambient (tests.test_phase1_memory_reliability.ForceMacAmbientPreserveTests.test_no_mac_tool_preserves_assembled_ambient) ... ok
+test_sliding_window_not_in_slim_openai_surface (tests.test_phase1_memory_reliability.SlidingWindowInvestigationNotes.test_sliding_window_not_in_slim_openai_surface) ... ok
+test_required_imports_present_in_project_venv (tests.test_phase1_memory_reliability.SlimOpenaiSurfaceProbe.test_required_imports_present_in_project_venv) ... ok
+test_does_not_split_tool_pair (tests.test_conversation_session.CutTests.test_does_not_split_tool_pair) ... ok
+test_keeps_pair_together_when_cut_lands_on_result (tests.test_conversation_session.CutTests.test_keeps_pair_together_when_cut_lands_on_result) ... ok
+test_compaction_failure_keeps_history (tests.test_conversation_session.SessionTests.test_compaction_failure_keeps_history) ... ok
+test_error_does_not_wipe_history (tests.test_conversation_session.SessionTests.test_error_does_not_wipe_history) ... ok
+test_ledger_survives_compaction (tests.test_conversation_session.SessionTests.test_ledger_survives_compaction) ... ok
+test_new_conversation_does_not_clear_voice_buffer (tests.test_conversation_session.SessionTests.test_new_conversation_does_not_clear_voice_buffer) ... ok
+test_one_session_and_new_conversation_increments_epoch (tests.test_conversation_session.SessionTests.test_one_session_and_new_conversation_increments_epoch) ... ok
+test_protects_tool_run_with_request_id (tests.test_conversation_session.SessionTests.test_protects_tool_run_with_request_id) ... ok
+test_stale_turn_is_discarded (tests.test_conversation_session.SessionTests.test_stale_turn_is_discarded) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 1.431s
+
+OK

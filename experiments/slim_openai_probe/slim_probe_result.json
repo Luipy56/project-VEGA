@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "packages": {
+    "pydantic-ai-slim": "2.81.0",
+    "openai": "3.71.0",
+    "tiktoken": "0.14.0",
+    "httpx": "missing:PackageNotFoundError",
+    "httpx2": "2.18.1",
+    "pydantic": "2.14.4"
+  },
+  "imports": {
+    "Agent": "ok",
+    "Conversation": "ok",
+    "NativeOutput": "ok",
+    "CompactionThreshold": "ok",
+    "NativeCompaction": "ok",
+    "OpenAIChatModel": "ok",
+    "OpenAIProvider": "ok",
+    "TestModel": "ok",
+    "SlidingWindowCompaction_in_capabilities": "absent:ImportError",
+    "pydantic_ai_harness": "absent:ModuleNotFoundError"
+  },
+  "missing_for_sliding_window": [
+    "pydantic_ai.capabilities.SlidingWindowCompaction",
+    "pydantic-ai-harness package"
+  ],
+  "python": "3.12.16 (main, Oct 25 2026, 18:24:37) [Clang 17.0.0 (clang-1700.6.4.2)]"
+}

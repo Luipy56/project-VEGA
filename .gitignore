@@ -59,3 +59,7 @@ voice_lab/**/*.npz
 # Versioned Preview TTS reference clips (exception to *.wav)
 !assets/tts-refs/
 !assets/tts-refs/**
+
+# Phase1 isolated dep probes (never commit)
+experiments/**/venv/
+experiments/slim_openai_probe/venv/

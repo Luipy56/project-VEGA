@@ -1157,19 +1157,31 @@ def _log_tool_lifecycle(stage: str, *, tool: str = "", error: str | None = None,
         pass
 
 
-def _force_mac_awareness_tool(deps: "VegaDeps", query: str) -> tuple[str | None, str]:
-    """Host-force Mac telemetry tools when the ask requires measured values."""
+def _force_mac_awareness_tool(
+    deps: "VegaDeps",
+    query: str,
+    *,
+    assembled_user_text: str | None = None,
+) -> tuple[str | None, str]:
+    """Host-force Mac telemetry when the current user request needs measured values.
+
+    Mac tool *selection* inspects ``query`` only (the bare current user request).
+    The text returned for the model preserves ``assembled_user_text`` when set
+    (ambient pack / prior assembly). Never rebind the model prompt from bare
+    ``query`` alone after ambient packing.
+    """
     from context.mac_tool_routing import (
         format_mac_tool_context,
         select_mac_awareness_tool,
         summarize_mac_tool_for_speech,
     )
 
+    base = assembled_user_text if assembled_user_text is not None else query
     offered = ["mac_system_status", "mac_list_processes", "list_vega_capabilities"]
     _log_tool_lifecycle("tool_offered", tools=offered, query_len=len(query or ""))
     tool = select_mac_awareness_tool(query)
     if not tool:
-        return None, query
+        return None, base
     _log_tool_lifecycle("tool_selected", tool=tool, reason="host_mac_awareness")
     _log_tool_lifecycle("tool_started", tool=tool, reason="host_preflight")
     try:
@@ -1186,7 +1198,7 @@ def _force_mac_awareness_tool(deps: "VegaDeps", query: str) -> tuple[str | None,
             ok=False,
             error=f"{type(exc).__name__}: {exc}",
         )
-        return tool, query
+        return tool, base
     deps.forced_mac_tool = tool
     deps.forced_mac_json = out
     try:
@@ -1197,7 +1209,7 @@ def _force_mac_awareness_tool(deps: "VegaDeps", query: str) -> tuple[str | None,
         )
     except Exception:
         deps.forced_mac_summary = ""
-    augmented = f"{query.strip()}\n\n{format_mac_tool_context(tool, out)}"
+    augmented = f"{base.strip()}\n\n{format_mac_tool_context(tool, out)}"
     return tool, augmented
 
 
@@ -1518,7 +1530,10 @@ def orchestrate_pydantic_ai_query(
     _mac_tool = select_mac_awareness_tool(cleaned)
     if _mac_tool:
         use_stream = False
-    _forced_tool, model_user_text = _force_mac_awareness_tool(deps, cleaned)
+    # Select Mac tools from bare cleaned only; preserve ambient-packed text.
+    _forced_tool, model_user_text = _force_mac_awareness_tool(
+        deps, cleaned, assembled_user_text=model_user_text
+    )
     if _forced_tool:
         log_event(
             "pydantic_ai",
