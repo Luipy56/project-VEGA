@@ -356,7 +356,7 @@ def record_vega_turn(
         if overflow > 0:
             del _vega_turns[:overflow]
     try:
-        from listen.logging_util import log_event
+        from listen.logging_util import log_conversation_exchange, log_event
 
         log_event(
             "conversation",
@@ -372,6 +372,16 @@ def record_vega_turn(
             project_id=turn.project_id or None,
             query_len=len(q),
             answer_len=len(a),
+            user_said=q,
+            assistant_said=a,
+        )
+        log_conversation_exchange(
+            user_said=q,
+            assistant_said=a,
+            source="record_vega_turn",
+            kind=turn.kind,
+            status=turn.status or None,
+            interaction_id=turn.interaction_id or None,
         )
     except Exception:  # noqa: BLE001
         pass

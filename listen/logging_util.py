@@ -47,7 +47,7 @@ _COMPONENT_FILE = {
     "agent_local": "agent.jsonl",
     "pydantic_ai": "agent.jsonl",
     "ollama": "agent.jsonl",
-    "conversation": "agent.jsonl",
+    "conversation": "conversation.jsonl",
     "decision": "routing.jsonl",
     "laya": "routing.jsonl",
     "intent": "routing.jsonl",
@@ -240,12 +240,61 @@ def enforce_dir_budget(directory: Path | None = None, *, max_bytes: int | None =
         pass
 
 
+# Conversational transcript fields (kept when VEGA_LOG_TRANSCRIPTS is set).
+_TRANSCRIPT_FIELD_NAMES = frozenset(
+    {
+        "text",
+        "transcript",
+        "last_text",
+        "user_text",
+        "user_said",
+        "assistant_said",
+        "assistant_text",
+        "answer",
+        "reply",
+        "speech",
+        "display_text",
+        "speak_text",
+        "result_text",
+        "output_text",
+    }
+)
+_TRANSCRIPT_MAX_CHARS = int(os.environ.get("VEGA_LOG_TRANSCRIPT_MAX_CHARS", "4000"))
+
+
+def transcripts_enabled() -> bool:
+    """Whether spoken/typed conversation text may appear in logs."""
+    raw = (os.environ.get("VEGA_LOG_TRANSCRIPTS") or "").strip().casefold()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _clip_transcript(value: Any, *, limit: int | None = None) -> str:
+    text = str(value if value is not None else "")
+    cap = _TRANSCRIPT_MAX_CHARS if limit is None else max(64, int(limit))
+    if len(text) <= cap:
+        return text
+    return text[:cap] + f"…[+{len(text) - cap} chars]"
+
+
 def sanitize_fields(fields: dict[str, Any]) -> dict[str, Any]:
-    """Drop secrets and bulky prompt text from a log payload copy."""
+    """Drop secrets and bulky prompt text from a log payload copy.
+
+    When ``VEGA_LOG_TRANSCRIPTS`` is enabled, conversational fields
+    (``user_said``, ``assistant_said``, ``transcript``, …) are kept clipped.
+    Tokens / passwords remain redacted.
+    """
+    allow_transcripts = transcripts_enabled()
     out: dict[str, Any] = {}
     for k, v in fields.items():
         lk = k.casefold()
+        if lk in _TRANSCRIPT_FIELD_NAMES or k in _TRANSCRIPT_FIELD_NAMES:
+            if allow_transcripts:
+                out[k] = _clip_transcript(v)
+            else:
+                out[k + "_len"] = len(str(v if v is not None else ""))
+            continue
         if any(s in lk for s in _SECRET_KEYS):
+            # Keep length for known bulky text keys; redact other secret-ish keys.
             if k in {"prompt", "user_text", "text", "transcript", "last_text"}:
                 out[k + "_len"] = len(str(v))
             else:
@@ -286,10 +335,7 @@ def log_event(
             "run_id": run_id(),
         }
         raw_fields = dict(fields)
-        if not os.environ.get("VEGA_LOG_TRANSCRIPTS"):
-            for k in ("text", "transcript", "last_text"):
-                if k in raw_fields and raw_fields[k] is not None:
-                    payload[k + "_len"] = len(str(raw_fields.pop(k)))
+        # Transcripts are handled inside sanitize_fields (clip or *_len).
         cleaned = sanitize_fields(raw_fields)
         for k, v in cleaned.items():
             if v is None:
@@ -332,3 +378,55 @@ def _append_locked(path: Path, line: str) -> None:
                 fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
             except Exception:
                 pass
+
+
+def log_conversation_exchange(
+    *,
+    user_said: str,
+    assistant_said: str,
+    source: str = "",
+    conversation_id: str = "",
+    **extra: Any,
+) -> None:
+    """Log one clear USER / VEGA exchange for human review.
+
+    Writes JSONL (``conversation.jsonl``) and a plain-text mirror
+    (``conversation.txt``) when transcripts are enabled. Never raises.
+    """
+    try:
+        user = _clip_transcript(user_said)
+        assistant = _clip_transcript(assistant_said)
+        fields: dict[str, Any] = {
+            "user_said": user,
+            "assistant_said": assistant,
+            "user_chars": len(str(user_said or "")),
+            "assistant_chars": len(str(assistant_said or "")),
+        }
+        if source:
+            fields["source"] = source
+        if conversation_id:
+            fields["conversation_id"] = conversation_id
+        for k, v in extra.items():
+            if v is None:
+                continue
+            fields[k] = v
+        log_event("conversation", "conversation.exchange", level="INFO", **fields)
+
+        if not transcripts_enabled():
+            return
+        when = _now()
+        stamp = when.strftime("%H:%M:%S")
+        lines = [
+            f"[{stamp}] USER: {user}",
+            f"[{stamp}] VEGA: {assistant}",
+            "",
+        ]
+        path = day_dir(when) / "conversation.txt"
+        with _lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write('\n'.join(lines))
+                fh.flush()
+    except Exception:
+        pass
+

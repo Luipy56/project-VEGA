@@ -1,0 +1,22 @@
+test_exchange_writes_jsonl_and_txt (tests.test_conversation_logs_phase1.ConversationLogTests.test_exchange_writes_jsonl_and_txt) ... ok
+test_record_vega_turn_logs_exchange (tests.test_conversation_logs_phase1.ConversationLogTests.test_record_vega_turn_logs_exchange) ... ok
+test_sanitize_keeps_user_and_assistant_when_transcripts_on (tests.test_conversation_logs_phase1.ConversationLogTests.test_sanitize_keeps_user_and_assistant_when_transcripts_on) ... ok
+test_sanitize_lengths_only_when_transcripts_off (tests.test_conversation_logs_phase1.ConversationLogTests.test_sanitize_lengths_only_when_transcripts_off) ... ok
+test_collect_filters_and_rotations (tests.test_log_layout_083.LogLayoutTests.test_collect_filters_and_rotations) ... ok
+test_collect_zip_manifest (tests.test_log_layout_083.LogLayoutTests.test_collect_zip_manifest) ... ok
+test_component_files (tests.test_log_layout_083.LogLayoutTests.test_component_files) ... ok
+test_concurrent_json_lines (tests.test_log_layout_083.LogLayoutTests.test_concurrent_json_lines) ... ok
+test_daily_component_routing (tests.test_log_layout_083.LogLayoutTests.test_daily_component_routing) ... ok
+test_log_event_redacts_token (tests.test_log_layout_083.LogLayoutTests.test_log_event_redacts_token) ... ok
+test_logging_failure_does_not_raise (tests.test_log_layout_083.LogLayoutTests.test_logging_failure_does_not_raise) ... ok
+test_midnight_rollover (tests.test_log_layout_083.LogLayoutTests.test_midnight_rollover) ... ok
+test_redaction (tests.test_log_layout_083.LogLayoutTests.test_redaction) ... ok
+test_retention_drops_old_days (tests.test_log_layout_083.LogLayoutTests.test_retention_drops_old_days) ... ok
+test_size_rotation (tests.test_log_layout_083.LogLayoutTests.test_size_rotation) ... ok
+test_test_isolation_uses_env_dir (tests.test_log_layout_083.LogLayoutTests.test_test_isolation_uses_env_dir) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 0.052s
+
+OK
+/var/folders/9j/xxtf6kvs3dv2bg2xfw9cc9q00000gn/T/tmppv3all7a/out.zip events 1 files 1
