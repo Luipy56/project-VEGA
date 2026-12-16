@@ -58,20 +58,34 @@ Dictation / Microphone / Speech Recognition (for **VegaListener**) and Automatio
 | [`CHANGELOG.md`](CHANGELOG.md) | Release notes |
 | [`AGENTS.md`](AGENTS.md) | Agent factory |
 
-## Voice TTS weights (not in git)
+## VEGA Doom voice (Qwen3-TTS)
 
-VEGA can speak with experimental local TTS. **Model weights are not in this repository.**
+The Doom VEGA speaking voice is **reference-conditioned Qwen3-TTS** (zero-shot / ICL), not a fine-tune checked into git, and not the experimental RVC path.
 
-| Piece | In git? | Where it lives |
+**Same voice on another Mac** = this repo + the public Qwen3-TTS Base model from Hugging Face + a short local setup.
+
+| Piece | In this repo? | What it is |
 | --- | --- | --- |
-| DOOM VEGA RVC v2 (`Vega.pth` + `.index`, ~134 MB) | **No** | `~/Library/Caches/vega-voice-lab/models/` on homemac |
-| Qwen3-TTS MLX runtime / weights | **No** | `~/Library/Caches/vega-voice-lab/qwen3-tts/` |
-| RVC MLX toolchain + venv | **No** | `~/Library/Caches/vega-voice-lab/rvc-mlx-realtime/` |
-| Adapter code (`context/tts_rvc.py`, `context/tts_qwen3.py`) | Yes | this repo |
-| Docs / provenance | Yes | `voice_lab/docs/PROVENANCE.md`, `docs/tts_rvc_103.md`, `docs/tts_qwen3_105.md` |
-| Approved ref clip `excerpt_01b_v1` | Yes | `assets/tts-refs/` |
+| Reference B clip (`excerpt_01b_v1`) | **Yes** — `assets/tts-refs/` | Our voice identity (~616 KB wav + transcript) |
+| Adapter / wiring | **Yes** — `context/tts_qwen3.py`, `[tts_qwen3]` in `config.toml` | How VEGA calls TTS |
+| Qwen3-TTS Base (MLX) | **No** | Download from [`mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit) |
+| Voice Lab Python env | **No** | Built under `~/Library/Caches/vega-voice-lab/qwen3-tts/` |
 
-Upstream RVC model: [InductiveGrub/Vega](https://huggingface.co/InductiveGrub/Vega) (community weights; no clear license on the card). Do **not** commit `*.pth` / `*.index` or the Voice Lab cache. See `.gitignore` and `config.toml` (`[tts_rvc]` / `[tts_qwen3]` — off by default; “Weights not in git”).
+Minimum setup after clone (Apple Silicon):
+
+1. Install / sync the Qwen3-TTS Voice Lab env (see [`docs/tts_qwen3_105.md`](docs/tts_qwen3_105.md)).
+2. Copy the repo ref into the runtime cache (or use a release/preview script that does this):
+
+```bash
+mkdir -p ~/Library/Caches/vega-voice-lab/refs
+cp assets/tts-refs/excerpt_01b_v1.wav \
+   assets/tts-refs/excerpt_01b_v1.txt \
+   ~/Library/Caches/vega-voice-lab/refs/
+```
+
+3. Enable TTS locally (`[tts_qwen3] enabled = true`, or `VEGA_TTS=1 VEGA_TTS_QWEN3=1`). Defaults stay off.
+
+Without the HF model there is no synthesis. Without Reference B, Qwen3 speaks but **not** as VEGA Doom. The community RVC weights are optional fallback only and are **not** required for this voice.
 
 Product trail: Redmine **#8564**.
 
