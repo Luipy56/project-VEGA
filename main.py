@@ -360,12 +360,16 @@ class CommandService:
             return bool(active_handle is not None and active_handle.cancelled)
 
         try:
+            prompt_config = dict(getattr(self.config, "raw", None) or {})
+            with self._lock:
+                ea = bool(self._active.execute_allowed) if self._active is not None else False
+            prompt_config["_execute_allowed"] = ea
             routed = dispatch_orchestrate(
                 self.context_buffer,
                 text,
                 client=self._ollama(),
                 on_phase=_on_phase,
-                prompt_config=getattr(self.config, "raw", None),
+                prompt_config=prompt_config,
                 project_root=ROOT,
                 cancel_event=_cancel_requested,
             )

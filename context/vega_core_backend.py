@@ -1,0 +1,553 @@
+"""Experimental VEGA Core inference backend (no Pydantic AI).
+
+Selected via::
+
+    export VEGA_AGENT_BACKEND=vega_core
+
+Fail closed if the experimental Core package cannot be imported.
+Never silently falls back to pydantic_ai / legacy harness.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from context.orchestrate import OrchestrationResult
+from listen.logging_util import log_event
+
+EventCallback = Callable[[str, dict[str, Any]], None]
+
+_ROOT = Path(__file__).resolve().parents[1]
+_CORE_DIR = _ROOT / "experiments" / "phase2b" / "vega_core"
+_lock = threading.RLock()
+_core_instance: Any | None = None
+_last_diag: dict[str, Any] | None = None
+_IMPORT_ERROR: str | None = None
+
+
+def _ensure_core_path() -> None:
+    core = str(_CORE_DIR)
+    if core not in sys.path:
+        sys.path.insert(0, core)
+
+
+def core_import_ok() -> tuple[bool, str]:
+    """Return (ok, detail). Used by launcher gates."""
+    global _IMPORT_ERROR
+    try:
+        _ensure_core_path()
+        import core as _core  # type: ignore  # noqa: F401
+        import ollama_client as _oc  # type: ignore  # noqa: F401
+        import validate as _v  # type: ignore  # noqa: F401
+
+        del _core, _oc, _v
+        _IMPORT_ERROR = None
+        return True, str(_CORE_DIR)
+    except Exception as exc:  # noqa: BLE001
+        _IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
+        return False, _IMPORT_ERROR
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:12]
+
+
+def _execute_allowed(prompt_config: Mapping[str, Any] | None) -> bool:
+    data = dict(prompt_config or {})
+    if "_execute_allowed" in data:
+        return bool(data.get("_execute_allowed"))
+    env = (os.environ.get("VEGA_EXECUTE_ALLOWED") or "").strip().casefold()
+    if env in {"1", "true", "yes", "on"}:
+        return True
+    if env in {"0", "false", "no", "off"}:
+        return False
+    return False
+
+
+def _diag_enabled() -> bool:
+    return (os.environ.get("VEGA_CORE_DIAG") or "").strip() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def _diag_dir() -> Path:
+    raw = (os.environ.get("VEGA_LOG_DIR") or "").strip()
+    base = Path(raw) if raw else (_ROOT / "logs" / "vega-core-experimental")
+    out = base / "core_diag"
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def last_core_diagnostics() -> dict[str, Any] | None:
+    with _lock:
+        return dict(_last_diag) if _last_diag else None
+
+
+def clear_vega_core_conversation() -> None:
+    global _core_instance
+    with _lock:
+        _core_instance = None
+
+
+def reset_vega_core_session(*, reason: str = "reset") -> None:
+    clear_vega_core_conversation()
+    log_event("vega_core", "vega_core.session_reset", level="INFO", reason=reason)
+
+
+def startup_verification(*, prompt_config: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Collect visible startup identity for logs / preflight."""
+    ok, detail = core_import_ok()
+    if not ok:
+        raise RuntimeError(f"experimental_core_unavailable: {detail}")
+
+    _ensure_core_path()
+    from assemble import Budget, load_schema, load_system_prompt  # type: ignore
+
+    system = load_system_prompt(_CORE_DIR)
+    schema = load_schema(_CORE_DIR, response_only=False)
+    budget = Budget()
+    model = "qwen3.5:9b"
+    if isinstance(prompt_config, Mapping):
+        pai = prompt_config.get("pydantic_ai") or prompt_config.get("ollama") or {}
+        if isinstance(pai, Mapping) and pai.get("model"):
+            model = str(pai.get("model"))
+    commit = ""
+    try:
+        import subprocess
+
+        commit = (
+            subprocess.check_output(
+                ["git", "-C", str(_ROOT), "rev-parse", "--short", "HEAD"],
+                text=True,
+            ).strip()
+        )
+    except Exception:
+        commit = "unknown"
+
+    tts_engine = "qwen3_ref_b"
+    ref = str(
+        Path.home()
+        / "Library/Caches/vega-voice-lab/refs/excerpt_01b_v1.wav"
+    )
+    payload = {
+        "git_commit": commit,
+        "launcher_name": os.environ.get("VEGA_LAUNCHER_NAME")
+        or "VEGA Core Experimental",
+        "effective_harness": "vega_core",
+        "model": model,
+        "provider_endpoint": "http://127.0.0.1:11434/api/chat",
+        "system_prompt_digest": _digest(system),
+        "system_prompt_chars": len(system),
+        "json_schema_enabled": True,
+        "schema_id": schema.get("$id"),
+        "context_window": budget.num_ctx,
+        "generation_reserve": budget.reserve_generation_tokens,
+        "tts_engine": tts_engine,
+        "tts_reference": ref,
+        "execute_allowed_default": False,
+        "core_path": str(_CORE_DIR),
+        "pydantic_ai_in_path": False,
+        "legacy_preflight": False,
+        "legacy_language_retry": False,
+        "legacy_compaction": False,
+    }
+    log_event("vega_core", "vega_core.startup_verification", level="INFO", **payload)
+    # Visible banner for terminal / preflight capture
+    print("=== VEGA Core Experimental — startup verification ===", flush=True)
+    for k, v in payload.items():
+        print(f"{k}={v}", flush=True)
+    print("=== end startup verification ===", flush=True)
+    return payload
+
+
+def _get_core(*, execute_allowed: bool, cancel_event: Any | None) -> Any:
+    global _core_instance
+    _ensure_core_path()
+    from core import VegaCore  # type: ignore
+    from memory import monotonic_clock  # type: ignore
+    from operations import mock_system_status  # type: ignore
+
+    def collector() -> dict[str, Any]:
+        try:
+            from context.mac_awareness import mac_system_snapshot
+
+            return mac_system_snapshot(process_limit=5)
+        except Exception as exc:  # noqa: BLE001
+            data = mock_system_status()
+            data["ok"] = False
+            data["error"] = f"collector:{exc}"
+            return data
+
+    with _lock:
+        if _core_instance is None:
+            core = VegaCore(
+                execute_allowed=bool(execute_allowed),
+                system_status_collector=collector,
+            )
+            # Prefer real monotonic timing for ambient expiry in live runs.
+            core.memory.ambient.clock_fn = monotonic_clock
+            _core_instance = core
+        else:
+            _core_instance.execute_allowed = bool(execute_allowed)
+        if cancel_event is not None:
+            try:
+                _core_instance.cancel_requested = bool(
+                    cancel_event() if callable(cancel_event) else cancel_event
+                )
+            except Exception:
+                _core_instance.cancel_requested = False
+        else:
+            _core_instance.cancel_requested = False
+        return _core_instance
+
+
+def _make_provider(schema_full: dict[str, Any], schema_only: dict[str, Any], budget: Any):
+    _ensure_core_path()
+    from ollama_client import chat  # type: ignore
+
+    def provider(messages: list[dict[str, str]], meta: dict[str, Any]) -> dict[str, Any]:
+        response_only = bool(meta.get("response_only"))
+        schema = schema_only if response_only else schema_full
+        result = chat(
+            messages,
+            schema=schema,
+            model=str(meta.get("model") or "qwen3.5:9b"),
+            num_ctx=int(meta.get("num_ctx") or budget.num_ctx),
+            num_predict=int(meta.get("num_predict") or budget.reserve_generation_tokens),
+        )
+        return result
+
+    return provider
+
+
+def _speak_segments(
+    *,
+    text: str | None,
+    display: str | None,
+    user_text: str,
+    cancel_event: Any | None,
+    kind_prefix: str,
+    prompt_config: Mapping[str, Any] | None = None,
+    finalize: bool = True,
+) -> dict[str, Any]:
+    """Enqueue sentence-aware segments via existing SpeechQueue / MQ drain path."""
+    from context.speech_scheduler import SpeechScheduler, TTSConfig
+    from context.speech_segment import segment_speech
+    from context.tts_local import get_speech_queue, tts_enabled
+
+    spoken = (text or "").strip()
+    visible = (display or text or "").strip()
+    metrics: dict[str, Any] = {
+        "segments": 0,
+        "spoken_chars": len(spoken),
+        "tts_enabled": False,
+        "backend_per_fragment": [],
+    }
+    if not spoken and not visible:
+        return metrics
+
+    pc = dict(prompt_config) if isinstance(prompt_config, Mapping) else None
+    if not tts_enabled(pc) or not spoken:
+        metrics["display_only"] = visible
+        return metrics
+
+    epoch = int(time.time() * 1000) & 0x7FFFFFFF
+    turn_id = uuid.uuid4().hex[:12]
+    cfg = TTSConfig.from_prompt_config(pc)
+    sched = SpeechScheduler(
+        user_text=user_text,
+        conversation_id="vega_core",
+        turn_id=turn_id,
+        epoch=epoch,
+        cfg=cfg,
+    )
+    try:
+        sched.safe.display_text = visible
+        sched.safe.final_answer_text = spoken
+    except Exception:
+        pass
+
+    parts = segment_speech(spoken)
+    metrics["segments"] = len(parts)
+    metrics["tts_enabled"] = True
+    q = get_speech_queue()
+    for i, part in enumerate(parts):
+        if cancel_event is not None:
+            try:
+                if cancel_event() if callable(cancel_event) else bool(cancel_event):
+                    sched.cancel()
+                    metrics["canceled"] = True
+                    break
+            except Exception:
+                pass
+        kind = "final" if (finalize and i == len(parts) - 1) else "fragment"
+        # Prefetch is owned by SpeechQueue prepare+play while the prior fragment plays.
+        sched._enqueue(part, kind, force=True)  # noqa: SLF001 — intentional Core path
+        be = getattr(q.backend, "last_path", None) if q.backend else None
+        err = getattr(q.backend, "last_error", None) if q.backend else None
+        metrics["backend_per_fragment"].append(
+            {
+                "i": i,
+                "chars": len(part),
+                "backend": be,
+                "error": err,
+                "kind": kind_prefix + kind,
+            }
+        )
+        log_event(
+            "vega_core",
+            "vega_core.tts_fragment",
+            level="INFO",
+            index=i,
+            chars=len(part),
+            backend=be,
+            error=err,
+            gen_s=getattr(q.backend, "last_gen_s", None) if q.backend else None,
+            ttfa_s=getattr(q.backend, "last_ttfa_s", None) if q.backend else None,
+            preview=part[:120],
+        )
+        if (os.environ.get("VEGA_TTS_REF_B_STRICT") or "1").strip() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }:
+            path = str(be or "")
+            if path.endswith("say_fallback") or path == "say_fallback":
+                metrics["voice_identity_breach"] = path
+                log_event(
+                    "vega_core",
+                    "vega_core.tts_voice_identity_breach",
+                    level="ERROR",
+                    backend=path,
+                )
+                break
+    if finalize:
+        try:
+            sched.queue.mark_speech_turn_complete(reason="vega_core_segments_done")
+        except Exception:
+            pass
+    metrics["scheduler"] = sched.metrics()
+    return metrics
+
+
+def orchestrate_vega_core_query(
+    buffer: Any,
+    query: str,
+    *,
+    prompt_config: Mapping[str, Any] | None = None,
+    on_phase: Callable[[str, int], None] | None = None,
+    on_event: EventCallback | None = None,
+    mock_handlers: dict[str, Callable[..., str]] | None = None,
+    cancel_event: Any | None = None,
+    stream: bool = False,
+) -> OrchestrationResult:
+    """One user turn through Minimal VEGA Core + native Ollama JSON schema."""
+    del mock_handlers, stream, on_event  # Maestro / PAI tools not used
+    started = time.perf_counter()
+    phases: list[str] = []
+    cleaned = (query or "").strip()
+
+    def _phase(name: str) -> None:
+        phases.append(name)
+        if on_phase is not None:
+            try:
+                on_phase(name, len(phases))
+            except Exception:
+                pass
+
+    ok, detail = core_import_ok()
+    if not ok:
+        return OrchestrationResult(
+            ok=False,
+            text="",
+            reason=f"experimental_core_unavailable: {detail}",
+            status="core_missing",
+            iterations=0,
+            elapsed_ms=(time.perf_counter() - started) * 1000.0,
+            phases=tuple(phases),
+            prompt_version="vega_core",
+        )
+
+    if not cleaned:
+        return OrchestrationResult(
+            ok=False,
+            text="",
+            reason="empty query",
+            status="",
+            iterations=0,
+            elapsed_ms=0.0,
+            phases=tuple(phases),
+            prompt_version="vega_core",
+        )
+
+    execute_allowed = _execute_allowed(prompt_config)
+    _phase("thinking")
+
+    # Pack ambient into Core ambient memory (request-only; Core does not persist it).
+    core = _get_core(execute_allowed=execute_allowed, cancel_event=cancel_event)
+    try:
+        if buffer is not None and getattr(getattr(buffer, "config", None), "enabled", False):
+            from context.retrieve import retrieve_last_segments
+
+            frags = retrieve_last_segments(buffer, k=6) or []
+            for frag in frags:
+                text = getattr(frag, "text", None) or str(frag)
+                if text and text.strip() and text.strip() != cleaned:
+                    core.memory.ambient.append(text.strip())
+    except Exception as exc:  # noqa: BLE001
+        log_event(
+            "vega_core",
+            "vega_core.ambient_pack_failed",
+            level="WARNING",
+            error=str(exc),
+        )
+
+    _ensure_core_path()
+    from assemble import Budget, load_schema  # type: ignore
+
+    budget = Budget()
+    schema_full = load_schema(_CORE_DIR, response_only=False)
+    schema_only = load_schema(_CORE_DIR, response_only=True)
+    provider = _make_provider(schema_full, schema_only, budget)
+
+    events: list[tuple[str, dict[str, Any]]] = []
+
+    def _on_core_event(kind: str, payload: dict[str, Any]) -> None:
+        events.append((kind, payload))
+        if kind == "ack":
+            ack = (payload.get("speech") or payload.get("display") or "").strip()
+            if ack:
+                _phase("tool")
+                _speak_segments(
+                    text=ack,
+                    display=ack,
+                    user_text=cleaned,
+                    cancel_event=cancel_event,
+                    kind_prefix="ack_",
+                    prompt_config=prompt_config,
+                    finalize=False,
+                )
+
+    core.on_event = _on_core_event
+    _phase("infer")
+    try:
+        result = core.turn(
+            cleaned,
+            provider=provider,
+            provider_data_class="measured_provider",
+            pack_ambient=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return OrchestrationResult(
+            ok=False,
+            text="",
+            reason=f"vega_core_turn:{exc}",
+            status="error",
+            iterations=len(phases),
+            elapsed_ms=(time.perf_counter() - started) * 1000.0,
+            phases=tuple(phases),
+            prompt_version="vega_core",
+        )
+
+    speech = result.speech
+    display = result.display if result.display is not None else result.speech
+    tts_meta: dict[str, Any] = {}
+    if result.ok and (speech or display):
+        _phase("speak")
+        # Avoid double-speaking ack if final equals ack-only path already spoken
+        already_ack = any(k == "ack" for k, _ in events)
+        if speech and already_ack and any(
+            k == "final" for k, _ in events
+        ):
+            # final event already emitted inside Core; still segment-speak final
+            pass
+        tts_meta = _speak_segments(
+            text=speech,
+            display=display,
+            user_text=cleaned,
+            cancel_event=cancel_event,
+            kind_prefix="final_",
+            prompt_config=prompt_config,
+            finalize=True,
+        )
+    elif result.ok and result.silent:
+        _phase("silent")
+
+    user_facing = (display or speech or "").strip()
+    if not result.ok:
+        # Denied / failed: never claim success; surface structured reason.
+        err = result.validation_error or "operation_not_successful"
+        if result.action_results:
+            user_facing = (
+                f"Operation not executed ({result.action_results[0].get('error') or err})."
+            )
+        else:
+            user_facing = f"Request failed ({err})."
+
+    if tts_meta.get("voice_identity_breach"):
+        user_facing = (
+            (display or speech or user_facing)
+            + "\n[TTS Reference B failed; voice identity not preserved.]"
+        ).strip()
+
+    diag = {
+        "ok": result.ok,
+        "model_valid": result.model_valid,
+        "operation_success": result.operation_success,
+        "execute_allowed": execute_allowed,
+        "actions": result.actions,
+        "action_results": result.action_results,
+        "measured_usage": result.measured_usage,
+        "assembly_meta": result.assembly_meta,
+        "compaction": result.compaction,
+        "outgoing_messages": result.outgoing_messages,
+        "events": [{"kind": k, "payload_keys": sorted(p.keys())} for k, p in events],
+        "tts": tts_meta,
+        "speech": speech,
+        "display": display,
+        "data_class": result.data_class,
+    }
+    global _last_diag
+    with _lock:
+        _last_diag = diag
+    if _diag_enabled():
+        path = _diag_dir() / f"turn-{uuid.uuid4().hex[:10]}.json"
+        # Strip huge blobs carefully but keep messages for operator review.
+        path.write_text(json.dumps(diag, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        log_event(
+            "vega_core",
+            "vega_core.diag_written",
+            level="INFO",
+            path=str(path),
+        )
+
+    elapsed = (time.perf_counter() - started) * 1000.0
+    return OrchestrationResult(
+        ok=bool(result.ok),
+        text=user_facing,
+        reason="" if result.ok else (result.validation_error or "vega_core_failed"),
+        status="completed" if result.ok else "error",
+        iterations=len(phases),
+        elapsed_ms=elapsed,
+        phases=tuple(phases),
+        prompt_version="vega_core",
+        raw={
+            "execute_allowed": execute_allowed,
+            "operation_success": result.operation_success,
+            "model_valid": result.model_valid,
+            "action_results": result.action_results,
+            "measured_usage": result.measured_usage,
+            "tts_segments": tts_meta.get("segments"),
+        },
+    )

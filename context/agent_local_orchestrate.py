@@ -432,6 +432,16 @@ def dispatch_orchestrate(
             project_root=project_root,
             cancel_event=cancel_event,
         )
+    if backend == "vega_core":
+        from context.vega_core_backend import orchestrate_vega_core_query
+
+        return orchestrate_vega_core_query(
+            buffer,
+            query,
+            prompt_config=prompt_config,
+            on_phase=on_phase,
+            cancel_event=cancel_event,
+        )
     if backend == "pydantic_ai":
         from context.pydantic_ai_backend import orchestrate_pydantic_ai_query
 

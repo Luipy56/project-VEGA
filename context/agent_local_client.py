@@ -521,10 +521,12 @@ def agent_local_config_from_app(
 
 
 def agent_backend_name(raw: Mapping[str, Any] | None) -> str:
-    """Return ``agent_local``, ``pydantic_ai``, or legacy ``ollama_structured``."""
+    """Return ``vega_core``, ``agent_local``, ``pydantic_ai``, or legacy ``ollama_structured``."""
     import os
 
     env = (os.environ.get("VEGA_AGENT_BACKEND") or "").strip().casefold()
+    if env in {"vega_core", "vega-core", "core", "minimal_core"}:
+        return "vega_core"
     if env in {"agent_local", "agent-local", "local"}:
         return "agent_local"
     if env in {"pydantic_ai", "pydantic-ai", "pydantic"}:
@@ -535,6 +537,8 @@ def agent_backend_name(raw: Mapping[str, Any] | None) -> str:
     agent = data.get("agent")
     if isinstance(agent, Mapping):
         backend = str(agent.get("backend") or "").strip().casefold()
+        if backend in {"vega_core", "vega-core", "core", "minimal_core"}:
+            return "vega_core"
         if backend in {"agent_local", "agent-local", "local"}:
             return "agent_local"
         if backend in {"pydantic_ai", "pydantic-ai", "pydantic"}:

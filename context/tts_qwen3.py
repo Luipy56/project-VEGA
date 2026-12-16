@@ -404,8 +404,24 @@ class Qwen3TtsBackend:
     def _fallback_en(
         self, text: str, *, cancel_event: threading.Event | None
     ) -> bool:
-        """Single fallback: RVC if allowed/available, else say. Never after play."""
+        """Single fallback: RVC if allowed/available, else say. Never after play.
+
+        When VEGA_TTS_REF_B_STRICT is on (Core Experimental), never switch voice:
+        refuse Apple say / RVC and leave display/error to the caller.
+        """
+        import os
+
         if cancel_event is not None and cancel_event.is_set():
+            return False
+        strict = (os.environ.get("VEGA_TTS_REF_B_STRICT") or "").strip().casefold() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        if strict:
+            self.last_path = "ref_b_failed_no_fallback"
+            self.last_error = self.last_error or "ref_b_strict_no_voice_switch"
             return False
         if self.cfg.get("fallback_rvc", True):
             try:
@@ -602,6 +618,25 @@ class Qwen3TtsBackend:
                 # Never re-speak after audible start.
                 self.last_path = "qwen3_play_error"
                 return False
+            # One Reference B retry before any fallback.
+            try:
+                if cancel_event is not None and cancel_event.is_set():
+                    return False
+                self._emit_speech_phase("synthesizing")
+                reply = self._holder.synthesize(self.cfg, text=cleaned, out=out)
+                self.last_gen_s = float(reply.get("gen_s") or 0.0)
+                if cancel_event is not None and cancel_event.is_set():
+                    return False
+                self._emit_speech_phase("speaking")
+                ok = self._play_wav(out, cancel_event=cancel_event)
+                self.last_path = "qwen3_en_retry"
+                self.last_error = None
+                return ok
+            except Exception as retry_exc:  # noqa: BLE001
+                self.last_error = (
+                    f"retry_failed:{type(retry_exc).__name__}: {retry_exc}; "
+                    f"first:{type(exc).__name__}: {exc}"
+                )
             return self._fallback_en(cleaned, cancel_event=cancel_event)
         finally:
             out.unlink(missing_ok=True)

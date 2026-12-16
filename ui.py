@@ -62,6 +62,7 @@ from context.pydantic_ai_backend import (
     active_pydantic_conversation_id,
     reset_pydantic_ai_session,
 )
+from context.vega_core_backend import reset_vega_core_session
 
 ASSETS = Path(__file__).resolve().parent / "ui_assets"
 INDEX = ASSETS / "index.html"
@@ -286,6 +287,10 @@ class VegaApi:
         except Exception:
             pass
         reset_pydantic_ai_session(reason="operator")
+        try:
+            reset_vega_core_session(reason="operator")
+        except Exception:
+            pass
         try:
             clear_agent_local_conversation()
         except Exception:
@@ -940,6 +945,10 @@ class VegaApi:
     def clear_context(self) -> dict[str, Any]:
         self.context.clear()
         clear_orchestration_conversation()
+        try:
+            reset_vega_core_session(reason="clear_context")
+        except Exception:
+            pass
         return self.get_context_settings()
 
     def get_vema_settings(self) -> dict[str, Any]:
