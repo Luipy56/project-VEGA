@@ -1,0 +1,28 @@
+{
+  "experimental_strengths": [
+    "Single JSON contract; fail-closed validation; no raw JSON to TTS",
+    "Plain-content compaction (no object-repr inflation)",
+    "Clear conversation / ambient / ops separation",
+    "Stdlib-only harness; native Ollama structured output path ready",
+    "No keyword Mac forcing; actions only via validated schema"
+  ],
+  "experimental_risks": [
+    "No live model validation in this phase \u2014 semantic quality unknown",
+    "Second inference after ops not exercised with a real model",
+    "Only one local operation implemented",
+    "Streaming / progressive speech not implemented",
+    "Maestro / full ops framework postponed"
+  ],
+  "baseline_strengths": [
+    "Proven tool loop, Hooks ambient injection, MQ/TTS integration",
+    "Manual UAT 9/9 on baseline memory tag",
+    "Rich tool surface already wired for Maestro later"
+  ],
+  "baseline_risks": [
+    "Compaction estimator inflation (Phase 2A.1 audit)",
+    "Larger instruction + agent framework surface",
+    "Keyword Mac preflight still exists in product path (not in Core)"
+  ],
+  "preference": null,
+  "note": "Do not hardcode a winner. Objective trade-offs only."
+}

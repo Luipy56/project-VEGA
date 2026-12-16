@@ -1,0 +1,44 @@
+[
+  {
+    "n": 10,
+    "history_messages": 20,
+    "plain_chars": 520,
+    "est_tokens": 130,
+    "ops_ids": [],
+    "data_class": "synthetic_growth_realistic_budget"
+  },
+  {
+    "n": 25,
+    "history_messages": 50,
+    "plain_chars": 1315,
+    "est_tokens": 328,
+    "ops_ids": [
+      "req_g_20"
+    ],
+    "data_class": "synthetic_growth_realistic_budget"
+  },
+  {
+    "n": 50,
+    "history_messages": 100,
+    "plain_chars": 2640,
+    "est_tokens": 660,
+    "ops_ids": [
+      "req_g_20",
+      "req_g_40"
+    ],
+    "data_class": "synthetic_growth_realistic_budget"
+  },
+  {
+    "n": 100,
+    "history_messages": 200,
+    "plain_chars": 5290,
+    "est_tokens": 1322,
+    "ops_ids": [
+      "req_g_20",
+      "req_g_40",
+      "req_g_60",
+      "req_g_80"
+    ],
+    "data_class": "synthetic_growth_realistic_budget"
+  }
+]

@@ -1,0 +1,8 @@
+{
+  "label": "stress_test_artificially_reduced_budget",
+  "compact_events": 18,
+  "history_messages": 8,
+  "ops_ids": [
+    "req_stress"
+  ]
+}

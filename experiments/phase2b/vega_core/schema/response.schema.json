@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vega_core_response_v1",
+  "title": "VEGA Core structured response",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "speech": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "display": {
+      "type": "string",
+      "maxLength": 8000
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation"],
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["system_status"]
+          }
+        }
+      }
+    }
+  }
+}
