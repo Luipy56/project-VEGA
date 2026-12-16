@@ -29,6 +29,46 @@ def _estimate_tokens(
     return max(1, len(raw) // max(2, int(chars_per_token)))
 
 
+def audit_token_estimate(
+    messages: list[Any], extra: str = "", *, chars_per_token: int = 4
+) -> dict[str, Any]:
+    """Diagnostic only: compare str(message) inflation vs plain text parts.
+
+    Does not change compaction policy. Used by UAT / offline audits.
+    """
+    str_blob = ""
+    plain_blob = ""
+    for m in messages:
+        s = str(m)
+        str_blob += s
+        # Prefer pydantic-ai part content when present.
+        parts = getattr(m, "parts", None) or []
+        if parts:
+            for part in parts:
+                c = getattr(part, "content", None)
+                if isinstance(c, str):
+                    plain_blob += c
+                else:
+                    plain_blob += str(part)
+        else:
+            plain_blob += s
+    str_blob += extra or ""
+    plain_blob += extra or ""
+    cpt = max(2, int(chars_per_token))
+    return {
+        "messages": len(messages),
+        "chars_per_token": cpt,
+        "str_chars": len(str_blob),
+        "plain_chars": len(plain_blob),
+        "str_est_tokens": max(1, len(str_blob) // cpt),
+        "plain_est_tokens": max(1, len(plain_blob) // cpt),
+        "inflation_ratio": (
+            round(len(str_blob) / max(1, len(plain_blob)), 3) if plain_blob else None
+        ),
+        "method": "json.dumps([str(m)…]) — includes Pydantic repr/metadata",
+    }
+
+
 def _toolish(msg: Any) -> bool:
     parts = getattr(msg, "parts", None) or []
     for part in parts:

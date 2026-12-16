@@ -279,7 +279,23 @@ def _inject_transient_model_user_text(ctx: Any, request_context: Any) -> Any:
                 instructions=getattr(msg, "instructions", None),
             )
             break
-    return replace(request_context, messages=msgs)
+    replaced_ctx = replace(request_context, messages=msgs)
+    try:
+        from context.uat_diagnostics import record_uat_diag, summarize_messages, uat_diag_enabled
+
+        if uat_diag_enabled():
+            transient = str(getattr(deps, "transient_model_user_text", "") or "")
+            record_uat_diag(
+                "model_request_effective",
+                instructions_chars=len(str(getattr(request_context, "instructions", "") or "")),
+                message_summaries=summarize_messages(list(getattr(replaced_ctx, "messages", []) or [])),
+                transient_chars=len(transient),
+                has_ambient="AMBIENT_CONTEXT" in transient,
+                has_host_mac="HOST_MAC_TELEMETRY" in transient,
+            )
+    except Exception:
+        pass
+    return replaced_ctx
 
 
 def _build_agent(cfg: PydanticAIConfig) -> Any:

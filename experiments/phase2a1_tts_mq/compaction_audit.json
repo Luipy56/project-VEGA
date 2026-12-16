@@ -1,0 +1,17 @@
+{
+  "scenario": "13 short exchanges (26 messages) like UAT phase1-20261216-185620",
+  "estimate_used": 1100,
+  "compact_high_tokens": 23592,
+  "would_trigger_at_default": false,
+  "audit": {
+    "messages": 26,
+    "chars_per_token": 4,
+    "str_chars": 4296,
+    "plain_chars": 409,
+    "str_est_tokens": 1074,
+    "plain_est_tokens": 102,
+    "inflation_ratio": 10.504,
+    "method": "json.dumps([str(m)\u2026]) \u2014 includes Pydantic repr/metadata"
+  },
+  "root_cause": "_estimate_tokens serializes str(message) via json.dumps. Pydantic ModelRequest/ModelResponse repr includes timestamps, part metadata and object ids, inflating chars vs plain user/assistant text. With chars_per_token=4 this can trip compact_high=0.72*32768 even on short chats. No policy change in Phase 2A.1."
+}

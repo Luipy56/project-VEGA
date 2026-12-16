@@ -219,10 +219,16 @@ class SpeechQueue:
 
     def configure_turn(self, *, conversation_id: str, epoch: int) -> None:
         with self._lock:
+            prev_epoch = int(self._epoch)
+            new_epoch = int(epoch)
             self._conversation_id = conversation_id
-            self._epoch = int(epoch)
+            self._epoch = new_epoch
             self._speech_turn_complete = False
             self._chunks_enqueued_for_epoch = 0
+            # Scope nonduplicate text to this turn/epoch only (0.0.127 UAT:
+            # cross-turn identical finals were rejected → silent_no_audio).
+            if new_epoch != prev_epoch:
+                self._seen.clear()
             ep = self._epoch
             if ep not in self._drain_futures or self._drain_futures[ep].done():
                 self._drain_futures[ep] = Future()
@@ -249,8 +255,41 @@ class SpeechQueue:
                 return False
             if item.conversation_id and item.epoch != self._epoch:
                 return False
-            # Nonduplicate: reserve text at enqueue time (avoid race with worker).
+            # Nonduplicate within the current turn/epoch only.
             if text in self._seen:
+                try:
+                    from listen.logging_util import log_event
+
+                    text_hash = __import__("hashlib").sha256(
+                        text.encode("utf-8")
+                    ).hexdigest()[:16]
+                    log_event(
+                        "tts",
+                        "tts.enqueue_rejected",
+                        level="INFO",
+                        reason="duplicate_in_turn",
+                        epoch=self._epoch,
+                        turn_id=item.turn_id,
+                        kind=item.kind,
+                        text_len=len(text),
+                        text_hash=text_hash,
+                    )
+                    try:
+                        from context.uat_diagnostics import record_uat_diag
+
+                        record_uat_diag(
+                            "tts_enqueue_rejected",
+                            reason="duplicate_in_turn",
+                            epoch=self._epoch,
+                            kind=item.kind,
+                            text_hash=text_hash,
+                            text_len=len(text),
+                            backend=getattr(self.backend, "name", None),
+                        )
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
                 return False
             self._seen.add(text)
             if item.kind == "acknowledgement":
@@ -382,6 +421,20 @@ class SpeechQueue:
         with self._lock:
             ep = self._epoch if epoch is None else int(epoch)
             self._signal_drain_unlocked(ep, reason)
+            backend_name = getattr(self.backend, "name", None)
+            chunks = int(self._chunks_enqueued_for_epoch)
+        try:
+            from context.uat_diagnostics import record_uat_diag
+
+            record_uat_diag(
+                "tts_drain",
+                epoch=ep,
+                reason=reason,
+                backend=backend_name,
+                chunks_enqueued=chunks,
+            )
+        except Exception:
+            pass
 
     def wait_turn_drain(
         self,
@@ -421,27 +474,29 @@ class SpeechQueue:
         return "timeout"
 
     def mark_speech_turn_complete(self, *, reason: str = "scheduler_complete") -> None:
-        """Scheduler finished enqueueing; end gate only after playback + synth drain."""
+        """Scheduler finished enqueueing; end gate only after playback + synth drain.
+
+        When any chunk was accepted for this epoch, *never* resolve the drain
+        Future here. The worker resolves after synthesis + playback. Resolving
+        on empty-queue alone races with pop→speak (UAT phase1-20261216-185620).
+        """
         with self._lock:
             self._speech_turn_complete = True
-            drained = (
-                (not self._q)
-                and (not self._speaking)
-                and (not self._cancel.is_set())
-                and int(self._pending_synth) == 0
+            ep = self._epoch
+            chunks = int(self._chunks_enqueued_for_epoch)
+            busy = (
+                bool(self._q)
+                or bool(self._speaking)
+                or int(self._pending_synth) > 0
+                or str(self._phase or "") in {"queued", "synthesizing", "speaking"}
             )
-        if drained:
+            truly_silent = chunks == 0 and not busy and not self._cancel.is_set()
+        if truly_silent:
             self._gate_end_turn(reason=reason)
-            with self._lock:
-                ep = self._epoch
-                chunks = int(self._chunks_enqueued_for_epoch)
-            # Nothing to play (or already idle): resolve drain so MQ can advance.
-            self.signal_drain(
-                epoch=ep,
-                reason="silent_no_audio" if chunks == 0 else "complete",
-            )
-        else:
-            self._wake.set()
+            self.signal_drain(epoch=ep, reason="silent_no_audio")
+            return
+        # Chunks exist (or worker already holding one): wait for worker drain.
+        self._wake.set()
 
     def cancel(self, *, release_gate: bool = True) -> None:
         """Drop queued/in-flight speech and bump epoch.
@@ -543,11 +598,21 @@ class SpeechQueue:
                     if not self._q:
                         break
                     item = self._q.popleft()
+                    # Claim the chunk before releasing the lock so
+                    # mark_speech_turn_complete cannot see "idle + empty".
+                    self._speaking = True
+                    self._phase = "synthesizing"
                     epoch = self._epoch
                     cid = self._conversation_id
                 if item.conversation_id and cid and item.conversation_id != cid:
+                    with self._lock:
+                        self._speaking = False
+                        self._phase = "queued" if self._q else "idle"
                     continue
                 if item.conversation_id and item.epoch != epoch:
+                    with self._lock:
+                        self._speaking = False
+                        self._phase = "queued" if self._q else "idle"
                     continue
                 now = time.perf_counter()
                 if self._first_say_start_at is None:
@@ -560,6 +625,7 @@ class SpeechQueue:
                 self._gate_note_activity()
                 ok = False
                 speak_error = False
+                # _speaking / synthesizing already claimed at pop.
                 with self._lock:
                     self._speaking = True
                     self._phase = "synthesizing"
