@@ -63,9 +63,9 @@ TOTAL core files       691
 ### Baseline reference files (product, for scale only)
 
 ```
-pydantic_ai_backend.py       0
-conversation_session.py      0
-prompts/pydantic_ai.md       0
+pydantic_ai_backend.py       1955
+conversation_session.py      442
+prompts/pydantic_ai.md       38
 ```
 
 ## Dependency comparison

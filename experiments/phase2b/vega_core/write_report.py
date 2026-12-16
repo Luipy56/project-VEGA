@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
-BASELINE_HINT = Path(__file__).resolve().parents[2] / "context"
+BASELINE_HINT = Path(__file__).resolve().parents[3] / "context"
 
 
 def loc(path: Path) -> int:
