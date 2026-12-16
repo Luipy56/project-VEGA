@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vega_core_response_only_v1",
+  "title": "VEGA Core response-only (post-operation)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "speech": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "display": {
+      "type": "string",
+      "maxLength": 8000
+    }
+  }
+}

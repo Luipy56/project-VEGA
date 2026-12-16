@@ -14,7 +14,6 @@ def system_status(*, collector: ResultFn | None = None) -> dict[str, Any]:
         data = collector()
     else:
         try:
-            # Optional reuse of product collector when run inside project tree.
             from context.mac_awareness import mac_system_snapshot  # type: ignore
 
             data = mac_system_snapshot(process_limit=5)

@@ -1,35 +1,31 @@
-# Phase 2B.1 — Minimal VEGA Core Prototype (offline)
+# Phase 2B.1.1 — Minimal Core correctness review (offline)
 
 Branch: `vega/v1-phase2b-harness`  
+Prior Core: `ae6535b`  
 Baseline preserved: `vega-v1-baseline-memory-1`  
 Live inference: **no**. TTS execution: **no**. Production integration: **no**.
 
-## What was built
+## Correctness fixes
 
-Isolated harness at `experiments/phase2b/vega_core/`:
-
-- Editable system prompt (GO verbatim)
-- Formal JSON schema (`speech` / `display` / `actions`)
-- Fail-closed validator + dispatch
-- Conversation / ambient / ops memory separation
-- Plain-content context assembly + compaction
-- Read-only `system_status` operation (mock in offline tests; product collector optional)
-- Ollama client stub for future live UAT (`format=schema`, `think=false`, `temperature=0`)
+1. **Authorization** — `execute_allowed` defaults False; host-only gate; ambient/model never grant it.
+2. **Second inference** — response-only schema; actions rejected; ops dispatched at most once.
+3. **Speech + action** — optional `ack` then verified `final` via `on_event` (no extra agent loop).
+4. **Preview / failed ops** — no unverified success publish/history; structured failure info.
+5. **Cancellation** — rechecked after provider, before dispatch/publish/commit.
+6. **Ollama client** — top-level `think=false`; `options.temperature/num_ctx/num_predict`; measured_usage.
+7. **Memory / compaction** — injectable clocks; turn markers; full budget inputs; oversized request fail-closed.
 
 ## Offline tests
 
 ```
-tests_run: 24
+tests_run: 37
 failures: 0
 errors: 0
 ok: True
 ```
 
-Covered: schema validation, speech/display/action/silent paths, ambient non-authorization,
-UAT 14+9 replay with **fixture JSON** (not model success), compaction + ops ID survival,
-cancellation, preview deny, growth curves.
-
-Data classes are labelled in test outputs (`uat_replay_fixture`, `synthetic_growth`, etc.).
+Includes prior coverage plus regression for all findings above.
+UAT 14+9 replay uses **fixture JSON** (not model success). Both fixture files ship in the outbound ZIP.
 
 ## Context growth (realistic budget 32768)
 
@@ -45,19 +41,20 @@ Stress (artificially reduced budget — labelled): compact_events=18, hist=8, op
 
 ## LOC / complexity
 
-### Experimental core (non-blank LOC)
+### Experimental core (non-blank LOC) + net vs ae6535b
 
 ```
-validate.py            89
-memory.py              98
-assemble.py            114
-operations.py          40
-dispatch.py            53
-core.py                190
-ollama_client.py       42
+validate.py            103    (net -4)
+memory.py              155    (net +34)
+assemble.py            158    (net +25)
+operations.py          39     (net -11)
+dispatch.py            69     (net +7)
+core.py                468    (net +256)
+ollama_client.py       82     (net +37)
 prompts/system.txt     33
-schema JSON lines      32
-TOTAL core files       691
+schema JSON lines      49
+TOTAL core files       1156
+core py net vs 2B.1    +344
 ```
 
 ### Baseline reference files (product, for scale only)
@@ -68,30 +65,22 @@ conversation_session.py      442
 prompts/pydantic_ai.md       38
 ```
 
-## Dependency comparison
-
-| | Baseline product path | VEGA Core experiment |
-| --- | --- | --- |
-| Agent framework | Pydantic AI | None |
-| Structured output | Tool-calling agent | Ollama `format=schema` |
-| Harness deps | pydantic-ai + providers | Python stdlib |
-| Local ops | Multiple Mac tools + keyword preflight | `system_status` via schema only |
-| Maestro | Client present (optional) | Postponed |
-
 ## Trade-offs (no hardcoded winner)
 
 ### Experimental strengths
-- Single JSON contract; fail-closed validation; no raw JSON to TTS
-- Plain-content compaction (no object-repr inflation)
-- Clear conversation / ambient / ops separation
-- Stdlib-only harness; native Ollama structured output path ready
-- No keyword Mac forcing; actions only via validated schema
+- Host-owned execute_allowed (default False); model never grants execution
+- Response-only second inference; no double dispatch
+- Ack/final/failure event surface for MQ/TTS without a second agent loop
+- Denied/failed ops never publish or store unverified success speech
+- Cancel checks after provider, before dispatch/publish/history commit
+- Ollama payload: top-level think=false + num_ctx/num_predict options
+- Injectable clocks + TemporalBufferAdapter; plain-content compaction
 
 ### Experimental risks / limitations
-- No live model validation in this phase — semantic quality unknown
-- Second inference after ops not exercised with a real model
+- No live model validation — semantic quality unknown
+- Whether to propose actions still depends on model + prompt
 - Only one local operation implemented
-- Streaming / progressive speech not implemented
+- Ack/final events are callbacks only (not wired to product MQ/TTS)
 - Maestro / full ops framework postponed
 
 ### Baseline strengths
@@ -107,16 +96,17 @@ prompts/pydantic_ai.md       38
 ## Remaining limitations
 
 - Semantic quality of qwen3.5:9b with this prompt/schema is **unproven** (no live calls).
-- Multi-action dependency chaining not implemented (only independent sequential dispatch).
-- No GUI/MQ/TTS wiring in the experiment.
-- No Maestro operations.
+- Action **proposal** quality still depends on the model (host only gates execution).
+- Multi-action dependency chaining not implemented.
+- `on_event` is not wired to product MQ/TTS yet.
+- No GUI / Maestro / production integration.
 
 ## Deliverables map
 
 - Source: this directory
+- UAT fixtures: `../fixtures/uat_14_turns.json`, `../fixtures/uat_9_turns.json`
 - Example Ollama payload: `out/example_ollama_payload.json`
 - Offline summary: `out/offline_test_summary.json`
-- Architecture: `ARCHITECTURE.md`
-- Integration/UAT proposal: `INTEGRATION.md`
+- Architecture (incl. auth boundary): `ARCHITECTURE.md`
 
 Wait for review before live testing or integration.

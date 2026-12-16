@@ -21,10 +21,8 @@ def _require_object(data: Any) -> dict[str, Any]:
     return data
 
 
-def validate_response(data: Any) -> dict[str, Any]:
-    """Validate and normalize a model JSON object. Never executes actions."""
-    obj = _require_object(data)
-    unknown = set(obj) - {"speech", "display", "actions"}
+def _normalize_speech_display(obj: dict[str, Any], *, allow_actions: bool) -> dict[str, Any]:
+    unknown = set(obj) - ({"speech", "display", "actions"} if allow_actions else {"speech", "display"})
     if unknown:
         raise ValidationError(f"unknown fields: {sorted(unknown)}")
 
@@ -43,10 +41,17 @@ def validate_response(data: Any) -> dict[str, Any]:
             raise ValidationError("display must be a string")
         if len(obj["display"]) > MAX_DISPLAY:
             raise ValidationError("display exceeds maxLength")
-        # Drop display when it merely duplicates speech
         speech = out.get("speech")
         if obj["display"] != "" and obj["display"] != speech:
             out["display"] = obj["display"]
+
+    return out
+
+
+def validate_response(data: Any) -> dict[str, Any]:
+    """Validate and normalize a model JSON object. Never executes actions."""
+    obj = _require_object(data)
+    out = _normalize_speech_display(obj, allow_actions=True)
 
     if "actions" in obj:
         actions = obj["actions"]
@@ -69,7 +74,6 @@ def validate_response(data: Any) -> dict[str, Any]:
                 raise ValidationError(f"actions[{i}].operation must be a string")
             if op not in SUPPORTED_OPERATIONS:
                 raise ValidationError(f"unsupported operation: {op}")
-            # Duplicate operation handling: keep first, reject extras fail-closed
             if op in seen_ops:
                 raise ValidationError(f"duplicate operation: {op}")
             seen_ops.add(op)
@@ -80,17 +84,32 @@ def validate_response(data: Any) -> dict[str, Any]:
     return out
 
 
-def parse_and_validate(raw: str | bytes | dict[str, Any]) -> dict[str, Any]:
+def validate_response_only(data: Any) -> dict[str, Any]:
+    """Post-operation round: speech/display only. Reject actions fail-closed."""
+    obj = _require_object(data)
+    if "actions" in obj:
+        raise ValidationError("actions not permitted in response-only round")
+    return _normalize_speech_display(obj, allow_actions=False)
+
+
+def parse_and_validate(
+    raw: str | bytes | dict[str, Any],
+    *,
+    response_only: bool = False,
+) -> dict[str, Any]:
     if isinstance(raw, dict):
-        return validate_response(raw)
-    text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
-    text = text.strip()
-    if not text:
-        raise ValidationError("empty response")
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ValidationError(f"malformed JSON: {exc}") from exc
+        data = raw
+    else:
+        text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
+        text = text.strip()
+        if not text:
+            raise ValidationError("empty response")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValidationError(f"malformed JSON: {exc}") from exc
+    if response_only:
+        return validate_response_only(data)
     return validate_response(data)
 
 

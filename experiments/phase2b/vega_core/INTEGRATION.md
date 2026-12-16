@@ -1,31 +1,11 @@
-# Proposed integration and manual UAT (not executed in 2B.1)
+# Integration / live UAT proposal (not executed)
 
-Wait for review before live testing or product integration.
+Wait for review before any of the following.
 
-## Integration sketch (future)
-
-1. Keep existing MQ → Laya fast path unchanged.
-2. For generative turns, call `VegaCore.turn` with `ollama_client.chat` provider.
-3. Route `speech`/`display` into existing SpeechScheduler / GUI panels.
-4. Preserve TTS Reference B, MQ drain fixes, Preview/Execute, cancel/epoch.
-5. Do **not** replace pydantic path until a dedicated integration GO.
-6. Maestro operations remain postponed.
-
-## Manual UAT checklist (future)
-
-- [ ] Conversational recall + corrections (EN/ES input, EN speech)
-- [ ] Ambient color without wake; typed without wake
-- [ ] Praise memory vs real Mac RAM → `system_status` only for explicit hardware ask
-- [ ] Speech/display split; display-only; action-only; `{}`
-- [ ] Invalid model JSON never reaches TTS
-- [ ] Cancel mid-turn drops stale results
-- [ ] Compare latency/feel vs baseline `vega-v1-baseline-memory-1` subjectively
-
-## Offline vs live data classes
-
-| Class | Meaning |
-| --- | --- |
-| `fixture_response` / `uat_replay_fixture` | Deterministic JSON supplied by tests |
-| `synthetic_growth` | Generated volume for budget measurements |
-| `example_outgoing_not_sent` | Documented Ollama payload shape |
-| `measured_provider` | Reserved for future live `/api/chat` usage |
+1. Keep Core on `vega/v1-phase2b-harness` until an integration GO.
+2. Provider adapter: map `ollama_client.chat` → VegaCore provider dict (`content` + `usage`).
+3. Pass `num_ctx` / `num_predict` from `Budget`.
+4. Set `execute_allowed` from trusted GUI/Preview state only.
+5. Wire `on_event` to existing MQ + TTS (ack optional; final required for speech).
+6. Ambient: bind `TemporalBufferAdapter` or `clock_fn=monotonic_clock`.
+7. Do not enable product `smart_session_client` or Maestro ops from this experiment alone.

@@ -1,16 +1,18 @@
 {
   "experimental_strengths": [
-    "Single JSON contract; fail-closed validation; no raw JSON to TTS",
-    "Plain-content compaction (no object-repr inflation)",
-    "Clear conversation / ambient / ops separation",
-    "Stdlib-only harness; native Ollama structured output path ready",
-    "No keyword Mac forcing; actions only via validated schema"
+    "Host-owned execute_allowed (default False); model never grants execution",
+    "Response-only second inference; no double dispatch",
+    "Ack/final/failure event surface for MQ/TTS without a second agent loop",
+    "Denied/failed ops never publish or store unverified success speech",
+    "Cancel checks after provider, before dispatch/publish/history commit",
+    "Ollama payload: top-level think=false + num_ctx/num_predict options",
+    "Injectable clocks + TemporalBufferAdapter; plain-content compaction"
   ],
   "experimental_risks": [
-    "No live model validation in this phase \u2014 semantic quality unknown",
-    "Second inference after ops not exercised with a real model",
+    "No live model validation \u2014 semantic quality unknown",
+    "Whether to propose actions still depends on model + prompt",
     "Only one local operation implemented",
-    "Streaming / progressive speech not implemented",
+    "Ack/final events are callbacks only (not wired to product MQ/TTS)",
     "Maestro / full ops framework postponed"
   ],
   "baseline_strengths": [

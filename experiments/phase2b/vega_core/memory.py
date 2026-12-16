@@ -1,13 +1,26 @@
 """Three-way memory separation for VEGA Core (RAM only)."""
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
+
+
+ClockFn = Callable[[], float]
+
+
+def monotonic_clock() -> float:
+    """Real monotonic timing for future live use."""
+    return time.monotonic()
 
 
 @dataclass
 class ConversationMemory:
-    """Chronological cleaned user/assistant exchanges."""
+    """Chronological cleaned user/assistant exchanges.
+
+    Silent and operation-only turns are preserved as explicit markers so
+    compaction keeps turn boundaries instead of dropping empty slots.
+    """
 
     messages: list[dict[str, str]] = field(default_factory=list)
 
@@ -15,13 +28,28 @@ class ConversationMemory:
         cleaned = (text or "").strip()
         if cleaned:
             self.messages.append({"role": "user", "content": cleaned})
+        else:
+            self.messages.append({"role": "user", "content": "[empty_user_turn]"})
 
-    def add_assistant(self, *, speech: str | None, display: str | None) -> None:
-        # Prefer speech; store display only when it differs and speech is absent
+    def add_assistant(
+        self,
+        *,
+        speech: str | None,
+        display: str | None,
+        silent: bool = False,
+        operation_only: bool = False,
+    ) -> None:
         content = speech if speech is not None else display
-        if content is None or not str(content).strip():
+        if content is not None and str(content).strip():
+            self.messages.append({"role": "assistant", "content": str(content).strip()})
             return
-        self.messages.append({"role": "assistant", "content": str(content).strip()})
+        if operation_only:
+            self.messages.append(
+                {"role": "assistant", "content": "[operation_turn_no_speech]"}
+            )
+            return
+        if silent:
+            self.messages.append({"role": "assistant", "content": "[silent_turn]"})
 
     def add_verified_result(self, summary: str) -> None:
         text = (summary or "").strip()
@@ -33,20 +61,43 @@ class ConversationMemory:
                 }
             )
 
+    def add_failure_marker(self, reason: str) -> None:
+        text = (reason or "operation_failed").strip()
+        self.messages.append(
+            {"role": "assistant", "content": f"[operation_failure]\n{text}"}
+        )
+
 
 @dataclass
 class AmbientMemory:
-    """Bounded untrusted ambient fragments (TemporalBuffer-shaped)."""
+    """Bounded untrusted ambient fragments (TemporalBuffer-shaped).
+
+    `clock_fn` is injectable for offline tests. Live path can pass
+    `monotonic_clock` or a product TemporalBuffer adapter.
+    """
 
     fragments: list[tuple[float, str]] = field(default_factory=list)
     retention_s: float = 1800.0
     max_fragments: int = 50
     clock: float = 0.0
     enabled: bool = True
+    clock_fn: ClockFn | None = None
+
+    def now(self) -> float:
+        if self.clock_fn is not None:
+            return float(self.clock_fn())
+        return float(self.clock)
 
     def advance(self, dt: float = 1.0) -> None:
-        self.clock += float(dt)
+        if self.clock_fn is None:
+            self.clock += float(dt)
         self.expire()
+
+    def set_clock(self, value: float) -> None:
+        """Set simulated clock (offline). Ignored when clock_fn is bound."""
+        if self.clock_fn is None:
+            self.clock = float(value)
+            self.expire()
 
     def append(self, text: str) -> None:
         if not self.enabled:
@@ -54,16 +105,15 @@ class AmbientMemory:
         t = (text or "").strip()
         if not t:
             return
-        # Dedupe exact consecutive repeats
         if self.fragments and self.fragments[-1][1] == t:
             return
-        self.fragments.append((self.clock, t))
+        self.fragments.append((self.now(), t))
         if len(self.fragments) > self.max_fragments:
             self.fragments = self.fragments[-self.max_fragments :]
         self.expire()
 
     def expire(self) -> None:
-        cut = self.clock - self.retention_s
+        cut = self.now() - self.retention_s
         self.fragments = [(ts, s) for ts, s in self.fragments if ts >= cut]
 
     def clear(self) -> None:
@@ -81,6 +131,28 @@ class AmbientMemory:
             size += len(s) + 1
         parts.reverse()
         return "\n".join(parts)
+
+
+@dataclass
+class TemporalBufferAdapter:
+    """Thin adapter shape for future product TemporalBuffer wiring.
+
+    Not used offline. Keeps a single append/pack/clear surface.
+    """
+
+    ambient: AmbientMemory
+
+    def append(self, text: str) -> None:
+        self.ambient.append(text)
+
+    def pack_recent(self, **kwargs: Any) -> str:
+        return self.ambient.pack_recent(**kwargs)
+
+    def clear(self) -> None:
+        self.ambient.clear()
+
+    def advance(self, dt: float = 1.0) -> None:
+        self.ambient.advance(dt)
 
 
 @dataclass
@@ -119,3 +191,6 @@ class MemoryBundle:
     conversation: ConversationMemory = field(default_factory=ConversationMemory)
     ambient: AmbientMemory = field(default_factory=AmbientMemory)
     ops: OperationalState = field(default_factory=OperationalState)
+
+    def temporal_adapter(self) -> TemporalBufferAdapter:
+        return TemporalBufferAdapter(ambient=self.ambient)

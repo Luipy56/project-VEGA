@@ -47,9 +47,11 @@
       }
     }
   },
+  "think": false,
   "options": {
-    "temperature": 0,
-    "think": false
+    "temperature": 0.0,
+    "num_ctx": 32768,
+    "num_predict": 2048
   },
   "note": "example_only_not_sent",
   "assembly_meta": {
@@ -57,6 +59,7 @@
     "ambient_chars": 27,
     "current_chars": 26,
     "system_chars": 1407,
+    "verified_chars": 0,
     "has_verified_result": false,
     "outgoing_content_chars": 1562,
     "outgoing_est_tokens": 390

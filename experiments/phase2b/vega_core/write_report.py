@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Phase 2B.1 offline report + LOC comparison."""
+"""Generate Phase 2B.1.1 offline report + LOC comparison."""
 from __future__ import annotations
 
 import json
@@ -8,6 +8,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
 BASELINE_HINT = Path(__file__).resolve().parents[3] / "context"
+
+# Phase 2B.1 (ae6535b) non-blank LOC snapshot for net delta
+PRIOR_CORE_LOC = {
+    "validate.py": 107,
+    "memory.py": 121,
+    "assemble.py": 133,
+    "operations.py": 50,
+    "dispatch.py": 62,
+    "core.py": 212,
+    "ollama_client.py": 45,
+}
 
 
 def loc(path: Path) -> int:
@@ -28,7 +39,9 @@ def main() -> None:
     ]
     core_loc = {f: loc(ROOT / f) for f in core_files}
     prompt_loc = loc(ROOT / "prompts" / "system.txt")
-    schema_loc = loc(ROOT / "schema" / "response.schema.json")
+    schema_loc = loc(ROOT / "schema" / "response.schema.json") + loc(
+        ROOT / "schema" / "response_only.schema.json"
+    )
 
     product = {
         "pydantic_ai_backend.py": loc(BASELINE_HINT / "pydantic_ai_backend.py"),
@@ -40,19 +53,25 @@ def main() -> None:
     growth = json.loads((OUT / "growth_realistic.json").read_text(encoding="utf-8"))
     stress = json.loads((OUT / "growth_stress.json").read_text(encoding="utf-8"))
 
+    prior_total = sum(PRIOR_CORE_LOC.values())
+    now_total = sum(core_loc.values())
+    net = {f: core_loc[f] - PRIOR_CORE_LOC.get(f, 0) for f in core_files}
+
     tradeoffs = {
         "experimental_strengths": [
-            "Single JSON contract; fail-closed validation; no raw JSON to TTS",
-            "Plain-content compaction (no object-repr inflation)",
-            "Clear conversation / ambient / ops separation",
-            "Stdlib-only harness; native Ollama structured output path ready",
-            "No keyword Mac forcing; actions only via validated schema",
+            "Host-owned execute_allowed (default False); model never grants execution",
+            "Response-only second inference; no double dispatch",
+            "Ack/final/failure event surface for MQ/TTS without a second agent loop",
+            "Denied/failed ops never publish or store unverified success speech",
+            "Cancel checks after provider, before dispatch/publish/history commit",
+            "Ollama payload: top-level think=false + num_ctx/num_predict options",
+            "Injectable clocks + TemporalBufferAdapter; plain-content compaction",
         ],
         "experimental_risks": [
-            "No live model validation in this phase — semantic quality unknown",
-            "Second inference after ops not exercised with a real model",
+            "No live model validation — semantic quality unknown",
+            "Whether to propose actions still depends on model + prompt",
             "Only one local operation implemented",
-            "Streaming / progressive speech not implemented",
+            "Ack/final events are callbacks only (not wired to product MQ/TTS)",
             "Maestro / full ops framework postponed",
         ],
         "baseline_strengths": [
@@ -69,23 +88,22 @@ def main() -> None:
         "note": "Do not hardcode a winner. Objective trade-offs only.",
     }
 
-    report = f"""# Phase 2B.1 — Minimal VEGA Core Prototype (offline)
+    report = f"""# Phase 2B.1.1 — Minimal Core correctness review (offline)
 
 Branch: `vega/v1-phase2b-harness`  
+Prior Core: `ae6535b`  
 Baseline preserved: `vega-v1-baseline-memory-1`  
 Live inference: **no**. TTS execution: **no**. Production integration: **no**.
 
-## What was built
+## Correctness fixes
 
-Isolated harness at `experiments/phase2b/vega_core/`:
-
-- Editable system prompt (GO verbatim)
-- Formal JSON schema (`speech` / `display` / `actions`)
-- Fail-closed validator + dispatch
-- Conversation / ambient / ops memory separation
-- Plain-content context assembly + compaction
-- Read-only `system_status` operation (mock in offline tests; product collector optional)
-- Ollama client stub for future live UAT (`format=schema`, `think=false`, `temperature=0`)
+1. **Authorization** — `execute_allowed` defaults False; host-only gate; ambient/model never grant it.
+2. **Second inference** — response-only schema; actions rejected; ops dispatched at most once.
+3. **Speech + action** — optional `ack` then verified `final` via `on_event` (no extra agent loop).
+4. **Preview / failed ops** — no unverified success publish/history; structured failure info.
+5. **Cancellation** — rechecked after provider, before dispatch/publish/commit.
+6. **Ollama client** — top-level `think=false`; `options.temperature/num_ctx/num_predict`; measured_usage.
+7. **Memory / compaction** — injectable clocks; turn markers; full budget inputs; oversized request fail-closed.
 
 ## Offline tests
 
@@ -96,11 +114,8 @@ errors: {summary['errors']}
 ok: {summary['ok']}
 ```
 
-Covered: schema validation, speech/display/action/silent paths, ambient non-authorization,
-UAT 14+9 replay with **fixture JSON** (not model success), compaction + ops ID survival,
-cancellation, preview deny, growth curves.
-
-Data classes are labelled in test outputs (`uat_replay_fixture`, `synthetic_growth`, etc.).
+Includes prior coverage plus regression for all findings above.
+UAT 14+9 replay uses **fixture JSON** (not model success). Both fixture files ship in the outbound ZIP.
 
 ## Context growth (realistic budget 32768)
 
@@ -108,22 +123,26 @@ Data classes are labelled in test outputs (`uat_replay_fixture`, `synthetic_grow
 N    hist_msgs  plain_chars  est_tokens  ops_ids
 """
     for g in growth:
-        report += f"{g['n']:<4} {g['history_messages']:<10} {g['plain_chars']:<12} {g['est_tokens']:<10} {len(g['ops_ids'])}\n"
+        report += (
+            f"{g['n']:<4} {g['history_messages']:<10} {g['plain_chars']:<12} "
+            f"{g['est_tokens']:<10} {len(g['ops_ids'])}\n"
+        )
     report += f"""```
 
 Stress (artificially reduced budget — labelled): compact_events={stress['compact_events']}, hist={stress['history_messages']}, ops={stress['ops_ids']}
 
 ## LOC / complexity
 
-### Experimental core (non-blank LOC)
+### Experimental core (non-blank LOC) + net vs ae6535b
 
 ```
 """
     for f, n in core_loc.items():
-        report += f"{f:<22} {n}\n"
+        report += f"{f:<22} {n:<6} (net {net[f]:+d})\n"
     report += f"{'prompts/system.txt':<22} {prompt_loc}\n"
     report += f"{'schema JSON lines':<22} {schema_loc}\n"
-    report += f"{'TOTAL core files':<22} {sum(core_loc.values()) + prompt_loc + schema_loc}\n"
+    report += f"{'TOTAL core files':<22} {now_total + prompt_loc + schema_loc}\n"
+    report += f"{'core py net vs 2B.1':<22} {now_total - prior_total:+d}\n"
     report += """```
 
 ### Baseline reference files (product, for scale only)
@@ -133,16 +152,6 @@ Stress (artificially reduced budget — labelled): compact_events={stress['compa
     for f, n in product.items():
         report += f"{f:<28} {n}\n"
     report += f"""```
-
-## Dependency comparison
-
-| | Baseline product path | VEGA Core experiment |
-| --- | --- | --- |
-| Agent framework | Pydantic AI | None |
-| Structured output | Tool-calling agent | Ollama `format=schema` |
-| Harness deps | pydantic-ai + providers | Python stdlib |
-| Local ops | Multiple Mac tools + keyword preflight | `system_status` via schema only |
-| Maestro | Client present (optional) | Postponed |
 
 ## Trade-offs (no hardcoded winner)
 
@@ -163,24 +172,34 @@ Stress (artificially reduced budget — labelled): compact_events={stress['compa
 ## Remaining limitations
 
 - Semantic quality of qwen3.5:9b with this prompt/schema is **unproven** (no live calls).
-- Multi-action dependency chaining not implemented (only independent sequential dispatch).
-- No GUI/MQ/TTS wiring in the experiment.
-- No Maestro operations.
+- Action **proposal** quality still depends on the model (host only gates execution).
+- Multi-action dependency chaining not implemented.
+- `on_event` is not wired to product MQ/TTS yet.
+- No GUI / Maestro / production integration.
 
 ## Deliverables map
 
 - Source: this directory
+- UAT fixtures: `../fixtures/uat_14_turns.json`, `../fixtures/uat_9_turns.json`
 - Example Ollama payload: `out/example_ollama_payload.json`
 - Offline summary: `out/offline_test_summary.json`
-- Architecture: `ARCHITECTURE.md`
-- Integration/UAT proposal: `INTEGRATION.md`
+- Architecture (incl. auth boundary): `ARCHITECTURE.md`
 
 Wait for review before live testing or integration.
 """
     (OUT / "REPORT.md").write_text(report, encoding="utf-8")
     (OUT / "tradeoffs.json").write_text(json.dumps(tradeoffs, indent=2) + "\n", encoding="utf-8")
     (OUT / "loc.json").write_text(
-        json.dumps({"core": core_loc, "product_ref": product}, indent=2) + "\n",
+        json.dumps(
+            {
+                "core": core_loc,
+                "prior_ae6535b": PRIOR_CORE_LOC,
+                "net_vs_ae6535b": net,
+                "product_ref": product,
+            },
+            indent=2,
+        )
+        + "\n",
         encoding="utf-8",
     )
     print(report)

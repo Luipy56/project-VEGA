@@ -1,12 +1,30 @@
 {
   "core": {
-    "validate.py": 89,
-    "memory.py": 98,
-    "assemble.py": 114,
-    "operations.py": 40,
-    "dispatch.py": 53,
-    "core.py": 190,
-    "ollama_client.py": 42
+    "validate.py": 103,
+    "memory.py": 155,
+    "assemble.py": 158,
+    "operations.py": 39,
+    "dispatch.py": 69,
+    "core.py": 468,
+    "ollama_client.py": 82
+  },
+  "prior_ae6535b": {
+    "validate.py": 107,
+    "memory.py": 121,
+    "assemble.py": 133,
+    "operations.py": 50,
+    "dispatch.py": 62,
+    "core.py": 212,
+    "ollama_client.py": 45
+  },
+  "net_vs_ae6535b": {
+    "validate.py": -4,
+    "memory.py": 34,
+    "assemble.py": 25,
+    "operations.py": -11,
+    "dispatch.py": 7,
+    "core.py": 256,
+    "ollama_client.py": 37
   },
   "product_ref": {
     "pydantic_ai_backend.py": 1955,
