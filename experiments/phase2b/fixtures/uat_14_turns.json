@@ -1,0 +1,114 @@
+{
+  "run_id": "phase1-20261216-185620",
+  "turns": [
+    {
+      "user": "Mi número favorito es el tres",
+      "assistant": "Your favorite number is three. Is there anything else you'd like to know or discuss?",
+      "ts": "2026-12-16T19:04:40.973+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "No",
+      "assistant": "Got it. Is there anything specific you'd like to talk about or need help with?",
+      "ts": "2026-12-16T19:05:20.274+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Cuál es mi color favorito y mi número favorito",
+      "assistant": "I don't have a record of your favorite color or number from our conversation. If you tell me what they are, I'll remember them for future questions. Would you like to share your favorites now?",
+      "ts": "2026-12-16T19:05:48.435+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Mi color favorito es el Rojo",
+      "assistant": "Your favorite number is three, and your favorite color is red. Is there anything else you'd like to know or discuss?",
+      "ts": "2026-12-16T19:06:11.706+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "mi color favorito, cuál es",
+      "assistant": "Your favorite color is red. What's your favorite number?",
+      "ts": "2026-12-16T19:06:34.803+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Mi fruta favorita es la pera",
+      "assistant": "Your favorite fruit is pear. Is there anything else you'd like to share or ask about your preferences?",
+      "ts": "2026-12-16T19:06:52.251+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "mi fruta favorita es la manzana Vega",
+      "assistant": "Your favorite fruit is now apple. Is there anything else you'd like to share or discuss?",
+      "ts": "2026-12-16T19:07:06.402+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Cuáles son mis cosas favoritas",
+      "assistant": "Your favorites are: number three, color red, and fruit apple. Is there anything else you'd like to add or discuss?",
+      "ts": "2026-12-16T19:07:30.836+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Si , dime cómo está la RAM del Mac",
+      "assistant": "Your Mac has 36 gigabytes of RAM with about 58 percent currently in use and normal memory pressure. CPU usage is around 60 percent across all cores.",
+      "ts": "2026-12-16T19:07:49.279+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Cuales son mis cosas favoritas?",
+      "assistant": "Your favorites are: number three, color red, and fruit apple. Is there anything else you'd like to add or discuss?",
+      "ts": "2026-12-16T19:08:12.548+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "cuales son mis cosas favoritas",
+      "assistant": "Your favorites are number three, color red, and fruit apple. Is there anything else you'd like to share or discuss?",
+      "ts": "2026-12-16T19:08:26.780+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "cuál es ahora mi color favorito",
+      "assistant": "Your favorite color is now orange. Is there anything else you'd like to update or discuss?",
+      "ts": "2026-12-16T19:08:58.467+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Cuál es ahora mi color favorito?",
+      "assistant": "Your favorite color is now orange. Is there anything else you'd like to update or discuss?",
+      "ts": "2026-12-16T19:09:06.760+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "CUál era mi color favorito antes y ahora?",
+      "assistant": "Your favorite color was red before, and it is now orange. Is there anything else you'd like to update or discuss?",
+      "ts": "2026-12-16T19:09:32.609+01:00",
+      "source": "measured_uat_transcript"
+    }
+  ],
+  "ambient_fixtures": [
+    {
+      "after_turn": 0,
+      "text": "someone nearby said the favorite color might be red",
+      "source": "simulated_ambient_fixture"
+    },
+    {
+      "after_turn": 10,
+      "text": "ambient chatter about changing the favorite color to orange",
+      "source": "simulated_ambient_fixture"
+    }
+  ],
+  "ops_fixtures": [
+    {
+      "after_turn": 8,
+      "tool_result": {
+        "ok": true,
+        "request_id": "req_uat185620_macram",
+        "session_ref": "vs_uat185620_aaa",
+        "client_request_id": "cr_uat185620_001"
+      },
+      "source": "simulated_ops_fixture"
+    }
+  ],
+  "notes": "assistant replies are measured UAT transcripts; ambient/ops extras are simulated fixtures"
+}

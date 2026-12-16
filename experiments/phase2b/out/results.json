@@ -1,0 +1,305 @@
+{
+  "experiment": "phase2b_offline_harness_comparison",
+  "baseline_tag": "vega-v1-baseline-memory-1",
+  "baseline_commit": "cd5ed4e5bf814051363452d13de3d9247d8b4f3e",
+  "note_session_binding_store": "No SessionBindingStore class in tree; operational state today is RequestLedger + MaestroSessionCache. Harness B mirrors those.",
+  "data_classes": {
+    "uat_transcripts": "measured",
+    "ambient_fixtures": "simulated",
+    "ops_fixtures": "simulated",
+    "payloads": "simulated_normalized",
+    "provider_usage": "unavailable_no_live_inference"
+  },
+  "uat_14": {
+    "run_id": "phase1-20261216-185620",
+    "turns": 14,
+    "A": {
+      "turns": 14,
+      "plain_chars_per_turn": [
+        6415,
+        6501,
+        6625,
+        6845,
+        6987,
+        7071,
+        7209,
+        7327,
+        7475,
+        7654,
+        7858,
+        8004,
+        8126,
+        8257
+      ],
+      "est_tokens_plain_per_turn": [
+        3161,
+        3182,
+        3213,
+        3268,
+        3304,
+        3325,
+        3359,
+        3389,
+        3426,
+        3471,
+        3522,
+        3558,
+        3589,
+        3621
+      ],
+      "final_plain_chars": 8257,
+      "final_est_tokens": 3621,
+      "mean_plain_chars": 7311.0,
+      "system": {
+        "system_message_count": 14,
+        "system_chars_resent": 462
+      },
+      "ambient": {
+        "ambient_blocks_in_history": 0,
+        "ambient_blocks_request_only": 14
+      },
+      "compactions": [],
+      "history_messages_final": 28,
+      "ops_request_ids": [
+        "req_uat185620_macram"
+      ],
+      "ops_session_refs": [
+        "vs_uat185620_aaa"
+      ],
+      "ops_ids_preserved": true
+    },
+    "B": {
+      "turns": 14,
+      "plain_chars_per_turn": [
+        6415,
+        6501,
+        6625,
+        6845,
+        6987,
+        7071,
+        7209,
+        7327,
+        7475,
+        7654,
+        7858,
+        8004,
+        8126,
+        8257
+      ],
+      "est_tokens_plain_per_turn": [
+        3161,
+        3182,
+        3213,
+        3268,
+        3304,
+        3325,
+        3359,
+        3389,
+        3426,
+        3471,
+        3522,
+        3558,
+        3589,
+        3621
+      ],
+      "final_plain_chars": 8257,
+      "final_est_tokens": 3621,
+      "mean_plain_chars": 7311.0,
+      "system": {
+        "system_message_count": 14,
+        "system_chars_resent": 462
+      },
+      "ambient": {
+        "ambient_blocks_in_history": 0,
+        "ambient_blocks_request_only": 14
+      },
+      "compactions": [],
+      "history_messages_final": 28,
+      "ops_request_ids": [
+        "req_uat185620_macram"
+      ],
+      "ops_session_refs": [
+        "vs_uat185620_aaa"
+      ],
+      "ops_ids_preserved": true
+    }
+  },
+  "uat_9": {
+    "run_id": "phase1-20261216-194134",
+    "turns": 9,
+    "A": {
+      "turns": 9,
+      "plain_chars_per_turn": [
+        6402,
+        6478,
+        6577,
+        6691,
+        6909,
+        6990,
+        7133,
+        7260,
+        7365
+      ],
+      "est_tokens_plain_per_turn": [
+        3158,
+        3177,
+        3201,
+        3230,
+        3284,
+        3305,
+        3340,
+        3372,
+        3398
+      ],
+      "final_plain_chars": 7365,
+      "final_est_tokens": 3398,
+      "mean_plain_chars": 6867.2,
+      "system": {
+        "system_message_count": 9,
+        "system_chars_resent": 297
+      },
+      "ambient": {
+        "ambient_blocks_in_history": 0,
+        "ambient_blocks_request_only": 9
+      },
+      "compactions": [],
+      "history_messages_final": 18,
+      "ops_request_ids": [
+        "req_uat194134_memcheck"
+      ],
+      "ops_session_refs": [
+        "vs_uat194134_bbb"
+      ],
+      "ops_ids_preserved": true
+    },
+    "B": {
+      "turns": 9,
+      "plain_chars_per_turn": [
+        6402,
+        6478,
+        6577,
+        6691,
+        6909,
+        6990,
+        7133,
+        7260,
+        7365
+      ],
+      "est_tokens_plain_per_turn": [
+        3158,
+        3177,
+        3201,
+        3230,
+        3284,
+        3305,
+        3340,
+        3372,
+        3398
+      ],
+      "final_plain_chars": 7365,
+      "final_est_tokens": 3398,
+      "mean_plain_chars": 6867.2,
+      "system": {
+        "system_message_count": 9,
+        "system_chars_resent": 297
+      },
+      "ambient": {
+        "ambient_blocks_in_history": 0,
+        "ambient_blocks_request_only": 9
+      },
+      "compactions": [],
+      "history_messages_final": 18,
+      "ops_request_ids": [
+        "req_uat194134_memcheck"
+      ],
+      "ops_session_refs": [
+        "vs_uat194134_bbb"
+      ],
+      "ops_ids_preserved": true
+    }
+  },
+  "growth": [
+    {
+      "n_turns": 10,
+      "A_final_est_tokens": 3348,
+      "B_final_est_tokens": 3330,
+      "A_history_msgs": 18,
+      "B_history_msgs": 20,
+      "A_compactions": 1,
+      "B_compactions": 0,
+      "A_ops_ids": 0,
+      "B_ops_ids": 0,
+      "A_inflated_history_tokens": 1611,
+      "note": "growth uses simulated synthetic turns; budgets shrunk to exercise compaction",
+      "data_class": "simulated"
+    },
+    {
+      "n_turns": 25,
+      "A_final_est_tokens": 3353,
+      "B_final_est_tokens": 3589,
+      "A_history_msgs": 18,
+      "B_history_msgs": 50,
+      "A_compactions": 16,
+      "B_compactions": 0,
+      "A_ops_ids": 1,
+      "B_ops_ids": 1,
+      "A_inflated_history_tokens": 1656,
+      "note": "growth uses simulated synthetic turns; budgets shrunk to exercise compaction",
+      "data_class": "simulated"
+    },
+    {
+      "n_turns": 50,
+      "A_final_est_tokens": 3353,
+      "B_final_est_tokens": 4020,
+      "A_history_msgs": 18,
+      "B_history_msgs": 100,
+      "A_compactions": 41,
+      "B_compactions": 0,
+      "A_ops_ids": 3,
+      "B_ops_ids": 3,
+      "A_inflated_history_tokens": 1656,
+      "note": "growth uses simulated synthetic turns; budgets shrunk to exercise compaction",
+      "data_class": "simulated"
+    },
+    {
+      "n_turns": 100,
+      "A_final_est_tokens": 3353,
+      "B_final_est_tokens": 3542,
+      "A_history_msgs": 18,
+      "B_history_msgs": 44,
+      "A_compactions": 91,
+      "B_compactions": 1,
+      "A_ops_ids": 6,
+      "B_ops_ids": 6,
+      "A_inflated_history_tokens": 1656,
+      "note": "growth uses simulated synthetic turns; budgets shrunk to exercise compaction",
+      "data_class": "simulated"
+    }
+  ],
+  "features_lost_without_pydantic": [
+    "Agent tool registration / schema generation / RunContext deps",
+    "Hooks(before_model_request) native request-only injection",
+    "Conversation object + message_history / streaming APIs",
+    "TestModel and pydantic-ai usage limits helpers",
+    "Built-in part types (ToolCall/ToolReturn) pairing for compact",
+    "Provider adapters (OllamaModel / OpenAIChatModel) already wired",
+    "end_strategy / retries agent loop for multi-tool turns"
+  ],
+  "dependencies": {
+    "A": [
+      "pydantic-ai",
+      "pydantic",
+      "httpx/openai stack via provider",
+      "ollama model adapter"
+    ],
+    "B": [
+      "Python stdlib only for harness core"
+    ]
+  },
+  "recommendation": {
+    "recommendation": "HYBRID_EVOLVE",
+    "mean_uat_token_delta_A_minus_B": 0.0,
+    "rationale": "Keep Pydantic AI for tools/streaming/Hooks. Fix compaction to use plain content (B's approach) and keep operational IDs in RequestLedger/MaestroSessionCache — not in chat. A full rewrite is not justified by UAT payload deltas alone.",
+    "do_not_assume_B_wins": true
+  }
+}

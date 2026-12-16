@@ -1,0 +1,79 @@
+{
+  "run_id": "phase1-20261216-194134",
+  "turns": [
+    {
+      "user": "mi número favorito es el tres",
+      "assistant": "Your favorite number is three.",
+      "ts": "2026-12-16T19:42:20.855+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Cuál es mi favorito color y mi número favorito",
+      "assistant": "Your favorite color is red and your favorite number is three.",
+      "ts": "2026-12-16T19:42:36.064+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Enhorabuena , tienes una buena memoria",
+      "assistant": "Thank you! I'm glad my memory served me well. Is there anything else you'd like to ask?",
+      "ts": "2026-12-16T19:42:50.818+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "cuánta memoria tiene el Mac",
+      "assistant": "Your Mac has 38654705664 bytes of physical memory, which is approximately 36 gigabytes. Memory usage is normal with about 50% of the installed RAM currently in use.",
+      "ts": "2026-12-16T19:43:12.730+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Oye , cuál era mi color favorito que se me ha olvidado",
+      "assistant": "Your favorite color is red.",
+      "ts": "2026-12-16T19:43:37.591+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "Pues ahora he cambiado de opinión, ahora es en naranja",
+      "assistant": "That's good to know. Your favorite color is now orange. Is there anything else you'd like to discuss?",
+      "ts": "2026-12-16T19:43:46.842+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "cuál es mi color favorito y cuál era antes",
+      "assistant": "Your current favorite color is orange, and before that it was red. Is there anything else you'd like to ask?",
+      "ts": "2026-12-16T19:44:01.834+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "recuerdas mi número",
+      "assistant": "Yes, your favorite number is three. Would you like to update it or remember anything else?",
+      "ts": "2026-12-16T19:44:13.873+01:00",
+      "source": "measured_uat_transcript"
+    },
+    {
+      "user": "responde con OK",
+      "assistant": "OK",
+      "ts": "2026-12-16T19:44:26.760+01:00",
+      "source": "measured_uat_transcript"
+    }
+  ],
+  "ambient_fixtures": [
+    {
+      "after_turn": 0,
+      "text": "earlier ambient: favorite color is red",
+      "source": "simulated_ambient_fixture"
+    }
+  ],
+  "ops_fixtures": [
+    {
+      "after_turn": 3,
+      "tool_result": {
+        "ok": true,
+        "request_id": "req_uat194134_memcheck",
+        "session_ref": "vs_uat194134_bbb",
+        "client_request_id": "cr_uat194134_001"
+      },
+      "source": "simulated_ops_fixture"
+    }
+  ],
+  "notes": "assistant replies are measured UAT transcripts; ambient/ops extras are simulated fixtures"
+}
