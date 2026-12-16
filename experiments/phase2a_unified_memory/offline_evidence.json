@@ -1,0 +1,80 @@
+{
+  "cases": [
+    {
+      "name": "ordinary_gets_recent",
+      "mode": "recent",
+      "cleaned_chars": 26,
+      "packed_chars": 152
+    },
+    {
+      "name": "compaction_facts_filter",
+      "facts": "User statements kept from older turns:\n- my number is eight my number is eight"
+    },
+    {
+      "name": "compact_ambient_heavy",
+      "before": 24,
+      "after": 5,
+      "facts_sample": "",
+      "kept_chars": 1160
+    },
+    {
+      "name": "ambient_red_favorite_color",
+      "mode": "recent",
+      "cleaned_chars": 26,
+      "assembled_chars": 152,
+      "request_chars": 152,
+      "history_user": [
+        "what is my favorite color?"
+      ],
+      "duplicated_ambient_in_history": false
+    },
+    {
+      "name": "mac_ram_request_only",
+      "cleaned_chars": 23,
+      "assembled_chars": 4707,
+      "history": [
+        "How much RAM do I have?"
+      ]
+    },
+    {
+      "name": "non_streaming_sync",
+      "mode": "hybrid",
+      "cleaned_chars": 12,
+      "assembled_chars": 138,
+      "history": [
+        "what number?"
+      ]
+    },
+    {
+      "name": "ordinary_unrelated",
+      "mode": "recent",
+      "cleaned_chars": 29,
+      "assembled_chars": 163,
+      "history": [
+        "explain what a binary tree is"
+      ]
+    },
+    {
+      "name": "no_ambient_accumulation",
+      "hist_sizes": [
+        5,
+        17,
+        28
+      ],
+      "final_users": [
+        "hello",
+        "still there?",
+        "what color?"
+      ]
+    },
+    {
+      "name": "streaming_path",
+      "mode": "recent",
+      "request_had_ambient": true,
+      "history": [
+        "what color again?"
+      ],
+      "assembled_chars": 143
+    }
+  ]
+}

@@ -12,13 +12,16 @@ from typing import Any
 
 _MAC_STATUS = re.compile(
     r"\b(?:"
-    r"ram|memory|memoria|swap|disk|disco|storage|battery|bater[ií]a|"
+    # Bare memoria/memory removed: conversational "buena memoria" must not force tools.
+    # Keep explicit RAM / Mac / system / hardware cues.
+    r"ram|swap|disk|disco|storage|battery|bater[ií]a|"
     r"load|carga|cpu|processor|procesador|how is my mac|c[oó]mo est[aá] (?:mi )?mac|"
     r"mac (?:doing|health|status)|system (?:status|health|load)|"
     r"overheat\w*|sobrecalent\w*|thermal|t[eé]rmic\w*|temperature|temperatura|"
     r"hot|caliente|fan|ventilador|"
-    r"(?:total|installed|physical)\s+(?:ram|memory|memoria)|"
-    r"(?:cu[aá]nta|cuanta)\s+(?:ram|memoria)"
+    r"(?:total|installed|physical|free|disponible|available)\s+(?:ram|memory|memoria)|"
+    r"(?:cu[aá]nta|cuanta)\s+(?:ram|memoria)|"
+    r"(?:memoria|memory)\s+(?:ram|total|instalad\w*|f[ií]sic\w*|libre|free|available|disponible)"
     r")\b",
     re.IGNORECASE,
 )

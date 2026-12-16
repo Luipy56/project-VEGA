@@ -259,6 +259,18 @@ def _is_user_turn(msg: Any) -> bool:
     return True
 
 
+def _is_host_injected_user_blob(text: str) -> bool:
+    """True for request-only ambient/Mac blobs that must not become user facts."""
+    t = (text or "").lstrip()
+    if t.startswith("=== AMBIENT_CONTEXT"):
+        return True
+    if t.startswith("[HOST_MAC_TELEMETRY"):
+        return True
+    if "=== AMBIENT_CONTEXT" in t[:200] and "=== CURRENT_REQUEST ===" in t:
+        return True
+    return False
+
+
 def dropped_user_facts(dropped: list[Any], *, limit: int = 8) -> str:
     """Verbatim user lines from dropped turns. Not a source of request ids."""
     lines: list[str] = []
@@ -267,6 +279,8 @@ def dropped_user_facts(dropped: list[Any], *, limit: int = 8) -> str:
             continue
         text = _plain_text(msg)
         if not text or text.startswith("Older turns compressed"):
+            continue
+        if _is_host_injected_user_blob(text):
             continue
         if len(text) > 220:
             text = text[:220].rstrip() + "..."

@@ -127,6 +127,8 @@ class VegaDeps:
     forced_mac_tool: str | None = None
     forced_mac_json: str = ""
     forced_mac_summary: str = ""
+    # Request-only assembled user text (ambient / HOST_MAC). Not stored in Conversation.
+    transient_model_user_text: str = ""
 
 
 _lock = threading.RLock()
@@ -244,8 +246,45 @@ def _voice_num_predict(user_text: str) -> int | None:
     return 360
 
 
+def _inject_transient_model_user_text(ctx: Any, request_context: Any) -> Any:
+    """Request-only: expand the latest user prompt with ambient / Mac context.
+
+    Persistent Conversation keeps the bare cleaned utterance (see ModelRequestContext
+    docs: replace request messages with new objects; do not mutate parts in place).
+    """
+    from dataclasses import replace
+
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    deps = getattr(ctx, "deps", None)
+    transient = str(getattr(deps, "transient_model_user_text", "") or "").strip()
+    if not transient:
+        return request_context
+    msgs = list(getattr(request_context, "messages", []) or [])
+    for i in range(len(msgs) - 1, -1, -1):
+        msg = msgs[i]
+        if not isinstance(msg, ModelRequest):
+            continue
+        new_parts: list[Any] = []
+        replaced = False
+        for part in list(getattr(msg, "parts", []) or []):
+            if isinstance(part, UserPromptPart) and not replaced:
+                new_parts.append(UserPromptPart(content=transient))
+                replaced = True
+            else:
+                new_parts.append(part)
+        if replaced:
+            msgs[i] = ModelRequest(
+                parts=new_parts,
+                instructions=getattr(msg, "instructions", None),
+            )
+            break
+    return replace(request_context, messages=msgs)
+
+
 def _build_agent(cfg: PydanticAIConfig) -> Any:
     from pydantic_ai import Agent, RunContext
+    from pydantic_ai.capabilities import Hooks
     from pydantic_ai.models.ollama import OllamaModel
     from pydantic_ai.providers.ollama import OllamaProvider
 
@@ -280,6 +319,9 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
         deps_type=VegaDeps,
         retries=1,
         end_strategy="early",
+        capabilities=[
+            Hooks(before_model_request=_inject_transient_model_user_text),
+        ],
     )
 
     @agent.tool
@@ -1115,23 +1157,25 @@ def _usage_limits_for_turn(cfg: PydanticAIConfig, conversation: Any | None) -> A
 
 
 def _ambient_model_user_text(buffer: Any, cleaned: str) -> tuple[str, str]:
-    """Pack TemporalBuffer ambient context for recall / follow-up turns.
+    """Pack TemporalBuffer ambient for the *current request only*.
 
-    Pydantic AI conversation memory covers prior VEGA answers. Ambient Always
-    Listening fragments still live in TemporalBuffer; when the user asks a
-    recall/context question, pack that transcript into the model user text
-    (marked untrusted). Ordinary questions keep the bare cleaned utterance.
+    Pydantic Conversation holds direct VEGA turns. Ambient Always Listening
+    fragments live in TemporalBuffer. When the buffer is enabled and non-empty,
+    attach a bounded recent (or hybrid/near) pack as untrusted data. Lexical
+    recall cues only upgrade selection via ``_initial_pack`` — they no longer
+    hard-gate packing.
     """
     from context.orchestrate import (
         _buffer_snapshot,
         _clock_now,
         _initial_pack,
-        needs_historical_context,
     )
 
-    if not cleaned or not needs_historical_context(cleaned):
+    if not cleaned:
         return cleaned, "none"
     snapshot = _buffer_snapshot(buffer)
+    if snapshot is None:
+        return cleaned, "none"
     pack = _initial_pack(snapshot, cleaned, now=_clock_now(buffer))
     block = (pack.context_block or "").strip()
     if not block:
@@ -1143,7 +1187,6 @@ def _ambient_model_user_text(buffer: Any, cleaned: str) -> tuple[str, str]:
         f"{cleaned}"
     )
     return text, pack.selection_mode or "none"
-
 
 
 def _log_tool_lifecycle(stage: str, *, tool: str = "", error: str | None = None, **extra: Any) -> None:
@@ -1530,9 +1573,13 @@ def orchestrate_pydantic_ai_query(
     _mac_tool = select_mac_awareness_tool(cleaned)
     if _mac_tool:
         use_stream = False
-    # Select Mac tools from bare cleaned only; preserve ambient-packed text.
+    # Select Mac tools from bare cleaned only; assemble request-only user text.
     _forced_tool, model_user_text = _force_mac_awareness_tool(
         deps, cleaned, assembled_user_text=model_user_text
+    )
+    # Conversation stores ``cleaned``; ambient/Mac ride in before_model_request.
+    deps.transient_model_user_text = (
+        model_user_text if (model_user_text or "").strip() != cleaned else ""
     )
     if _forced_tool:
         log_event(
@@ -1541,6 +1588,17 @@ def orchestrate_pydantic_ai_query(
             tool=_forced_tool,
             tool_log_len=len(deps.tool_log),
             use_stream=use_stream,
+        )
+    if deps.transient_model_user_text:
+        log_event(
+            "pydantic_ai",
+            "pydantic_ai.transient_user_context",
+            level="INFO",
+            ambient_mode=ambient_mode,
+            transient_chars=len(deps.transient_model_user_text),
+            cleaned_chars=len(cleaned),
+            has_ambient="AMBIENT_CONTEXT" in deps.transient_model_user_text,
+            has_mac_telemetry="HOST_MAC_TELEMETRY" in deps.transient_model_user_text,
         )
     streamed_text = ""
     model_text = ""
@@ -1577,7 +1635,7 @@ def orchestrate_pydantic_ai_query(
         if use_stream:
             result, streamed_text, cancelled_stream, speech_meta = _run_pydantic_stream(
                 agent,
-                model_user_text,
+                cleaned,
                 run_kwargs=run_kwargs,
                 conversation_id=cid,
                 turn_id=turn_id,
@@ -1609,7 +1667,7 @@ def orchestrate_pydantic_ai_query(
                     },
                 )
         else:
-            result = agent.run_sync(model_user_text, **run_kwargs)
+            result = agent.run_sync(cleaned, **run_kwargs)
         new_conv = result.conversation or Conversation(
             messages=list(result.all_messages()),
             conversation_id=str(result.conversation_id or cid or uuid.uuid4()),
