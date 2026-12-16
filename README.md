@@ -4,6 +4,8 @@ Local macOS voice/text assistant: **command → Laya / Qwen → tools**, with a 
 
 Current version: see `version.py` or `./run.sh --version`.
 
+Architecture diagram: [test.ldeluipy.es/#vega](https://test.ldeluipy.es/#vega).
+
 <p align="center">
   <img src="docs/gui-3.0/validation/interaction-idle.png" alt="VEGA Interaction mode" width="520" />
 </p>
@@ -49,6 +51,7 @@ Dictation / Microphone / Speech Recognition (for **VegaListener**) and Automatio
 
 | Doc | Topic |
 | --- | --- |
+| [Architecture diagram](https://test.ldeluipy.es/#vega) | Live system map (Archify) |
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Install, speech, Always Listening, troubleshooting, agents |
 | [`docs/gui-3.0/README.md`](docs/gui-3.0/README.md) | GUI 3.0 tokens and mockups |
 | [`docs/VERSIONING.md`](docs/VERSIONING.md) | Version bumps |
