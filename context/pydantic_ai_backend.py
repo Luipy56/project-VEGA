@@ -154,6 +154,23 @@ def ledger_for(conversation_id: str) -> RequestLedger:
         return _ledgers.setdefault(key, RequestLedger())
 
 
+def invalidate_pydantic_agent(*, reason: str = "model_change") -> None:
+    """Drop cached agents so the next turn rebuilds with the current model."""
+    global _agent, _config, _instructions_hash, _recovery_agent, _recovery_agent_key
+    with _lock:
+        _agent = None
+        _config = None
+        _instructions_hash = ""
+        _recovery_agent = None
+        _recovery_agent_key = ""
+    try:
+        from listen.logging_util import log_event
+
+        log_event("pydantic_ai", "pydantic_ai.agent_invalidated", reason=reason)
+    except Exception:
+        pass
+
+
 def reset_pydantic_ai_session(*, reason: str = "reset") -> None:
     try:
         from context.tts_local import reset_tts

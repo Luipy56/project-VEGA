@@ -164,6 +164,9 @@
     contextEnabled: document.getElementById("context-enabled"),
     contextEnabledLabel: document.getElementById("context-enabled-label"),
     contextPrivacyHint: document.getElementById("context-privacy-hint"),
+    generativeModel: document.getElementById("generative-model"),
+    generativeModelLabel: document.getElementById("generative-model-label"),
+    generativeModelHint: document.getElementById("generative-model-hint"),
     contextRetention: document.getElementById("context-retention"),
     contextRetentionLabel: document.getElementById("context-retention-label"),
     contextClearBtn: document.getElementById("context-clear-btn"),
@@ -195,6 +198,7 @@
   const CONTEXT_COPY = {
     en: {
       enabledLabel: "Keep short-lived speech context",
+      generativeModelLabel: "Chat model (Ollama)",
       retentionLabel: "Retention",
       clearBtn: "Clear context now",
       cleared: "Context cleared",
@@ -202,6 +206,7 @@
     },
     es: {
       enabledLabel: "Conservar contexto breve del habla",
+      generativeModelLabel: "Modelo de chat (Ollama)",
       retentionLabel: "Retención",
       clearBtn: "Borrar contexto ahora",
       cleared: "Contexto borrado",
@@ -1222,6 +1227,36 @@
 
   function setSettingsPane(pane) {
     const name = String(pane || "listen");
+  
+  async function refreshGenerativeModelSettings() {
+    if (!apiReady() || !window.pywebview.api.get_generative_model_settings) return;
+    try {
+      const info = await window.pywebview.api.get_generative_model_settings();
+      applyGenerativeModelSettings(info);
+    } catch (e) {}
+  }
+
+  function applyGenerativeModelSettings(info) {
+    if (!els.generativeModel || !info) return;
+    const options = Array.isArray(info.options) ? info.options : [];
+    const selected = String(info.selected || "");
+    els.generativeModel.innerHTML = "";
+    options.forEach((name) => {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      if (name === selected) opt.selected = true;
+      els.generativeModel.appendChild(opt);
+    });
+    if (selected && !options.includes(selected)) {
+      const opt = document.createElement("option");
+      opt.value = selected;
+      opt.textContent = selected + " (saved)";
+      opt.selected = true;
+      els.generativeModel.appendChild(opt);
+    }
+  }
+
     document.querySelectorAll(".settings-tab").forEach((btn) => {
       const on = btn.getAttribute("data-pane") === name;
       btn.setAttribute("aria-selected", on ? "true" : "false");
@@ -1569,6 +1604,13 @@
     const copy = CONTEXT_COPY[lang] || CONTEXT_COPY.en;
     if (els.contextEnabledLabel) els.contextEnabledLabel.textContent = copy.enabledLabel;
     if (els.contextRetentionLabel) els.contextRetentionLabel.textContent = copy.retentionLabel;
+    if (els.generativeModelLabel) els.generativeModelLabel.textContent = copy.generativeModelLabel;
+    if (els.generativeModelHint && els.generativeModelHint.dataset) {
+      const key = document.documentElement.lang === "es" ? "es" : "en";
+      const hint = els.generativeModelHint.getAttribute("data-" + key);
+      if (hint) els.generativeModelHint.textContent = hint;
+    }
+
     if (els.contextClearBtn) els.contextClearBtn.textContent = copy.clearBtn;
     if (els.contextPrivacyHint) {
       const text = els.contextPrivacyHint.getAttribute(`data-${lang}`);
@@ -2070,6 +2112,11 @@
     } catch (_) {
       /* ignore */
     }
+    try {
+      await refreshGenerativeModelSettings();
+    } catch (_) {
+      /* ignore */
+    }
   }
 
 
@@ -2088,6 +2135,21 @@
     setSettingsOpen(false);
     focusCommand();
   });
+
+  
+  if (els.generativeModel) {
+    els.generativeModel.addEventListener("change", async () => {
+      if (!apiReady() || !window.pywebview.api.set_generative_model) return;
+      const want = els.generativeModel.value;
+      try {
+        const info = await window.pywebview.api.set_generative_model(want);
+        applyGenerativeModelSettings(info);
+        if (info && info.error) console.warn("set_generative_model", info.error);
+      } catch (e) {
+        console.warn(e);
+      }
+    });
+  }
 
   els.settingsBackdrop.addEventListener("click", () => {
     setSettingsOpen(false);
@@ -2431,4 +2493,4 @@
   }
 })();
 
-try { window.addEventListener('pywebviewready', () => modelStartup.start()); } catch (e) {}
+try { window.addEventListener('pywebviewready', () => { modelStartup.start(); refreshGenerativeModelSettings(); }); } catch (e) {}

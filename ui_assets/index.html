@@ -273,6 +273,15 @@
            data-es="Solo RAM. El habla reciente (incluida la de otras personas en la habitación) puede guardarse unos minutos. No se escribe en disco.">
           RAM only. Recent speech (including other people in the room) may be kept for a few minutes. Not written to disk.
         </p>
+        <label class="settings-field" for="generative-model">
+          <span class="settings-field-label" id="generative-model-label">Chat model (Ollama)</span>
+          <select id="generative-model" class="settings-select"></select>
+        </label>
+        <p class="settings-hint" id="generative-model-hint"
+           data-en="Last selection is saved and preloaded at startup. Fallback: qwen3.5:9b."
+           data-es="La última selección se guarda y se precarga al arrancar. Fallback: qwen3.5:9b.">
+          Last selection is saved and preloaded at startup. Fallback: qwen3.5:9b.
+        </p>
         <label class="settings-field" for="context-retention">
           <span class="settings-field-label" id="context-retention-label">Retention</span>
           <select id="context-retention" class="settings-select">

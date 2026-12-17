@@ -40,6 +40,7 @@ from context import (
     update_tts_toml,
     update_ui_toml,
     update_vema_toml,
+    update_generative_model_toml,
 )
 from ui_presentation import (
     COMPANION_HEIGHT,
@@ -731,13 +732,13 @@ class VegaApi:
         )
         ctx_raw = self.service.config.raw.get("context", {}) or {}
         vema_raw = self.service.config.raw.get("vema", {}) or {}
-        generative_model = ""
-        if panel.source == "qwen":
-            generative_model = str(ctx_raw.get("ollama_model") or "").strip()
-        elif panel.source == "maestro":
+        from context.generative_model import resolve_generative_model
+
+        generative_model = resolve_generative_model(self.service.config.raw)
+        if panel.source == "maestro":
             generative_model = str(
-                vema_raw.get("ollama_model") or ctx_raw.get("ollama_model") or ""
-            ).strip()
+                vema_raw.get("ollama_model") or generative_model or ""
+            ).strip() or generative_model
         orch = build_orch_diagnostics(
             route=getattr(outcome, "route", None),
             model=generative_model or None,
@@ -950,6 +951,64 @@ class VegaApi:
         except Exception:
             pass
         return self.get_context_settings()
+
+    def get_generative_model_settings(self) -> dict[str, Any]:
+        """Selected generative Ollama model + installed tags (/api/tags)."""
+        from context.generative_model import (
+            FALLBACK_MODEL,
+            list_ollama_model_names,
+            ollama_base_url,
+            resolve_generative_model,
+        )
+
+        raw = self.service.config.raw
+        selected = resolve_generative_model(raw)
+        base = ollama_base_url(raw)
+        ok, names, detail = list_ollama_model_names(base_url=base)
+        # Ensure the selected tag appears even if Ollama is briefly down.
+        options = list(names)
+        if selected and selected not in options:
+            options = [selected] + options
+        if FALLBACK_MODEL not in options:
+            options = options + [FALLBACK_MODEL]
+        return {
+            "selected": selected,
+            "fallback": FALLBACK_MODEL,
+            "options": options,
+            "ollama_ok": ok,
+            "ollama_detail": detail,
+            "base_url": base,
+        }
+
+    def set_generative_model(self, model: str) -> dict[str, Any]:
+        """Persist last-selected generative model and invalidate agent cache."""
+        from context.generative_model import (
+            FALLBACK_MODEL,
+            apply_generative_model_to_raw,
+            local_config_path,
+        )
+        from context.pydantic_ai_backend import invalidate_pydantic_agent
+
+        cleaned = str(model or "").strip() or FALLBACK_MODEL
+        apply_generative_model_to_raw(self.service.config.raw, cleaned)
+        try:
+            update_generative_model_toml(
+                local_config_path(self._config_path), model=cleaned
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {**self.get_generative_model_settings(), "error": str(exc)}
+        try:
+            invalidate_pydantic_agent(reason=f"model_change:{cleaned}")
+        except Exception:
+            pass
+        # Warm the newly selected model in the background (non-blocking).
+        try:
+            from context.model_startup import retry_model_warmup
+
+            retry_model_warmup(self.service.config.raw)
+        except Exception:
+            pass
+        return self.get_generative_model_settings()
 
     def get_vema_settings(self) -> dict[str, Any]:
         raw = self.service.config.raw.get("vema", {}) or {}

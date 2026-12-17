@@ -310,3 +310,24 @@ def update_tts_qwen3_toml(
             text, "tts_qwen3", "enabled", _toml_bool(bool(enabled))
         )
     path.write_text(text, encoding="utf-8")
+
+
+def update_generative_model_toml(path: Path, *, model: str) -> None:
+    """Persist last-selected generative Ollama model into config.local.toml.
+
+    Keeps [pydantic_ai].model, [context].ollama_model, and [agent_local].model
+    aligned. Creates sections as needed.
+    """
+    cleaned = str(model or "").strip()
+    if not cleaned:
+        from context.generative_model import FALLBACK_MODEL
+
+        cleaned = FALLBACK_MODEL
+    if path.is_file():
+        body = path.read_text(encoding="utf-8")
+    else:
+        body = "# Local VEGA overrides (gitignored).\n"
+    body = _set_in_section(body, "pydantic_ai", "model", _toml_string(cleaned))
+    body = _set_in_section(body, "context", "ollama_model", _toml_string(cleaned))
+    body = _set_in_section(body, "agent_local", "model", _toml_string(cleaned))
+    path.write_text(body, encoding="utf-8")

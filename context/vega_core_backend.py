@@ -21,6 +21,7 @@ from typing import Any, Callable, Mapping
 
 from context.orchestrate import OrchestrationResult
 from listen.logging_util import log_event
+from context.generative_model import FALLBACK_MODEL, resolve_generative_model
 
 EventCallback = Callable[[str, dict[str, Any]], None]
 
@@ -116,11 +117,9 @@ def startup_verification(*, prompt_config: Mapping[str, Any] | None = None) -> d
     system = load_system_prompt(_CORE_DIR)
     schema = load_schema(_CORE_DIR, response_only=False)
     budget = Budget()
-    model = "qwen3.5:9b"
-    if isinstance(prompt_config, Mapping):
-        pai = prompt_config.get("pydantic_ai") or prompt_config.get("ollama") or {}
-        if isinstance(pai, Mapping) and pai.get("model"):
-            model = str(pai.get("model"))
+    model = resolve_generative_model(
+        prompt_config if isinstance(prompt_config, Mapping) else None
+    )
     commit = ""
     try:
         import subprocess
@@ -221,7 +220,7 @@ def _make_provider(schema_full: dict[str, Any], schema_only: dict[str, Any], bud
         result = chat(
             messages,
             schema=schema,
-            model=str(meta.get("model") or "qwen3.5:9b"),
+            model=str(meta.get("model") or FALLBACK_MODEL),
             num_ctx=int(meta.get("num_ctx") or budget.num_ctx),
             num_predict=int(meta.get("num_predict") or budget.reserve_generation_tokens),
         )
@@ -487,7 +486,14 @@ def orchestrate_vega_core_query(
     budget = Budget()
     schema_full = load_schema(_CORE_DIR, response_only=False)
     schema_only = load_schema(_CORE_DIR, response_only=True)
-    provider = _make_provider(schema_full, schema_only, budget)
+    gen_model = resolve_generative_model(prompt_config)
+    _inner_provider = _make_provider(schema_full, schema_only, budget)
+
+    def provider(messages, meta, _inner=_inner_provider, _m=gen_model):
+        meta = dict(meta or {})
+        meta.setdefault("model", _m)
+        return _inner(messages, meta)
+
 
     events: list[tuple[str, dict[str, Any]]] = []
 

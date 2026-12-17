@@ -148,19 +148,24 @@ def _warm_laya(cfg: dict[str, Any]) -> None:
 def _warm_qwen(cfg: dict[str, Any]) -> None:
     name = "qwen35"
     t0 = time.perf_counter()
-    pai = cfg.get("pydantic_ai") or cfg.get("agent") or {}
     enabled = bool((cfg.get("pydantic_ai") or {}).get("enabled", True))
     if not enabled:
         _set_engine(name, status="skipped", detail="pydantic_ai disabled", required=False)
         return
-    _set_engine(name, status="loading", detail="ollama keep_alive warm", error=None)
+    from context.generative_model import FALLBACK_MODEL, ollama_base_url, resolve_generative_model
+
+    model = resolve_generative_model(cfg) or FALLBACK_MODEL
+    base = ollama_base_url(cfg)
+    _set_engine(
+        name,
+        status="loading",
+        detail=f"ollama keep_alive warm model={model}",
+        error=None,
+    )
     try:
         import json
         import urllib.request
 
-        model = str((cfg.get("pydantic_ai") or {}).get("model") or "qwen3.5:9b")
-        # Native Ollama API (not OpenAI shim) for residency check + keep_alive.
-        base = "http://127.0.0.1:11434"
         body = json.dumps(
             {
                 "model": model,
@@ -179,7 +184,6 @@ def _warm_qwen(cfg: dict[str, Any]) -> None:
         )
         with urllib.request.urlopen(req, timeout=120) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
-        # Verify model listed as loaded when possible
         try:
             with urllib.request.urlopen(f"{base}/api/ps", timeout=5) as resp:
                 ps = json.loads(resp.read().decode("utf-8"))
@@ -187,7 +191,7 @@ def _warm_qwen(cfg: dict[str, Any]) -> None:
             resident = any(model.split(":")[0] in str(x) for x in models)
         except Exception:
             resident = None
-        detail = f"generate done; resident={resident}"
+        detail = f"generate done model={model}; resident={resident}"
         if not str(payload.get("response") or "").strip() and payload.get("error"):
             raise RuntimeError(str(payload.get("error")))
         _set_engine(
@@ -200,7 +204,7 @@ def _warm_qwen(cfg: dict[str, Any]) -> None:
         _set_engine(
             name,
             status="failed",
-            detail="ollama warm failed",
+            detail=f"ollama warm failed model={model}",
             error=f"{type(exc).__name__}: {exc}",
             elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
         )
