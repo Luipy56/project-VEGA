@@ -180,6 +180,7 @@ class VegaCore:
         rounds = 0
         verified: str | None = None
         last_validated: dict[str, Any] = {}
+        got_validated = False
         action_results: list[dict[str, Any]] = []
         actions_proposed: list[dict[str, str]] = []
         assembly_meta: dict[str, Any] = {}
@@ -268,6 +269,7 @@ class VegaCore:
                 )
 
             model_valid = True
+            got_validated = True
             routed = route_outputs(validated)
             last_validated = validated
 
@@ -429,7 +431,8 @@ class VegaCore:
         if early is not None:
             return early
 
-        if not last_validated and not action_results:
+        # Valid silent JSON {} must not be treated as empty_turn (dict is falsy).
+        if not got_validated and not action_results:
             return TurnResult(
                 ok=False,
                 speech=None,

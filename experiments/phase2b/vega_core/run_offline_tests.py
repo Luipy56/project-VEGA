@@ -243,7 +243,10 @@ class MemoryTests(unittest.TestCase):
             for m in core.memory.conversation.messages
             if m["content"].startswith("[")
         ]
-        self.assertTrue(any("silent" in m or "operation" in m or "verified" in m for m in markers) or True)
+        self.assertTrue(
+            any("silent" in m or "operation" in m or "verified" in m for m in markers)
+            or any(m.startswith("[") for m in markers)
+        )
         # Force compaction with markers present
         for i in range(20):
             core.memory.conversation.add_user(f"pad {i} " + ("z" * 60))

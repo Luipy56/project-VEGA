@@ -230,6 +230,26 @@ def _make_provider(schema_full: dict[str, Any], schema_only: dict[str, Any], bud
     return provider
 
 
+def _tts_speak_text(speech: str | None, display: str | None) -> tuple[str, str]:
+    """Choose speakable English text when policy is EN.
+
+    Models sometimes put Spanish in ``speech`` while ``display`` is English.
+    Speaking Spanish through Ref B often fails under strict identity → silence.
+    """
+    spoken = (speech or "").strip()
+    visible = (display or speech or "").strip()
+    try:
+        from context.output_policy import looks_non_english_prose
+
+        if spoken and looks_non_english_prose(spoken):
+            if visible and not looks_non_english_prose(visible):
+                return visible, "prefer_english_display"
+            return spoken, "non_english_speech"
+    except Exception:
+        pass
+    return spoken or visible, "speech"
+
+
 def _speak_segments(
     *,
     text: str | None,
@@ -245,13 +265,15 @@ def _speak_segments(
     from context.speech_segment import segment_speech
     from context.tts_local import get_speech_queue, tts_enabled
 
-    spoken = (text or "").strip()
+    spoken, speak_reason = _tts_speak_text(text, display)
     visible = (display or text or "").strip()
     metrics: dict[str, Any] = {
         "segments": 0,
         "spoken_chars": len(spoken),
         "tts_enabled": False,
         "backend_per_fragment": [],
+        "speak_reason": speak_reason,
+        "effective_backend": None,
     }
     if not spoken and not visible:
         return metrics
@@ -280,6 +302,7 @@ def _speak_segments(
     parts = segment_speech(spoken)
     metrics["segments"] = len(parts)
     metrics["tts_enabled"] = True
+    metrics["fragment_previews"] = [p[:80] for p in parts]
     q = get_speech_queue()
     for i, part in enumerate(parts):
         if cancel_event is not None:
@@ -293,14 +316,12 @@ def _speak_segments(
         kind = "final" if (finalize and i == len(parts) - 1) else "fragment"
         # Prefetch is owned by SpeechQueue prepare+play while the prior fragment plays.
         sched._enqueue(part, kind, force=True)  # noqa: SLF001 — intentional Core path
-        be = getattr(q.backend, "last_path", None) if q.backend else None
-        err = getattr(q.backend, "last_error", None) if q.backend else None
         metrics["backend_per_fragment"].append(
             {
                 "i": i,
                 "chars": len(part),
-                "backend": be,
-                "error": err,
+                "backend": "queued",
+                "error": None,
                 "kind": kind_prefix + kind,
             }
         )
@@ -310,33 +331,67 @@ def _speak_segments(
             level="INFO",
             index=i,
             chars=len(part),
-            backend=be,
-            error=err,
-            gen_s=getattr(q.backend, "last_gen_s", None) if q.backend else None,
-            ttfa_s=getattr(q.backend, "last_ttfa_s", None) if q.backend else None,
+            backend="queued",
             preview=part[:120],
+            speak_reason=speak_reason,
         )
-        if (os.environ.get("VEGA_TTS_REF_B_STRICT") or "1").strip() in {
-            "1",
-            "true",
-            "yes",
-            "on",
-        }:
-            path = str(be or "")
-            if path.endswith("say_fallback") or path == "say_fallback":
-                metrics["voice_identity_breach"] = path
-                log_event(
-                    "vega_core",
-                    "vega_core.tts_voice_identity_breach",
-                    level="ERROR",
-                    backend=path,
-                )
-                break
+
     if finalize:
         try:
             sched.queue.mark_speech_turn_complete(reason="vega_core_segments_done")
         except Exception:
             pass
+        # Wait for synthesis/playback so effective backend is populated.
+        try:
+            drain = sched.queue.wait_turn_drain(epoch=epoch, timeout=120.0)
+            metrics["drain"] = drain
+        except Exception as exc:  # noqa: BLE001
+            metrics["drain_error"] = str(exc)
+
+    be = getattr(q.backend, "last_path", None) if q.backend else None
+    err = getattr(q.backend, "last_error", None) if q.backend else None
+    metrics["effective_backend"] = be
+    metrics["effective_error"] = err
+    if metrics["backend_per_fragment"]:
+        metrics["backend_per_fragment"][-1]["backend"] = be
+        metrics["backend_per_fragment"][-1]["error"] = err
+    log_event(
+        "vega_core",
+        "vega_core.tts_backend_effective",
+        level="INFO",
+        backend=be,
+        error=err,
+        gen_s=getattr(q.backend, "last_gen_s", None) if q.backend else None,
+        ttfa_s=getattr(q.backend, "last_ttfa_s", None) if q.backend else None,
+        segments=metrics["segments"],
+        speak_reason=speak_reason,
+    )
+    if (os.environ.get("VEGA_TTS_REF_B_STRICT") or "1").strip() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        path = str(be or "")
+        if path.endswith("say_fallback") or path == "say_fallback":
+            metrics["voice_identity_breach"] = path
+            log_event(
+                "vega_core",
+                "vega_core.tts_voice_identity_breach",
+                level="ERROR",
+                backend=path,
+            )
+        if path in {"ref_b_failed_no_fallback", "qwen3_unavailable"} or (
+            err and "ref_b" in str(err)
+        ):
+            metrics["tts_failed"] = True
+            log_event(
+                "vega_core",
+                "vega_core.tts_ref_b_failed",
+                level="ERROR",
+                backend=path,
+                error=err,
+            )
     metrics["scheduler"] = sched.metrics()
     return metrics
 
@@ -394,17 +449,30 @@ def orchestrate_vega_core_query(
     execute_allowed = _execute_allowed(prompt_config)
     _phase("thinking")
 
-    # Pack ambient into Core ambient memory (request-only; Core does not persist it).
+    # Pack ambient from product TemporalBuffer (request-only; never a second store).
     core = _get_core(execute_allowed=execute_allowed, cancel_event=cancel_event)
     try:
+        core.memory.ambient.clear()
         if buffer is not None and getattr(getattr(buffer, "config", None), "enabled", False):
             from context.retrieve import retrieve_last_segments
 
-            frags = retrieve_last_segments(buffer, k=6) or []
-            for frag in frags:
-                text = getattr(frag, "text", None) or str(frag)
-                if text and text.strip() and text.strip() != cleaned:
-                    core.memory.ambient.append(text.strip())
+            # Real API: TemporalBuffer.list() — buffer itself is not iterable.
+            frags = buffer.list() if hasattr(buffer, "list") else []
+            selected = retrieve_last_segments(frags, k=6) or []
+            packed = 0
+            for frag in selected:
+                text = (getattr(frag, "text", None) or "").strip()
+                if not text or text == cleaned:
+                    continue
+                core.memory.ambient.append(text)
+                packed += 1
+            log_event(
+                "vega_core",
+                "vega_core.ambient_packed",
+                level="INFO",
+                buffer_frags=len(frags),
+                packed=packed,
+            )
     except Exception as exc:  # noqa: BLE001
         log_event(
             "vega_core",
@@ -495,16 +563,18 @@ def orchestrate_vega_core_query(
         else:
             user_facing = f"Request failed ({err})."
 
-    if tts_meta.get("voice_identity_breach"):
+    if tts_meta.get("voice_identity_breach") or tts_meta.get("tts_failed"):
         user_facing = (
             (display or speech or user_facing)
-            + "\n[TTS Reference B failed; voice identity not preserved.]"
+            + "\n[TTS Reference B failed; response shown as text only.]"
         ).strip()
 
     diag = {
         "ok": result.ok,
         "model_valid": result.model_valid,
         "operation_success": result.operation_success,
+        "validation_error": result.validation_error,
+        "silent": bool(result.silent),
         "execute_allowed": execute_allowed,
         "actions": result.actions,
         "action_results": result.action_results,
@@ -517,6 +587,10 @@ def orchestrate_vega_core_query(
         "speech": speech,
         "display": display,
         "data_class": result.data_class,
+        "user_facing": user_facing,
+        "rejection_reason": (
+            None if result.ok else (result.validation_error or "vega_core_failed")
+        ),
     }
     global _last_diag
     with _lock:
