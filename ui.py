@@ -484,14 +484,8 @@ class VegaApi:
                 handle,
                 execute_now=lambda: bool(execute),
             )
-            if (
-                not is_context_query(command)
-                and getattr(outcome, "intent", None) != CONTEXT_INTENT
-            ):
-                engine = "typed"
-                if str(getattr(item, "kind", "") or "") == "voice_command":
-                    engine = "always"
-                self.service.note_user_utterance(command, engine=engine)
+            # Direct typed and wake commands belong to conversation history.
+            # Do not copy the same intervention into ambient memory.
             buf = self.context
             log_event(
                 "ui",

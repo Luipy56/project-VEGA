@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.134-fork
+
+- Phase 2B.4: non-wake speech stays in ambient memory. Wake commands and typed input stay in conversation history only.
+- Operational failures stay in diagnostics. Conversation history stores the delivered assistant text.
+- Experimental system prompt replaced with the simplified editable resource.
+
 ## 0.0.133-fork
 
 - Phase 2B.3: development diagnostics stay on VEGA_CORE_DIAG, with a visible Diagnostics ON indicator in the experimental launcher.

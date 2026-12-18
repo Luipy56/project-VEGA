@@ -247,8 +247,9 @@ class MemoryTests(unittest.TestCase):
             any("silent" in m or "operation" in m or "verified" in m for m in markers)
             or any(m.startswith("[") for m in markers)
         )
-        # Force compaction with markers present
-        for i in range(20):
+        # Force compaction with markers present. The simplified prompt is
+        # shorter, so this fixture pads until the reduced budget overflows.
+        for i in range(40):
             core.memory.conversation.add_user(f"pad {i} " + ("z" * 60))
             core.memory.conversation.add_assistant(speech=f"pad ack {i}", display=None)
         # Re-add a silent marker near the end window
@@ -358,7 +359,8 @@ class DispatchTests(unittest.TestCase):
         self.assertIn("failure", events)
         hist = "\n".join(m["content"] for m in core.memory.conversation.messages)
         self.assertNotIn("Done.", hist)
-        self.assertIn("operation_failure", hist)
+        self.assertNotIn("operation_failure", hist)
+        self.assertTrue(core.memory.ops.last_results)
 
     def test_praise_memory_no_action(self) -> None:
         core = VegaCore(system_status_collector=mock_system_status)

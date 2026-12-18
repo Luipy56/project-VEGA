@@ -474,6 +474,64 @@ def _speak_segments(
     return metrics
 
 
+def _sync_history_to_delivery(
+    core: Any,
+    *,
+    delivered_speech: str | None,
+    delivered_display: str | None,
+    user_facing: str,
+    silent: bool,
+    failed: bool,
+) -> None:
+    """Store the assistant text the user actually received.
+
+    Operational markers stay out of dialogue. Silent turns keep the silent
+    boundary already written by Core.
+    """
+    try:
+        msgs = core.memory.conversation.messages
+    except Exception:
+        return
+    while msgs and msgs[-1].get("role") == "assistant":
+        content = str(msgs[-1].get("content") or "")
+        if content.startswith("[operation_failure]") or content.startswith("[operation_turn"):
+            msgs.pop()
+            continue
+        break
+    if silent and not failed:
+        return
+    spoken = (delivered_speech or "").strip()
+    visible = (delivered_display or "").strip()
+    if failed:
+        text = (user_facing or "").strip()
+    elif spoken:
+        text = spoken
+    else:
+        text = visible
+    if not text:
+        return
+    if msgs and msgs[-1].get("role") == "assistant" and not str(msgs[-1].get("content") or "").startswith("["):
+        msgs[-1] = {"role": "assistant", "content": text}
+    else:
+        msgs.append({"role": "assistant", "content": text})
+
+
+
+def ambient_source_allowed(frag: Any, *, current_utterance_id: str = "") -> bool:
+    """Ambient pack keeps non-direct speech. Provenance uses source metadata."""
+    text = (getattr(frag, "text", None) or "").strip()
+    if not text:
+        return False
+    source = str(getattr(frag, "source", "") or "ambient").strip() or "ambient"
+    if source in {"direct", "typed", "wake", "command"}:
+        return False
+    uid = str(getattr(frag, "utterance_id", "") or "").strip()
+    current = (current_utterance_id or "").strip()
+    if current and uid and uid == current:
+        return False
+    return True
+
+
 def orchestrate_vega_core_query(
     buffer: Any,
     query: str,
@@ -539,11 +597,14 @@ def orchestrate_vega_core_query(
             selected = retrieve_last_segments(frags, k=6) or []
             packed = 0
             excluded = 0
+            current_uid = ""
+            if isinstance(prompt_config, Mapping):
+                current_uid = str(prompt_config.get("_utterance_id") or "").strip()
             for frag in selected:
-                text = (getattr(frag, "text", None) or "").strip()
-                if not text or text == cleaned:
+                if not ambient_source_allowed(frag, current_utterance_id=current_uid):
                     excluded += 1
                     continue
+                text = (getattr(frag, "text", None) or "").strip()
                 core.memory.ambient.append(text)
                 packed += 1
             excluded += max(0, len(frags) - len(selected))
@@ -780,6 +841,17 @@ def orchestrate_vega_core_query(
     global _last_diag
     with _lock:
         _last_diag = diag
+    try:
+        _sync_history_to_delivery(
+            core,
+            delivered_speech=speech,
+            delivered_display=display,
+            user_facing=user_facing,
+            silent=bool(result.silent),
+            failed=not bool(result.ok),
+        )
+    except Exception:
+        pass
     if _diag_enabled():
         try:
             core_run_diag.ensure_snapshots(

@@ -435,11 +435,16 @@ class VegaCore:
                     )
                     if early is not None:
                         return early
+                    # Keep the user request. Operational failure stays in ops
+                    # diagnostics and is not written as assistant dialogue.
                     self.memory.conversation.add_user(user_text)
-                    self.memory.conversation.add_failure_marker(
-                        action_results[0].get("error")
-                        or action_results[0].get("status")
-                        or "operation_failed"
+                    self.memory.ops.record_result(
+                        {
+                            "kind": "operation_failure",
+                            "error": action_results[0].get("error")
+                            or action_results[0].get("status")
+                            or "operation_failed",
+                        }
                     )
                     return TurnResult(
                         ok=False,

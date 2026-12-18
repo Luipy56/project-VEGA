@@ -527,9 +527,6 @@ class AlwaysListenManager:
                 return
             if self._handle_extended_final(text):
                 return
-            # Opt-in context: record finalized transcripts beside the wake gate.
-            # Buffer.append no-ops when disabled; never logs fragment text at INFO.
-            self._record_context_final(text)
             decision = extract_command(text, min_chars=self.min_chars)
             armed = self._wake_is_armed()
             try:
@@ -558,6 +555,8 @@ class AlwaysListenManager:
             # recognition session after a silence restart. Arm briefly so the
             # follow-up final can auto-dispatch without pressing Run.
             if decision.reason in {"wake_only", "too_short"}:
+                # Wake-only speech is not a direct command.
+                self._record_context_final(text, source="ambient")
                 self._arm_wake(reason=decision.reason, text_len=len(text))
                 return
             if decision.activated and decision.command:
@@ -591,6 +590,8 @@ class AlwaysListenManager:
                 self._clear_wake_arm()
             elif not armed and self._wake_armed_until:
                 self._clear_wake_arm()
+            # Non-wake finalized speech stays in ambient memory only.
+            self._record_context_final(text, source="ambient")
             if not decision.activated:
                 try:
                     from listen.logging_util import log_conversation_event
@@ -912,18 +913,30 @@ class AlwaysListenManager:
             threading.Thread(target=_run, name="vega-always-cmd", daemon=True).start()
         return True
 
-    def _record_context_final(self, text: str) -> None:
-        """Append a finalized utterance to the shared TemporalBuffer when attached.
+    def _record_context_final(
+        self,
+        text: str,
+        *,
+        source: str = "ambient",
+        utterance_id: str = "",
+    ) -> None:
+        """Append non-wake finalized speech to ambient memory.
 
-        Partials never reach this helper. Engine switch filtering above already
-        drops cross-engine events, so the same utterance is not double-appended
-        across Apple ↔ Whisper. Dedupe / enabled checks live in TemporalBuffer.
+        Direct wake commands and typed requests are not stored here.
+        Partials never reach this helper. Dedupe lives in TemporalBuffer.
         """
         buf = self._context_buffer
         if buf is None:
             return
         try:
-            buf.append(text, engine=self.engine)
+            import uuid
+
+            buf.append(
+                text,
+                engine=self.engine,
+                source=source or "ambient",
+                utterance_id=utterance_id or uuid.uuid4().hex[:12],
+            )
         except Exception as exc:  # noqa: BLE001
             log_event(
                 "always",

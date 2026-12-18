@@ -30,6 +30,8 @@ class TemporalFragment:
     text: str
     engine: str
     segment_id: int
+    source: str = "ambient"
+    utterance_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,8 @@ class TemporalBuffer:
         *,
         engine: str = "",
         ts: float | None = None,
+        source: str = "ambient",
+        utterance_id: str = "",
     ) -> TemporalFragment | None:
         """Append a finalized utterance. Returns the fragment, or None if skipped.
 
@@ -142,6 +146,8 @@ class TemporalBuffer:
                 text=cleaned,
                 engine=engine or "",
                 segment_id=segment_id,
+                source=(source or "ambient").strip() or "ambient",
+                utterance_id=(utterance_id or "").strip(),
             )
             self._fragments.append(frag)
             self._last_ts = stamp
@@ -221,6 +227,8 @@ def fragments_as_dicts(frags: Sequence[TemporalFragment]) -> list[dict]:
             "text": f.text,
             "engine": f.engine,
             "segment_id": f.segment_id,
+            "source": getattr(f, "source", "ambient"),
+            "utterance_id": getattr(f, "utterance_id", ""),
         }
         for f in frags
     ]
