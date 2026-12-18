@@ -130,7 +130,9 @@ class AlwaysListenManager:
         try:
             from listen.listening_gate import get_listening_gate
 
-            get_listening_gate().add_end_turn_hook(self._on_tts_speaking_turn_end)
+            gate = get_listening_gate()
+            gate.add_end_turn_hook(self._on_tts_speaking_turn_end)
+            gate.add_release_hook(self._on_listening_gate_released)
         except Exception:
             pass
 
@@ -491,6 +493,13 @@ class AlwaysListenManager:
                 generation=self._generation,
                 engine=self.engine,
             )
+            if event.get("session_id") is not None:
+                try:
+                    from listen.listening_gate import get_listening_gate
+
+                    get_listening_gate().note_recognition_session(event.get("session_id"))
+                except Exception:
+                    pass
             if not self.enabled or self._stopping:
                 return
             if event.get("intentional"):
@@ -785,7 +794,8 @@ class AlwaysListenManager:
 
             gate = get_listening_gate()
             session_id = None if not event else event.get("session_id")
-            # Record sessions only while TTS audio is active (gate enforces).
+            # Record sessions while the gate is suppressing, including the
+            # short resume delay. The gate ignores ids observed after release.
             if session_id is not None:
                 gate.note_recognition_session(session_id)
             drop, drop_reason = gate.evaluate_transcription(session_id=session_id)
@@ -803,8 +813,7 @@ class AlwaysListenManager:
         except Exception:
             return False
 
-    def _on_tts_speaking_turn_end(self, reason: str) -> None:
-        """One recognition flush at end of the complete TTS turn (not per fragment)."""
+    def _flush_recognition(self, reason: str, *, event: str) -> None:
         self._clear_wake_arm()
         self._generation += 1
         flushed = False
@@ -822,13 +831,21 @@ class AlwaysListenManager:
                 )
         log_event(
             "always",
-            "listening_gate.recognition_flushed",
+            event,
             level="INFO",
             reason=reason,
             flushed=flushed,
             generation=self._generation,
             engine=self.engine,
         )
+
+    def _on_tts_speaking_turn_end(self, reason: str) -> None:
+        """Flush recognition at end of the complete TTS turn (not per fragment)."""
+        self._flush_recognition(reason, event="listening_gate.recognition_flushed")
+
+    def _on_listening_gate_released(self, reason: str) -> None:
+        """Restart recognition when standby resumes, while the gate still drops."""
+        self._flush_recognition(reason, event="listening_gate.recognition_released")
 
     def invalidate_recognition(self, *, reason: str = "invalidate") -> None:
         """Drop stale wake/Extended state after New Conversation or TTS recovery."""

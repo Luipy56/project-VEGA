@@ -936,6 +936,25 @@ class SpeechQueue:
                     self._gate_note_queue_idle(
                         reason="ok" if ok else "speak_failed"
                     )
+            # Playback can finish before the scheduler marks the turn complete.
+            # On the next wake, close the gate if the queue is already idle.
+            idle_epoch = None
+            with self._lock:
+                if (
+                    self._speech_turn_complete
+                    and self._assistant_turn_active
+                    and not self._q
+                    and not self._speaking
+                    and int(self._pending_synth) == 0
+                    and not self._cancel.is_set()
+                ):
+                    self._speech_turn_complete = False
+                    self._assistant_turn_active = False
+                    self._phase = "idle"
+                    idle_epoch = self._epoch
+            if idle_epoch is not None:
+                self.signal_drain(epoch=idle_epoch, reason="complete")
+                self._gate_end_turn(reason="idle_turn_complete")
 
 
 _queue: SpeechQueue | None = None

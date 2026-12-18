@@ -7,10 +7,15 @@ leaked through after release.
 0.0.95 keeps the gate open for the full assistant speaking turn (not per
 queue-idle gap), then:
 
-1. Records contaminated Apple ``session_id`` values seen while speaking.
-2. Optionally flushes recognition once at turn end (callback hook).
+1. Records contaminated Apple ``session_id`` values seen while the gate is
+   suppressing (speaking turn or the short resume delay).
+2. Flushes recognition at turn end, then again when the gate releases, so a
+   session that started during the protected window cannot finalize later.
 3. Drops delayed callbacks whose ``session_id`` is still contaminated, even
    after the resume delay.
+
+Sessions observed only after release stay usable. The resume delay stays
+short. No text-similarity filter is used.
 """
 
 from __future__ import annotations
@@ -45,6 +50,7 @@ class ListeningGate:
         self._blocked_sessions: set[int] = set()
         self._session_ceiling: int | None = None
         self._end_turn_hooks: list[EndTurnHook] = []
+        self._release_hooks: list[EndTurnHook] = []
         self._timeline: list[dict[str, Any]] = []
 
     def configure(
@@ -76,6 +82,15 @@ class ListeningGate:
     def clear_end_turn_hooks(self) -> None:
         with self._lock:
             self._end_turn_hooks.clear()
+
+    def add_release_hook(self, hook: EndTurnHook) -> None:
+        with self._lock:
+            if hook not in self._release_hooks:
+                self._release_hooks.append(hook)
+
+    def clear_release_hooks(self) -> None:
+        with self._lock:
+            self._release_hooks.clear()
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -207,12 +222,13 @@ class ListeningGate:
             )
 
     def note_recognition_session(self, session_id: Any) -> None:
-        """Record Apple session ids observed while TTS audio is active.
+        """Record Apple session ids observed while the gate is suppressing.
 
-        Only while ``_turn_open``. Do not record during the post-playback
-        resume delay: end-turn recognition restart allocates fresh session
-        ids that must remain usable after release. Sticky ceiling after
-        listener restart was blocking all mic input (0.0.109 Compact Mode).
+        Suppression covers the speaking turn and the short resume delay.
+        A session that starts in that window is contaminated. Release then
+        restarts recognition so the next session, which starts after the
+        gate opens, remains usable. Sticky ceiling after a listener restart
+        is still cleared on enable (0.0.111 Compact Mode).
         """
         try:
             sid = int(session_id)
@@ -221,7 +237,7 @@ class ListeningGate:
         with self._lock:
             if not self._protection_enabled:
                 return
-            if not self._turn_open:
+            if not self._suppressing_unlocked():
                 return
             self._blocked_sessions.add(sid)
             if self._session_ceiling is None or sid > self._session_ceiling:
@@ -334,6 +350,17 @@ class ListeningGate:
                 )
 
     def _release(self, *, reason: str, expected_generation: int | None) -> None:
+        hooks: list[EndTurnHook] = []
+        with self._lock:
+            if expected_generation is not None and expected_generation != self._speaking_generation:
+                return
+            # Restart recognition while still suppressing, before accept resumes.
+            hooks = list(self._release_hooks)
+        for hook in hooks:
+            try:
+                hook(reason)
+            except Exception:
+                pass
         with self._lock:
             if expected_generation is not None and expected_generation != self._speaking_generation:
                 return
@@ -399,9 +426,9 @@ class ListeningGate:
         session_id: Any = None,
     ) -> None:
         with self._lock:
-            # Only expand contamination while audio/safety window is active.
+            # Expand contamination only while the gate is still suppressing.
             # Expanding after release poisoned restarted listeners (low sids).
-            if self._turn_open and session_id is not None:
+            if self._suppressing_unlocked() and session_id is not None:
                 try:
                     sid = int(session_id)
                     self._blocked_sessions.add(sid)
@@ -480,6 +507,7 @@ def reset_listening_gate_for_tests() -> ListeningGate:
         if _gate is not None:
             try:
                 _gate.clear_end_turn_hooks()
+                _gate.clear_release_hooks()
                 _gate.force_release(reason="test_reset")
             except Exception:
                 pass

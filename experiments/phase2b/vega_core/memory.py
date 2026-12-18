@@ -9,6 +9,31 @@ from typing import Any, Callable
 ClockFn = Callable[[], float]
 
 
+def format_context_time(ts: float | None) -> str:
+    """Local HH:MM:SS for wall clocks; simulated clocks use the same layout."""
+    if ts is None:
+        return ""
+    try:
+        value = float(ts)
+    except (TypeError, ValueError):
+        return ""
+    if value >= 1_000_000_000:
+        return time.strftime("%H:%M:%S", time.localtime(value))
+    total = max(0, int(value))
+    hours = total // 3600
+    minutes = (total % 3600) // 60
+    seconds = total % 60
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+
+def format_observation(ts: float | None, text: str, provenance: str) -> str:
+    clock = format_context_time(ts)
+    body = (text or "").strip()
+    if clock:
+        return f"{clock} {provenance}: {body}"
+    return f"{provenance}: {body}"
+
+
 def monotonic_clock() -> float:
     """Real monotonic timing for future live use."""
     return time.monotonic()
@@ -22,14 +47,23 @@ class ConversationMemory:
     compaction keeps turn boundaries instead of dropping empty slots.
     """
 
-    messages: list[dict[str, str]] = field(default_factory=list)
+    messages: list[dict[str, Any]] = field(default_factory=list)
+    clock_fn: ClockFn | None = None
+
+    def now(self) -> float:
+        if self.clock_fn is not None:
+            return float(self.clock_fn())
+        return time.time()
+
+    def _stamp(self, role: str, content: str) -> dict[str, Any]:
+        return {"role": role, "content": content, "ts": self.now()}
 
     def add_user(self, text: str) -> None:
         cleaned = (text or "").strip()
         if cleaned:
-            self.messages.append({"role": "user", "content": cleaned})
+            self.messages.append(self._stamp("user", cleaned))
         else:
-            self.messages.append({"role": "user", "content": "[empty_user_turn]"})
+            self.messages.append(self._stamp("user", "[empty_user_turn]"))
 
     def add_assistant(
         self,
@@ -41,31 +75,24 @@ class ConversationMemory:
     ) -> None:
         content = speech if speech is not None else display
         if content is not None and str(content).strip():
-            self.messages.append({"role": "assistant", "content": str(content).strip()})
+            self.messages.append(self._stamp("assistant", str(content).strip()))
             return
         if operation_only:
-            self.messages.append(
-                {"role": "assistant", "content": "[operation_turn_no_speech]"}
-            )
+            self.messages.append(self._stamp("assistant", "[operation_turn_no_speech]"))
             return
         if silent:
-            self.messages.append({"role": "assistant", "content": "[silent_turn]"})
+            self.messages.append(self._stamp("assistant", "[silent_turn]"))
 
     def add_verified_result(self, summary: str) -> None:
         text = (summary or "").strip()
         if text:
             self.messages.append(
-                {
-                    "role": "assistant",
-                    "content": f"[verified_operation_result]\n{text}",
-                }
+                self._stamp("assistant", f"[verified_operation_result]\n{text}")
             )
 
     def add_failure_marker(self, reason: str) -> None:
         text = (reason or "operation_failed").strip()
-        self.messages.append(
-            {"role": "assistant", "content": f"[operation_failure]\n{text}"}
-        )
+        self.messages.append(self._stamp("assistant", f"[operation_failure]\n{text}"))
 
 
 @dataclass
@@ -99,7 +126,7 @@ class AmbientMemory:
             self.clock = float(value)
             self.expire()
 
-    def append(self, text: str) -> None:
+    def append(self, text: str, *, ts: float | None = None) -> None:
         if not self.enabled:
             return
         t = (text or "").strip()
@@ -107,7 +134,8 @@ class AmbientMemory:
             return
         if self.fragments and self.fragments[-1][1] == t:
             return
-        self.fragments.append((self.now(), t))
+        stamp = self.now() if ts is None else float(ts)
+        self.fragments.append((stamp, t))
         if len(self.fragments) > self.max_fragments:
             self.fragments = self.fragments[-self.max_fragments :]
         self.expire()
@@ -119,17 +147,26 @@ class AmbientMemory:
     def clear(self) -> None:
         self.fragments.clear()
 
-    def pack_recent(self, *, limit: int = 8, max_chars: int = 1200) -> str:
+    def recent_fragments(
+        self, *, limit: int = 8, max_chars: int = 1200
+    ) -> list[tuple[float, str]]:
         if not self.enabled or not self.fragments:
-            return ""
-        parts: list[str] = []
+            return []
+        chosen: list[tuple[float, str]] = []
         size = 0
-        for _, s in reversed(self.fragments[-limit:]):
+        for ts, s in reversed(self.fragments[-limit:]):
             if size + len(s) + 1 > max_chars:
                 break
-            parts.append(s)
+            chosen.append((ts, s))
             size += len(s) + 1
-        parts.reverse()
+        chosen.reverse()
+        return chosen
+
+    def pack_recent(self, *, limit: int = 8, max_chars: int = 1200) -> str:
+        parts = [
+            format_observation(ts, text, "AMBIENT")
+            for ts, text in self.recent_fragments(limit=limit, max_chars=max_chars)
+        ]
         return "\n".join(parts)
 
 

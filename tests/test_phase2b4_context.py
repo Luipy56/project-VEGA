@@ -150,9 +150,11 @@ class ConversationIntegrityTests(unittest.TestCase):
             silent=True,
             failed=True,
         )
-        delivered = core.memory.conversation.messages[-1]["content"]
-        self.assertEqual(delivered, "Operation not executed (execute_not_allowed).")
-        self.assertNotIn("[operation_failure]", delivered)
+        delivered = core.memory.conversation.messages[-1]
+        self.assertEqual(delivered["role"], "user")
+        hist = "\n".join(m["content"] for m in core.memory.conversation.messages)
+        self.assertNotIn("Operation not executed", hist)
+        self.assertNotIn("[operation_failure]", hist)
 
     def test_silent_and_display_only_paths(self) -> None:
         silent_core = VegaCore()

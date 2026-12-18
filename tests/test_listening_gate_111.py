@@ -50,18 +50,20 @@ class StickyCeiling111Tests(unittest.TestCase):
         self.assertFalse(self.gate.should_drop_transcription(session_id=20))
         self.assertIsNone(self.gate.snapshot()["session_ceiling"])
 
-    def test_release_delay_sessions_not_contaminated(self) -> None:
+    def test_release_delay_sessions_are_contaminated(self) -> None:
         self.gate.configure(protection_enabled=True, resume_delay_ms=50)
         self.gate.activate(reason="tts", conversation_id="c1")
         self.gate.note_recognition_session(5)
         self.gate.end_turn(reason="ok")
-        # Recognition flush during delay must not raise ceiling to 99.
+        # A session observed during the resume delay is still inside protection.
         self.gate.note_recognition_session(99)
         self.assertTrue(self.gate.is_suppressing())
         self._wait_open()
-        self.assertEqual(self.gate.snapshot()["session_ceiling"], 5)
-        self.assertFalse(self.gate.should_drop_transcription(session_id=99))
+        self.assertEqual(self.gate.snapshot()["session_ceiling"], 99)
+        self.assertTrue(self.gate.should_drop_transcription(session_id=99))
         self.assertTrue(self.gate.should_drop_transcription(session_id=5))
+        # A session that starts after release stays usable.
+        self.assertFalse(self.gate.should_drop_transcription(session_id=100))
 
     def test_record_drop_does_not_raise_ceiling_after_release(self) -> None:
         self.gate.activate(reason="tts", conversation_id="c1")

@@ -486,7 +486,8 @@ def _sync_history_to_delivery(
     """Store the assistant text the user actually received.
 
     Operational markers stay out of dialogue. Silent turns keep the silent
-    boundary already written by Core.
+    boundary already written by Core. Host operational errors stay out of
+    assistant history; the GUI notification is not model dialogue.
     """
     try:
         msgs = core.memory.conversation.messages
@@ -498,22 +499,39 @@ def _sync_history_to_delivery(
             msgs.pop()
             continue
         break
-    if silent and not failed:
+    if failed:
+        # Keep the user request. Do not store host errors as assistant speech.
+        while msgs and msgs[-1].get("role") == "assistant":
+            content = str(msgs[-1].get("content") or "")
+            if (
+                content.startswith("[")
+                or content.startswith("Operation not executed")
+                or content.startswith("Request failed")
+            ):
+                msgs.pop()
+                continue
+            break
+        return
+    if silent:
         return
     spoken = (delivered_speech or "").strip()
     visible = (delivered_display or "").strip()
-    if failed:
-        text = (user_facing or "").strip()
-    elif spoken:
+    if spoken:
         text = spoken
     else:
         text = visible
     if not text:
         return
+    stamp = None
+    if msgs and msgs[-1].get("role") == "assistant":
+        stamp = msgs[-1].get("ts")
+    row = {"role": "assistant", "content": text}
+    if stamp is not None:
+        row["ts"] = stamp
     if msgs and msgs[-1].get("role") == "assistant" and not str(msgs[-1].get("content") or "").startswith("["):
-        msgs[-1] = {"role": "assistant", "content": text}
+        msgs[-1] = row
     else:
-        msgs.append({"role": "assistant", "content": text})
+        msgs.append(row)
 
 
 
@@ -605,7 +623,8 @@ def orchestrate_vega_core_query(
                     excluded += 1
                     continue
                 text = (getattr(frag, "text", None) or "").strip()
-                core.memory.ambient.append(text)
+                stamp = getattr(frag, "ts", None)
+                core.memory.ambient.append(text, ts=stamp)
                 packed += 1
             excluded += max(0, len(frags) - len(selected))
             core._diag_ambient = {
@@ -719,6 +738,9 @@ def orchestrate_vega_core_query(
     user_facing = (display or speech or "").strip()
     if not result.ok:
         # Denied / failed: never claim success; surface structured reason.
+        # Model speech/display is discarded with the denied action. The host
+        # cannot tell an independent explanation from an unverified success
+        # claim without a semantic heuristic, so fail-closed stays in force.
         err = result.validation_error or "operation_not_successful"
         if result.action_results:
             user_facing = (
