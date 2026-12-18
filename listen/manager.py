@@ -532,6 +532,17 @@ class AlwaysListenManager:
             self._record_context_final(text)
             decision = extract_command(text, min_chars=self.min_chars)
             armed = self._wake_is_armed()
+            try:
+                from listen.logging_util import log_conversation_event
+
+                log_conversation_event(
+                    "stt_final",
+                    text,
+                    source="voice",
+                    engine=self.engine,
+                )
+            except Exception:
+                pass
             log_event(
                 "always",
                 "wake.evaluated",
@@ -550,6 +561,19 @@ class AlwaysListenManager:
                 self._arm_wake(reason=decision.reason, text_len=len(text))
                 return
             if decision.activated and decision.command:
+                try:
+                    from listen.logging_util import log_conversation_event
+
+                    log_conversation_event(
+                        "wake",
+                        decision.command,
+                        source="voice",
+                        engine=self.engine,
+                        wake="VEGA",
+                        command=decision.command,
+                    )
+                except Exception:
+                    pass
                 self._fire_command(decision.command, via="wake_in_utterance")
                 return
             if armed and decision.reason == "no_wake":
@@ -567,6 +591,19 @@ class AlwaysListenManager:
                 self._clear_wake_arm()
             elif not armed and self._wake_armed_until:
                 self._clear_wake_arm()
+            if not decision.activated:
+                try:
+                    from listen.logging_util import log_conversation_event
+
+                    log_conversation_event(
+                        "ambient",
+                        text,
+                        source="voice",
+                        engine=self.engine,
+                        wake_reason=decision.reason,
+                    )
+                except Exception:
+                    pass
             self.phase = "listening"
             self._emit_state()
 

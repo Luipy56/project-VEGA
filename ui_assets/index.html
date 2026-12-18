@@ -8,6 +8,7 @@
 </head>
 <body data-speech-mode="macos_dictation">
   <div id="model-startup-banner" class="model-startup-banner" hidden></div>
+  <div id="core-diag-banner" class="core-diag-banner" hidden>Diagnostics ON</div>
   <div class="shell" id="shell">
     <button
       type="button"
@@ -180,14 +181,15 @@
         <dl class="kv">
           <div><dt>Version</dt><dd id="d-version">v0.0.1</dd></div>
           <div><dt>Ollaya</dt><dd id="d-ollaya">checking…</dd></div>
-          <div><dt>Model</dt><dd id="d-model">checking…</dd></div>
+          <div><dt>Chat model</dt><dd id="d-chat-model">—</dd></div>
+          <div><dt>Laya</dt><dd id="d-model">checking…</dd></div>
           <div><dt>Speech</dt><dd id="d-speech">macos_dictation</dd></div>
           <div><dt>Always Listening</dt><dd id="d-always">off</dd></div>
           <div><dt>Whisper worker</dt><dd id="d-worker">none</dd></div>
           <div><dt>Model score</dt><dd id="d-score">—</dd></div>
           <div><dt>Decide</dt><dd id="d-decide">—</dd></div>
           <div><dt>Tool</dt><dd id="d-tool">—</dd></div>
-          <div><dt>LLM</dt><dd id="d-llm">—</dd></div>
+          <div><dt>Last chat model</dt><dd id="d-llm">—</dd></div>
           <div><dt>LLM latency</dt><dd id="d-llm-ms">—</dd></div>
           <div><dt>Threshold</dt><dd id="d-threshold">—</dd></div>
           <div class="wide"><dt>Raw</dt><dd><pre id="d-raw">—</pre></dd></div>
@@ -316,8 +318,9 @@
         </label>
         <label class="settings-field" for="vema-ollama-model">
           <span class="settings-field-label" id="vema-model-label">Sanitize model</span>
-          <input type="text" id="vema-ollama-model" class="settings-text" spellcheck="false"
-                 placeholder="(empty = context model)" autocomplete="off" />
+          <select id="vema-ollama-model" class="settings-select">
+            <option value="">(empty = context model)</option>
+          </select>
         </label>
         <p class="settings-hint" id="vema-model-hint"
            data-en="Empty = Temporal Context Ollama model."

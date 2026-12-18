@@ -1089,6 +1089,13 @@ body[data-speech-mode="mlx_whisper"] .hint-key {
   padding: 8px 12px;
   font: inherit;
 }
+.settings-select {
+  appearance: auto;
+  -webkit-appearance: menulist;
+  padding-right: 28px;
+  background-image: none;
+  cursor: pointer;
+}
 .settings-text {
   width: 100%;
   box-sizing: border-box;
@@ -2056,4 +2063,20 @@ body[data-presentation="companion"] .queue-panel,
 body[data-presentation="collapsing"] .queue-panel,
 body[data-presentation="expanding"] .queue-panel {
   display: none !important;
+}
+
+
+.core-diag-banner {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 41;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font: 11px/1.3 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  color: #102018;
+  background: #f5c542;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  user-select: none;
 }

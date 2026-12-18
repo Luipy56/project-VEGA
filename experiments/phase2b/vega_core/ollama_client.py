@@ -43,6 +43,15 @@ def parse_chat_response(payload: dict[str, Any]) -> dict[str, Any]:
         "prompt_eval_count": payload.get("prompt_eval_count"),
         "eval_count": payload.get("eval_count"),
     }
+    # Keep provider-reported timings only when the payload includes them.
+    for key in (
+        "prompt_eval_duration",
+        "eval_duration",
+        "load_duration",
+        "total_duration",
+    ):
+        if key in payload and payload.get(key) is not None:
+            usage[key] = payload.get(key)
     return {
         "content": content,
         "raw_content": content,

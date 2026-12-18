@@ -59,7 +59,40 @@ class SegmentTests(unittest.TestCase):
         long = (text + " ") * 3
         parts = segment_speech(long, max_chars=180)
         self.assertGreater(len(parts), 1)
-        self.assertTrue(all(len(p) <= 200 for p in parts))
+        self.assertTrue(all(len(p) <= 220 for p in parts))
+        self.assertTrue(all(len(p) >= 40 or p == parts[-1] for p in parts[:-1]))
+
+    def test_complete_sentence_up_to_220_stays_intact(self) -> None:
+        from context.speech_segment import segment_speech
+
+        sentence = (
+            "VEGA Core Experimental keeps complete sentences together for natural "
+            "speech on this isolated experimental worktree used only during offline "
+            "UAT checks of the local voice path on this development machine."
+        )
+        self.assertGreaterEqual(len(sentence), 190)
+        self.assertLessEqual(len(sentence), 220)
+        parts = segment_speech(sentence, max_chars=180)
+        self.assertEqual(parts, [sentence])
+        self.assertFalse(any(p.strip() == "development machine." for p in parts))
+
+    def test_long_text_avoids_tiny_residual(self) -> None:
+        from context.speech_segment import segment_speech
+
+        text = (
+            "VEGA Core Experimental keeps complete sentences together for natural "
+            "speech on this isolated experimental worktree used only during offline "
+            "checks on this development machine. Then it continues with another "
+            "clause, and more words so wrapping is required beyond the hard sentence "
+            "cap of two hundred twenty characters for a single spoken unit."
+        )
+        self.assertGreater(len(text), 220)
+        parts = segment_speech(text, max_chars=180)
+        self.assertGreater(len(parts), 1)
+        self.assertTrue(all(len(p) <= 220 for p in parts))
+        self.assertFalse(any(len(p) < 40 for p in parts))
+        rebuilt = " ".join(parts)
+        self.assertIn("development machine.", rebuilt)
 
 
 class BackendGateTests(unittest.TestCase):
@@ -115,6 +148,17 @@ class AmbientAdapterTests(unittest.TestCase):
 
 
 class SilentJsonTests(unittest.TestCase):
+    def test_silent_turn_releases_speech_wait(self) -> None:
+        from context.tts_local import get_speech_queue
+        from context.vega_core_backend import _complete_silent_speech_turn
+
+        q = get_speech_queue()
+        snap = q.snapshot()
+        epoch = int(snap.get("epoch") or 0)
+        _complete_silent_speech_turn()
+        reason = q.wait_turn_drain(epoch=epoch, timeout=1.0)
+        self.assertIn(reason, {"silent_no_audio", "complete"})
+
     def test_empty_object_is_silent_ok(self) -> None:
         sys.path.insert(0, str(ROOT / "experiments" / "phase2b" / "vega_core"))
         from core import VegaCore
@@ -131,6 +175,19 @@ class SilentJsonTests(unittest.TestCase):
 
 
 class TtsChannelTests(unittest.TestCase):
+    def test_short_spanish_is_detected(self) -> None:
+        from context.output_policy import looks_non_english_prose
+        from context.vega_core_backend import _english_gate
+
+        self.assertTrue(looks_non_english_prose("Hola. Estoy bien."))
+        self.assertFalse(looks_non_english_prose("Hello. I am fine."))
+        speech, display, blocked = _english_gate(
+            "Hola. Estoy bien.", "Hola. Estoy bien.", {"ui": {"assistant_language": "en"}}
+        )
+        self.assertTrue(blocked)
+        self.assertIn("English", speech or "")
+        self.assertEqual(speech, display)
+
     def test_prefer_english_display(self) -> None:
         from context.vega_core_backend import _tts_speak_text
 
@@ -140,6 +197,43 @@ class TtsChannelTests(unittest.TestCase):
         )
         self.assertEqual(speak, "Night is the period of the day.")
         self.assertEqual(reason, "prefer_english_display")
+
+    def test_missing_speech_is_not_promoted_from_display(self) -> None:
+        from context.vega_core_backend import _tts_speak_text
+
+        speak, reason = _tts_speak_text(None, "NEBULA")
+        self.assertEqual(speak, "")
+        self.assertEqual(reason, "display_only")
+        speak, reason = _tts_speak_text("", "NEBULA")
+        self.assertEqual((speak, reason), ("", "display_only"))
+
+    def test_display_only_and_silent_enqueue_nothing(self) -> None:
+        from context.vega_core_backend import _speak_segments
+
+        display_only = _speak_segments(
+            text=None,
+            display="NEBULA",
+            user_text="show the code",
+            cancel_event=None,
+            kind_prefix="final_",
+            prompt_config={"tts": {"enabled": True}},
+        )
+        self.assertEqual(display_only.get("segments"), 0)
+        self.assertEqual(display_only.get("display_only"), "NEBULA")
+        self.assertEqual(display_only.get("speak_reason"), "display_only")
+        self.assertFalse(display_only.get("tts_enabled"))
+
+        silent = _speak_segments(
+            text=None,
+            display=None,
+            user_text="say nothing",
+            cancel_event=None,
+            kind_prefix="final_",
+            prompt_config={"tts": {"enabled": True}},
+        )
+        self.assertEqual(silent.get("segments"), 0)
+        self.assertEqual(silent.get("speak_reason"), "silent")
+        self.assertNotIn("display_only", silent)
 
 
 if __name__ == "__main__":

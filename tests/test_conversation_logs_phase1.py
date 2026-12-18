@@ -42,7 +42,11 @@ class ConversationLogTests(unittest.TestCase):
         self.assertEqual(cleaned["token"], "[redacted]")
 
     def test_sanitize_lengths_only_when_transcripts_off(self) -> None:
-        with mock.patch.dict(os.environ, {"VEGA_LOG_TRANSCRIPTS": "0"}, clear=False):
+        with mock.patch.dict(
+            os.environ,
+            {"VEGA_LOG_TRANSCRIPTS": "0", "VEGA_CORE_DIAG": "0"},
+            clear=False,
+        ):
             cleaned = logging_util.sanitize_fields(
                 {"user_said": "hello there", "assistant_said": "hi"}
             )

@@ -262,14 +262,24 @@ _TRANSCRIPT_FIELD_NAMES = frozenset(
 _TRANSCRIPT_MAX_CHARS = int(os.environ.get("VEGA_LOG_TRANSCRIPT_MAX_CHARS", "4000"))
 
 
+def core_diag_enabled() -> bool:
+    """Development diagnostics. Production leaves VEGA_CORE_DIAG unset."""
+    raw = (os.environ.get("VEGA_CORE_DIAG") or "").strip().casefold()
+    return raw in {"1", "true", "yes", "on"}
+
+
 def transcripts_enabled() -> bool:
     """Whether spoken/typed conversation text may appear in logs."""
+    if core_diag_enabled():
+        return True
     raw = (os.environ.get("VEGA_LOG_TRANSCRIPTS") or "").strip().casefold()
     return raw in {"1", "true", "yes", "on"}
 
 
 def _clip_transcript(value: Any, *, limit: int | None = None) -> str:
     text = str(value if value is not None else "")
+    if core_diag_enabled() and limit is None:
+        return text
     cap = _TRANSCRIPT_MAX_CHARS if limit is None else max(64, int(limit))
     if len(text) <= cap:
         return text
@@ -430,3 +440,81 @@ def log_conversation_exchange(
     except Exception:
         pass
 
+
+
+_CONVERSATION_LABELS = {
+    "ambient": "AMBIENT",
+    "stt_final": "STT",
+    "typed": "TYPED",
+    "wake": "WAKE",
+    "request": "REQUEST",
+    "laya": "LAYA",
+    "speech": "VEGA speech",
+    "display": "VEGA display",
+    "silent": "SILENT",
+    "rejected": "REJECTED",
+    "failed": "FAILED",
+    "canceled": "CANCELED",
+}
+
+
+def log_conversation_event(kind: str, text: str = "", **fields: Any) -> None:
+    """Append one chronological conversation event. Never raises.
+
+    Ambient lines stay distinct from direct requests. When development
+    diagnostics are on, text is stored in full.
+    """
+    try:
+        if not transcripts_enabled() and not core_diag_enabled():
+            return
+        kind_key = (kind or "event").strip().casefold()
+        body = _clip_transcript(text)
+        payload: dict[str, Any] = {
+            "kind": kind_key,
+            "text": body,
+            "chars": len(str(text or "")),
+        }
+        for k, v in fields.items():
+            if v is None:
+                continue
+            payload[k] = v
+        log_event("conversation", "conversation.event", level="INFO", **payload)
+
+        when = _now()
+        stamp = when.strftime("%H:%M:%S")
+        label = _CONVERSATION_LABELS.get(kind_key, kind_key.upper())
+        source = str(fields.get("source") or "").strip()
+        engine = str(fields.get("engine") or "").strip()
+        meta = "/".join(x for x in (source, engine) if x)
+        prefix = f"[{stamp}] {label}"
+        if meta:
+            prefix += f" ({meta})"
+        if kind_key == "silent" and not body:
+            line = f"{prefix}: (silent)\n"
+        elif kind_key == "wake":
+            wake = str(fields.get("wake") or "").strip()
+            command = str(fields.get("command") or body).strip()
+            line = f"{prefix}: {wake} -> {command}\n" if wake else f"{prefix}: {command}\n"
+        else:
+            line = f"{prefix}: {body}\n"
+        path = day_dir(when) / "conversation.txt"
+
+        def _append() -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(line)
+                fh.flush()
+
+        if _in_test_mode():
+            with _lock:
+                _append()
+        else:
+            try:
+                from context.core_run_diag import append_text
+
+                append_text(path, line)
+            except Exception:
+                with _lock:
+                    _append()
+    except Exception:
+        pass

@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from context.orchestrate import OrchestrationResult
-from listen.logging_util import log_event
+from listen.logging_util import log_conversation_event, log_event
+from context import core_run_diag
 from context.generative_model import FALLBACK_MODEL, resolve_generative_model
 
 EventCallback = Callable[[str, dict[str, Any]], None]
@@ -73,20 +74,11 @@ def _execute_allowed(prompt_config: Mapping[str, Any] | None) -> bool:
 
 
 def _diag_enabled() -> bool:
-    return (os.environ.get("VEGA_CORE_DIAG") or "").strip() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+    return core_run_diag.core_diag_enabled()
 
 
 def _diag_dir() -> Path:
-    raw = (os.environ.get("VEGA_LOG_DIR") or "").strip()
-    base = Path(raw) if raw else (_ROOT / "logs" / "vega-core-experimental")
-    out = base / "core_diag"
-    out.mkdir(parents=True, exist_ok=True)
-    return out
+    return core_run_diag.diag_dir()
 
 
 def last_core_diagnostics() -> dict[str, Any] | None:
@@ -161,6 +153,22 @@ def startup_verification(*, prompt_config: Mapping[str, Any] | None = None) -> d
         "legacy_compaction": False,
     }
     log_event("vega_core", "vega_core.startup_verification", level="INFO", **payload)
+    if _diag_enabled():
+        try:
+            core_run_diag.ensure_snapshots(
+                system_prompt=system,
+                schema=schema,
+                schema_only=load_schema(_CORE_DIR, response_only=True),
+                inference_options={
+                    "think": False,
+                    "temperature": 0.0,
+                    "num_ctx": budget.num_ctx,
+                    "num_predict": budget.reserve_generation_tokens,
+                    "model": model,
+                },
+            )
+        except Exception:
+            pass
     # Visible banner for terminal / preflight capture
     print("=== VEGA Core Experimental — startup verification ===", flush=True)
     for k, v in payload.items():
@@ -229,24 +237,67 @@ def _make_provider(schema_full: dict[str, Any], schema_only: dict[str, Any], bud
     return provider
 
 
+def _english_gate(
+    speech: str | None,
+    display: str | None,
+    prompt_config: Mapping[str, Any] | None = None,
+) -> tuple[str | None, str | None, bool]:
+    """Keep English user-facing text. No model retry on this Core path."""
+    from context.output_policy import (
+        ENGLISH_POLICY_ERROR,
+        assistant_output_language,
+        looks_non_english_prose,
+    )
+
+    lang = assistant_output_language(
+        dict(prompt_config) if isinstance(prompt_config, Mapping) else None
+    )
+    if lang != "en":
+        return speech, display, False
+    spoken = (speech or "").strip()
+    visible = (display or "").strip()
+    if spoken and looks_non_english_prose(spoken):
+        if visible and not looks_non_english_prose(visible):
+            return visible, visible, False
+        return ENGLISH_POLICY_ERROR, ENGLISH_POLICY_ERROR, True
+    if (not spoken) and visible and looks_non_english_prose(visible):
+        return None, ENGLISH_POLICY_ERROR, True
+    return speech, display, False
+
+
 def _tts_speak_text(speech: str | None, display: str | None) -> tuple[str, str]:
     """Choose speakable English text when policy is EN.
 
-    Models sometimes put Spanish in ``speech`` while ``display`` is English.
-    Speaking Spanish through Ref B often fails under strict identity → silence.
+    JSON contract: missing ``speech`` means no TTS. Display-only stays silent.
+    Never promote ``display`` to speech when ``speech`` is absent.
+
+    When ``speech`` is present but non-English and ``display`` is English,
+    English enforcement may speak the display text. No extra semantic routing.
     """
     spoken = (speech or "").strip()
-    visible = (display or speech or "").strip()
+    visible = (display or "").strip()
+    if not spoken:
+        return "", "display_only" if visible else "silent"
     try:
         from context.output_policy import looks_non_english_prose
 
-        if spoken and looks_non_english_prose(spoken):
+        if looks_non_english_prose(spoken):
             if visible and not looks_non_english_prose(visible):
                 return visible, "prefer_english_display"
             return spoken, "non_english_speech"
     except Exception:
         pass
-    return spoken or visible, "speech"
+    return spoken, "speech"
+
+
+def _complete_silent_speech_turn() -> None:
+    """Release MQ speech wait when this turn enqueued no audio."""
+    try:
+        from context.tts_local import get_speech_queue
+
+        get_speech_queue().mark_speech_turn_complete(reason="vega_core_silent")
+    except Exception:
+        pass
 
 
 def _speak_segments(
@@ -275,11 +326,15 @@ def _speak_segments(
         "effective_backend": None,
     }
     if not spoken and not visible:
+        if finalize:
+            _complete_silent_speech_turn()
         return metrics
 
     pc = dict(prompt_config) if isinstance(prompt_config, Mapping) else None
     if not tts_enabled(pc) or not spoken:
         metrics["display_only"] = visible
+        if finalize:
+            _complete_silent_speech_turn()
         return metrics
 
     epoch = int(time.time() * 1000) & 0x7FFFFFFF
@@ -347,13 +402,37 @@ def _speak_segments(
         except Exception as exc:  # noqa: BLE001
             metrics["drain_error"] = str(exc)
 
+    frags: list[dict[str, Any]] = []
+    try:
+        if hasattr(q, "take_fragment_diags"):
+            frags = q.take_fragment_diags(epoch=epoch)
+    except Exception:
+        frags = []
+    if frags:
+        metrics["backend_per_fragment"] = frags
+        metrics["fragment_count"] = len(frags)
+        for i, frag in enumerate(frags):
+            frag["index"] = i
+            frag["count"] = len(frags)
     be = getattr(q.backend, "last_path", None) if q.backend else None
     err = getattr(q.backend, "last_error", None) if q.backend else None
+    if (not be or be == "none") and frags:
+        be = frags[-1].get("backend") or be
+        err = frags[-1].get("error") if err is None else err
+    if (not be or be == "none") and q.backend is not None:
+        name = getattr(q.backend, "name", None)
+        if name:
+            be = name
     metrics["effective_backend"] = be
     metrics["effective_error"] = err
-    if metrics["backend_per_fragment"]:
-        metrics["backend_per_fragment"][-1]["backend"] = be
-        metrics["backend_per_fragment"][-1]["error"] = err
+    ref = None
+    if frags:
+        ref = frags[-1].get("reference")
+    if not ref and q.backend is not None:
+        cfg = getattr(q.backend, "cfg", None)
+        if isinstance(cfg, dict):
+            ref = cfg.get("ref_audio")
+    metrics["tts_reference"] = ref
     log_event(
         "vega_core",
         "vega_core.tts_backend_effective",
@@ -459,18 +538,28 @@ def orchestrate_vega_core_query(
             frags = buffer.list() if hasattr(buffer, "list") else []
             selected = retrieve_last_segments(frags, k=6) or []
             packed = 0
+            excluded = 0
             for frag in selected:
                 text = (getattr(frag, "text", None) or "").strip()
                 if not text or text == cleaned:
+                    excluded += 1
                     continue
                 core.memory.ambient.append(text)
                 packed += 1
+            excluded += max(0, len(frags) - len(selected))
+            core._diag_ambient = {
+                "buffer_frags": len(frags),
+                "selected": packed,
+                "excluded": excluded,
+                "retrieve_k": len(selected),
+            }
             log_event(
                 "vega_core",
                 "vega_core.ambient_packed",
                 level="INFO",
                 buffer_frags=len(frags),
                 packed=packed,
+                excluded=excluded,
             )
     except Exception as exc:  # noqa: BLE001
         log_event(
@@ -500,12 +589,18 @@ def orchestrate_vega_core_query(
     def _on_core_event(kind: str, payload: dict[str, Any]) -> None:
         events.append((kind, payload))
         if kind == "ack":
-            ack = (payload.get("speech") or payload.get("display") or "").strip()
-            if ack:
+            ack_speech = payload.get("speech")
+            ack_display = payload.get("display")
+            ack_speech, ack_display, _blocked = _english_gate(
+                ack_speech if isinstance(ack_speech, str) else None,
+                ack_display if isinstance(ack_display, str) else None,
+                prompt_config,
+            )
+            if (ack_speech or "").strip() or (ack_display or "").strip():
                 _phase("tool")
                 _speak_segments(
-                    text=ack,
-                    display=ack,
+                    text=ack_speech if isinstance(ack_speech, str) else None,
+                    display=ack_display if isinstance(ack_display, str) else None,
                     user_text=cleaned,
                     cancel_event=cancel_event,
                     kind_prefix="ack_",
@@ -536,6 +631,7 @@ def orchestrate_vega_core_query(
 
     speech = result.speech
     display = result.display if result.display is not None else result.speech
+    speech, display, english_blocked = _english_gate(speech, display, prompt_config)
     tts_meta: dict[str, Any] = {}
     if result.ok and (speech or display):
         _phase("speak")
@@ -557,6 +653,7 @@ def orchestrate_vega_core_query(
         )
     elif result.ok and result.silent:
         _phase("silent")
+        _complete_silent_speech_turn()
 
     user_facing = (display or speech or "").strip()
     if not result.ok:
@@ -575,25 +672,107 @@ def orchestrate_vega_core_query(
             + "\n[TTS Reference B failed; response shown as text only.]"
         ).strip()
 
+    turn_index = core_run_diag.next_turn_index() if _diag_enabled() else None
+    turn_id = uuid.uuid4().hex[:10]
+    request_id = None
+    try:
+        if isinstance(prompt_config, Mapping):
+            request_id = prompt_config.get("_request_id")
+    except Exception:
+        request_id = None
+    ambient_counts = getattr(core, "_diag_ambient", None) or {}
+    tts_submitted = _tts_speak_text(speech, display)[0]
+    transformations = [
+        {"stage": "model_speech", "text": result.speech},
+        {"stage": "model_display", "text": result.display},
+        {"stage": "english_gate_speech", "text": speech},
+        {"stage": "english_gate_display", "text": display},
+        {
+            "stage": "tts_submitted",
+            "text": tts_submitted,
+            "reason": tts_meta.get("speak_reason"),
+        },
+        {"stage": "gui_displayed", "text": user_facing},
+    ]
+    assembly = result.assembly_meta or {}
+    usage = result.measured_usage if isinstance(result.measured_usage, dict) else {}
+    perf = core_run_diag.performance_from_usage(
+        usage,
+        num_ctx=assembly.get("num_ctx"),
+        estimated_tokens=assembly.get("est_tokens_with_schema"),
+    )
+    if result.compaction:
+        perf["compaction"] = result.compaction
+    frags = tts_meta.get("backend_per_fragment") if isinstance(tts_meta, dict) else None
+    if isinstance(frags, list) and frags:
+        synth = [f.get("synth_s") for f in frags if isinstance(f, dict)]
+        play = [f.get("play_s") for f in frags if isinstance(f, dict)]
+        if synth and all(isinstance(x, (int, float)) for x in synth):
+            perf["tts_synth_s"] = round(sum(float(x) for x in synth), 3)
+        if play and all(isinstance(x, (int, float)) for x in play):
+            perf["tts_play_s"] = round(sum(float(x) for x in play), 3)
+    try:
+        from context.tts_local import get_speech_queue
+
+        ttfa = getattr(get_speech_queue().backend, "last_ttfa_s", None)
+        if ttfa is not None:
+            perf["tts_ttfa_s"] = ttfa
+    except Exception:
+        pass
+    perf["end_to_end_ms"] = round((time.perf_counter() - started) * 1000.0, 3)
+    system_prompt = getattr(core, "system_prompt", "")
+    schema_obj = getattr(core, "schema", None)
     diag = {
+        "run_id": core_run_diag.run_id(),
+        "turn_id": turn_id,
+        "turn_index": turn_index,
+        "request_id": request_id,
+        "git_commit": core_run_diag.git_commit(),
+        "effective_backend": "vega_core",
+        "original_input": query,
+        "cleaned_request": cleaned,
+        "ambient_selected": ambient_counts.get("selected"),
+        "ambient_excluded": ambient_counts.get("excluded"),
+        "ambient_buffer_frags": ambient_counts.get("buffer_frags"),
+        "system_prompt_snapshot": "core_diag/system_prompt.txt",
+        "system_prompt_chars": len(system_prompt or ""),
+        "history": list(result.outgoing_messages or []),
+        "outgoing_messages": result.outgoing_messages,
+        "schema": schema_obj,
+        "inference_options": result.inference_options,
+        "raw_model_content": result.raw_model_content,
+        "parsed_json": result.parsed_json,
+        "validated_json": result.validated_json,
+        "inference_rounds": result.inference_rounds,
         "ok": result.ok,
         "model_valid": result.model_valid,
         "operation_success": result.operation_success,
         "validation_error": result.validation_error,
         "silent": bool(result.silent),
         "execute_allowed": execute_allowed,
+        "authorization": {
+            "execute_allowed": execute_allowed,
+            "decision": (
+                "allowed"
+                if execute_allowed
+                else ("denied" if result.actions else "not_requested")
+            ),
+        },
         "actions": result.actions,
         "action_results": result.action_results,
         "measured_usage": result.measured_usage,
         "assembly_meta": result.assembly_meta,
         "compaction": result.compaction,
-        "outgoing_messages": result.outgoing_messages,
-        "events": [{"kind": k, "payload_keys": sorted(p.keys())} for k, p in events],
+        "events": [{"kind": k, "payload": p} for k, p in events],
         "tts": tts_meta,
         "speech": speech,
         "display": display,
+        "gui_text": user_facing,
+        "tts_text": tts_submitted,
+        "transformations": transformations,
         "data_class": result.data_class,
         "user_facing": user_facing,
+        "performance": perf,
         "rejection_reason": (
             None if result.ok else (result.validation_error or "vega_core_failed")
         ),
@@ -602,15 +781,61 @@ def orchestrate_vega_core_query(
     with _lock:
         _last_diag = diag
     if _diag_enabled():
-        path = _diag_dir() / f"turn-{uuid.uuid4().hex[:10]}.json"
-        # Strip huge blobs carefully but keep messages for operator review.
-        path.write_text(json.dumps(diag, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        try:
+            core_run_diag.ensure_snapshots(
+                system_prompt=system_prompt or "",
+                schema=schema_obj or {},
+                schema_only=getattr(core, "schema_only", {}) or {},
+                inference_options=result.inference_options,
+            )
+        except Exception:
+            pass
+        path = core_run_diag.write_turn(diag)
         log_event(
             "vega_core",
             "vega_core.diag_written",
             level="INFO",
-            path=str(path),
+            path=str(path) if path else "",
+            turn_id=turn_id,
         )
+    try:
+        log_conversation_event(
+            "request",
+            cleaned,
+            source="core",
+            turn_id=turn_id,
+            request_id=request_id,
+        )
+        if result.validation_error == "canceled":
+            log_conversation_event("canceled", cleaned, turn_id=turn_id)
+        elif not result.ok:
+            log_conversation_event(
+                "rejected" if result.actions else "failed",
+                user_facing,
+                turn_id=turn_id,
+                reason=result.validation_error,
+            )
+        elif result.silent:
+            log_conversation_event("silent", "", turn_id=turn_id)
+        else:
+            if speech:
+                log_conversation_event("speech", speech, turn_id=turn_id)
+            if display and display != speech:
+                log_conversation_event(
+                    "display",
+                    display,
+                    turn_id=turn_id,
+                    different_from_speech=True,
+                )
+            elif display and not speech:
+                log_conversation_event(
+                    "display",
+                    display,
+                    turn_id=turn_id,
+                    display_only=True,
+                )
+    except Exception:
+        pass
 
     elapsed = (time.perf_counter() - started) * 1000.0
     return OrchestrationResult(

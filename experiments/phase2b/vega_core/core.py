@@ -50,6 +50,11 @@ class TurnResult:
     model_valid: bool | None = None
     operation_success: bool | None = None
     ack_speech: str | None = None
+    raw_model_content: str | None = None
+    parsed_json: Any = None
+    validated_json: dict[str, Any] | None = None
+    inference_rounds: list[dict[str, Any]] = field(default_factory=list)
+    inference_options: dict[str, Any] | None = None
 
 
 @dataclass
@@ -125,10 +130,19 @@ class VegaCore:
             content = str(raw.get("content") or raw.get("raw_content") or "")
             usage = raw.get("usage")
             if isinstance(usage, dict):
-                return content, {
+                kept = {
                     "prompt_eval_count": usage.get("prompt_eval_count"),
                     "eval_count": usage.get("eval_count"),
                 }
+                for key in (
+                    "prompt_eval_duration",
+                    "eval_duration",
+                    "load_duration",
+                    "total_duration",
+                ):
+                    if key in usage and usage.get(key) is not None:
+                        kept[key] = usage.get(key)
+                return content, kept
             return content, None
         return str(raw), None
 
@@ -194,6 +208,11 @@ class VegaCore:
         model_valid: bool | None = None
         operation_success: bool | None = None
         history_user_committed = False
+        inference_rounds: list[dict[str, Any]] = []
+        last_raw: str | None = None
+        last_parsed: Any = None
+        last_validated: dict[str, Any] | None = None
+        last_options: dict[str, Any] | None = None
 
         while rounds < self.max_inference_rounds:
             rounds += 1
@@ -240,6 +259,29 @@ class VegaCore:
             content, usage = self._unwrap_provider(raw)
             if usage is not None:
                 measured_usage = usage
+            last_raw = content
+            last_options = {
+                "round": rounds,
+                "response_only": response_only,
+                "num_ctx": self.budget.num_ctx,
+                "num_predict": self.budget.reserve_generation_tokens,
+                "schema_chars": schema_chars,
+            }
+            try:
+                last_parsed = json.loads(content) if content else None
+            except Exception:
+                last_parsed = None
+            round_rec: dict[str, Any] = {
+                "round": rounds,
+                "response_only": response_only,
+                "outgoing_messages": messages,
+                "schema": schema,
+                "inference_options": last_options,
+                "raw_model_content": content,
+                "parsed_json": last_parsed,
+                "usage": usage,
+                "assembly_meta": meta,
+            }
 
             early = self._ensure_not_canceled(
                 data_class=provider_data_class, assembly_meta=assembly_meta
@@ -250,6 +292,8 @@ class VegaCore:
             try:
                 validated = parse_and_validate(content, response_only=response_only)
             except Exception as exc:  # noqa: BLE001
+                round_rec["validation_error"] = str(exc)
+                inference_rounds.append(round_rec)
                 return TurnResult(
                     ok=False,
                     speech=None,
@@ -266,12 +310,24 @@ class VegaCore:
                     published=False,
                     model_valid=False,
                     operation_success=operation_success,
+                    raw_model_content=last_raw,
+                    parsed_json=last_parsed,
+                    validated_json=None,
+                    inference_rounds=inference_rounds,
+                    inference_options=last_options,
                 )
 
             model_valid = True
             got_validated = True
             routed = route_outputs(validated)
             last_validated = validated
+            round_rec["validated_json"] = validated
+            round_rec["routed"] = {
+                "speech": routed.get("speech"),
+                "display": routed.get("display"),
+                "actions": routed.get("actions"),
+            }
+            inference_rounds.append(round_rec)
 
             if response_only:
                 # Never dispatch from follow-up round, even if validation somehow leaked.
@@ -402,6 +458,11 @@ class VegaCore:
                         model_valid=True,
                         operation_success=False,
                         ack_speech=ack_speech,
+                        raw_model_content=last_raw,
+                        parsed_json=last_parsed,
+                        validated_json=last_validated,
+                        inference_rounds=inference_rounds,
+                        inference_options=last_options,
                     )
 
                 operation_success = True
@@ -494,6 +555,11 @@ class VegaCore:
             model_valid=model_valid,
             operation_success=operation_success,
             ack_speech=ack_speech,
+            raw_model_content=last_raw,
+            parsed_json=last_parsed,
+            validated_json=last_validated,
+            inference_rounds=inference_rounds,
+            inference_options=last_options,
         )
 
 

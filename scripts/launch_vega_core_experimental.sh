@@ -35,10 +35,12 @@ if [[ ! -f "$ROOT/config.local.toml" ]]; then
 fi
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
-LOG_ROOT="$ROOT/logs/vega-core-experimental"
+export VEGA_RUN_ID="core-exp-${STAMP}"
+LOG_ROOT="$ROOT/logs/vega-core-experimental/runs/${VEGA_RUN_ID}"
 mkdir -p "$LOG_ROOT"
 export VEGA_LOG_DIR="$LOG_ROOT"
-export VEGA_RUN_ID="core-exp-${STAMP}"
+echo "VEGA_CORE_DIAG=$VEGA_CORE_DIAG"
+echo "Diagnostics stay local under $LOG_ROOT"
 
 PREFLIGHT_LOG="$LOG_ROOT/preflight-${STAMP}.txt"
 

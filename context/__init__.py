@@ -13,6 +13,7 @@ from context.config_io import (
     update_tts_toml,
     update_ui_toml,
     update_vema_toml,
+    update_generative_model_toml,
 )
 from context.maestro_client import (
     MaestroClient,
@@ -205,5 +206,6 @@ __all__ = [
     "update_tts_toml",
     "update_ui_toml",
     "update_vema_toml",
+    "update_generative_model_toml",
     "validate_llm_response_obj",
 ]

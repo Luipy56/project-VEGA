@@ -41,8 +41,12 @@ _ES_MARKERS = re.compile(
     r"qué|cómo|como|porque|también|tambien|está|están|estan|"
     r"hola|gracias|buenos|buenas|pero|para|unos|unas|"
     r"puede|pueden|hacer|tiene|tienen|docker\s+es|"
-    r"sirve|explica|mejor|respuesta|usuario|contenedores|plataforma"
+    r"sirve|explica|mejor|respuesta|usuario|contenedores|plataforma|"
+    r"estoy|estamos|bien|soy|eres|somos|muy|hoy|ahora"
     r")\b"
+)
+_ES_SHORT_STRONG = re.compile(
+    r"(?i)\b(hola|gracias|estoy|buenos|buenas|adiós|adios)\b"
 )
 
 
@@ -104,6 +108,9 @@ def looks_non_english_prose(text: str) -> bool:
     words = re.findall(r"[A-Za-zÁÉÍÓÚÑÜáéíóúñü]+", s)
     if not words:
         return False
+    # Short Spanish replies such as "Hola. Estoy bien." must not slip through.
+    if len(words) <= 8 and _ES_SHORT_STRONG.search(s):
+        return True
     return hits >= 3 and hits / max(1, len(words)) >= 0.18
 
 

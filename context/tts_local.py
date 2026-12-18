@@ -216,6 +216,7 @@ class SpeechQueue:
         self._drain_futures: dict[int, Future[str]] = {}
         self._drain_reasons: dict[int, str] = {}
         self._chunks_enqueued_for_epoch = 0
+        self._fragment_diags: list[dict[str, Any]] = []
 
     def configure_turn(self, *, conversation_id: str, epoch: int) -> None:
         with self._lock:
@@ -436,6 +437,18 @@ class SpeechQueue:
         except Exception:
             pass
 
+    def take_fragment_diags(self, *, epoch: int | None = None) -> list[dict[str, Any]]:
+        """Return and clear per-fragment TTS diagnostics for one epoch."""
+        with self._lock:
+            rows = list(getattr(self, "_fragment_diags", []) or [])
+            if epoch is None:
+                self._fragment_diags = []
+                return rows
+            keep = [r for r in rows if r.get("epoch") != epoch]
+            taken = [r for r in rows if r.get("epoch") == epoch]
+            self._fragment_diags = keep
+            return taken
+
     def wait_turn_drain(
         self,
         *,
@@ -452,6 +465,10 @@ class SpeechQueue:
         with self._lock:
             fut = self._drain_futures.get(ep)
             if fut is None:
+                prior = self._drain_reasons.get(ep)
+                if prior:
+                    # Silent/complete was signaled before a waiter created the Future.
+                    return str(prior)
                 # No configure_turn for this epoch yet / silent path.
                 fut = Future()
                 self._drain_futures[ep] = fut
@@ -699,6 +716,7 @@ class SpeechQueue:
                             except Exception:
                                 pass
                         synth_s = time.perf_counter() - t_s0
+                    frag_gen_s = getattr(self.backend, "last_gen_s", None)
                     # Stale epoch: cancel bumped while this chunk was synthesizing.
                     with self._lock:
                         live_epoch = self._epoch
@@ -818,6 +836,38 @@ class SpeechQueue:
                             turn_id=item.turn_id,
                             prefetched=bool(prepared is not None and prefetch),
                         )
+                    except Exception:
+                        pass
+                    try:
+                        path = str(getattr(self.backend, "last_path", "") or "")
+                        if not path or path == "none":
+                            path = str(getattr(self.backend, "name", "") or "unknown")
+                        ref = None
+                        cfg = getattr(self.backend, "cfg", None)
+                        if isinstance(cfg, dict):
+                            ref = cfg.get("ref_audio")
+                        frag = {
+                            "index": len(self._fragment_diags),
+                            "text": item.text,
+                            "chars": len(item.text or ""),
+                            "kind": item.kind,
+                            "backend": path,
+                            "backend_name": getattr(self.backend, "name", None),
+                            "reference": ref,
+                            "synth_s": round(float(synth_s), 3),
+                            "play_s": round(float(play_s), 3),
+                            "gen_s": frag_gen_s,
+                            "prefetched": bool(prepared is not None and prefetch),
+                            "retry": "retry" in path,
+                            "fallback": ("fallback" in path) or path.startswith("say"),
+                            "canceled": bool(self._cancel.is_set()),
+                            "ok": bool(ok),
+                            "error": getattr(self.backend, "last_error", None),
+                            "epoch": item.epoch,
+                            "turn_id": item.turn_id,
+                        }
+                        with self._lock:
+                            self._fragment_diags.append(frag)
                     except Exception:
                         pass
                     del gap_before_s  # reserved for future inter-chunk idle measure

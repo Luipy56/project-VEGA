@@ -119,9 +119,9 @@ class SnIdempotency126Tests(unittest.TestCase):
         sync = (root / "ui_assets" / "mq_gui_sync.js").read_text(encoding="utf-8")
         self.assertIn("shouldClearSnPending", sync)
         self.assertIn("snControlState", sync)
-        from version import __version__
+        from version import version_tuple
 
-        self.assertGreaterEqual(tuple(int(x) for x in __version__.split(".")), (0, 0, 126))
+        self.assertGreaterEqual(version_tuple(), (0, 0, 126))
 
     def test_gui_sn_pending_rules(self) -> None:
         self.assertFalse(should_clear_sn_pending(False, "bravo", "bravo"))

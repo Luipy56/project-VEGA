@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.0.133-fork
+
+- Phase 2B.3: development diagnostics stay on VEGA_CORE_DIAG, with a visible Diagnostics ON indicator in the experimental launcher.
+- Conversation logs record ambient, STT, typed, wake, request, Laya, speech, display, silent, rejected, and canceled events.
+- core_diag stores full per-turn prompt, history, raw model JSON, authorization, TTS fragments, and provider timings when reported.
+- TTS prepare/play now records the actual backend. Run export writes one ZIP per run_id.
+
+## 0.0.132-fork
+
+- Silent Core turns now release the MQ speech wait so the GUI does not stay on Processing.
+- Greetings and questions must get a short English reply; `{}` stays reserved for explicit silence.
+
+## 0.0.131-fork
+
+- Detect short Spanish replies such as "Hola. Estoy bien." and keep English user-facing output.
+- Settings chat/sanitize model controls are selects filled from Ollama `/api/tags`.
+- Details shows the active Chat model.
+
+## 0.0.130-fork
+
+- Strict speech/display routing: missing `speech` means no TTS; display-only stays silent.
+- TTS segments: 180 soft target, complete sentences up to 220 stay intact, residual fragments rebalanced.
+
+## 0.0.129-fork
+
+- Fix startup crash: export `update_generative_model_toml` from `context` so the GUI can import Settings.
+
+## 0.0.128-fork
+
+
+- Experimental worktree version label: GUI title / Settings show `v0.0.128-fork` so this build is distinct from installed `v0.0.118`.
+- Patch bump policy: every material update increments patch; `-fork` suffix is kept.
+
 ## 0.0.127
 
 - Cancellation visual lifecycle: after S/N, next active turn owns RESPONSE (no stuck Failed/Cancelled).

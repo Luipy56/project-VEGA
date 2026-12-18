@@ -539,6 +539,16 @@ class Qwen3TtsBackend:
             wav.unlink(missing_ok=True)
         except Exception:
             pass
+        # Instrumentation only: prepare+play previously left last_path="none"
+        # even after successful Reference B playback.
+        if cancel_event is not None and cancel_event.is_set():
+            self.last_path = "qwen3_canceled"
+            return False
+        if ok:
+            self.last_path = "qwen3_en"
+            self.last_error = None
+        else:
+            self.last_path = "qwen3_play_error"
         return bool(ok)
 
     def speak(self, text: str, *, cancel_event: threading.Event | None = None) -> bool:

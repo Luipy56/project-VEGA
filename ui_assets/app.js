@@ -185,6 +185,7 @@
     vemaTransportLabel: document.getElementById("vema-transport-label"),
     vemaTransportValue: document.getElementById("vema-transport-value"),
     dOllaya: document.getElementById("d-ollaya"),
+    dChatModel: document.getElementById("d-chat-model"),
     dModel: document.getElementById("d-model"),
     dSpeech: document.getElementById("d-speech"),
     dWorker: document.getElementById("d-worker"),
@@ -1236,24 +1237,51 @@
     } catch (e) {}
   }
 
-  function applyGenerativeModelSettings(info) {
-    if (!els.generativeModel || !info) return;
-    const options = Array.isArray(info.options) ? info.options : [];
-    const selected = String(info.selected || "");
-    els.generativeModel.innerHTML = "";
-    options.forEach((name) => {
+  function fillModelSelect(selectEl, options, selected, emptyLabel) {
+    if (!selectEl) return;
+    const names = Array.isArray(options) ? options.slice() : [];
+    const want = selected == null ? "" : String(selected);
+    selectEl.innerHTML = "";
+    if (emptyLabel != null) {
+      const empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = emptyLabel;
+      if (!want) empty.selected = true;
+      selectEl.appendChild(empty);
+    }
+    names.forEach((name) => {
       const opt = document.createElement("option");
       opt.value = name;
       opt.textContent = name;
-      if (name === selected) opt.selected = true;
-      els.generativeModel.appendChild(opt);
+      if (name === want) opt.selected = true;
+      selectEl.appendChild(opt);
     });
-    if (selected && !options.includes(selected)) {
+    if (want && !names.includes(want)) {
       const opt = document.createElement("option");
-      opt.value = selected;
-      opt.textContent = selected + " (saved)";
+      opt.value = want;
+      opt.textContent = want + " (saved)";
       opt.selected = true;
-      els.generativeModel.appendChild(opt);
+      selectEl.appendChild(opt);
+    }
+  }
+
+  function applyGenerativeModelSettings(info) {
+    if (!info) return;
+    const options = Array.isArray(info.options) ? info.options : [];
+    const selected = String(info.selected || "");
+    fillModelSelect(els.generativeModel, options, selected, null);
+    const vemaCurrent = els.vemaOllamaModel ? String(els.vemaOllamaModel.value || "") : "";
+    fillModelSelect(
+      els.vemaOllamaModel,
+      options,
+      vemaCurrent,
+      "(empty = context model)"
+    );
+    if (selected) {
+      if (els.dChatModel) els.dChatModel.textContent = selected;
+      if (els.dLlm && (!els.dLlm.textContent || els.dLlm.textContent === "—")) {
+        els.dLlm.textContent = selected;
+      }
     }
   }
 
@@ -1666,7 +1694,14 @@
     if (els.vemaEnabled) els.vemaEnabled.checked = !!info.enabled;
     if (els.vemaDryRun) els.vemaDryRun.checked = !!info.dry_run;
     if (els.vemaOllamaModel && info.ollama_model != null) {
-      els.vemaOllamaModel.value = String(info.ollama_model);
+      const want = String(info.ollama_model);
+      if (![...els.vemaOllamaModel.options].some((o) => o.value === want)) {
+        const opt = document.createElement("option");
+        opt.value = want;
+        opt.textContent = want || "(empty = context model)";
+        els.vemaOllamaModel.appendChild(opt);
+      }
+      els.vemaOllamaModel.value = want;
     }
     if (els.vemaTransportValue && info.transport) {
       els.vemaTransportValue.textContent = String(info.transport);
@@ -1998,6 +2033,14 @@
     if (!apiReady()) return;
     try {
       const info = await window.pywebview.api.bootstrap();
+      const diagBanner = document.getElementById("core-diag-banner");
+      if (diagBanner) {
+        const on = Boolean(info && info.core_diag);
+        diagBanner.hidden = !on;
+        diagBanner.textContent = on
+          ? ("Diagnostics ON" + (info.core_diag_run_id ? " · " + info.core_diag_run_id : ""))
+          : "";
+      }
       if (info.version_label) {
         if (els.appVersion) els.appVersion.textContent = info.version_label;
         const sv = document.getElementById("settings-version");
@@ -2007,6 +2050,8 @@
       }
       if (!info) return;
       els.dOllaya.textContent = info.ollaya_label || "—";
+      if (els.dChatModel) els.dChatModel.textContent = info.generative_model || "—";
+      if (els.dLlm) els.dLlm.textContent = info.generative_model || "—";
       els.dModel.textContent = info.model_label || "—";
       els.dThreshold.textContent =
         info.threshold == null ? "—" : String(info.threshold);
@@ -2144,6 +2189,10 @@
       try {
         const info = await window.pywebview.api.set_generative_model(want);
         applyGenerativeModelSettings(info);
+        if (info && info.selected) {
+          if (els.dChatModel) els.dChatModel.textContent = String(info.selected);
+          if (els.dLlm) els.dLlm.textContent = String(info.selected);
+        }
         if (info && info.error) console.warn("set_generative_model", info.error);
       } catch (e) {
         console.warn(e);

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import atexit
 import json
+import os
 import sys
 import threading
 from pathlib import Path
@@ -228,6 +229,9 @@ class VegaApi:
             "ollaya_label": f"{'reachable' if ok else 'unreachable'} — {msg[:80]}",
             "model_label": f"{'available' if mok else 'missing'} — {mmsg}",
             "model": self.service.client.model,
+            "generative_model": __import__(
+                "context.generative_model", fromlist=["resolve_generative_model"]
+            ).resolve_generative_model(self.service.config.raw),
             "threshold": self.service.client.acceptance_threshold,
             "base_url": self.service.client.base_url,
             "speech_mode": snap.mode,
@@ -252,6 +256,9 @@ class VegaApi:
             **{f"vema_{k}": v for k, v in self.get_vema_settings().items()},
             **{f"tts_{k}": v for k, v in self.get_tts_settings().items()},
             "presentation": self.get_presentation(),
+            "core_diag": (os.environ.get("VEGA_CORE_DIAG") or "").strip().casefold()
+            in {"1", "true", "yes", "on"},
+            "core_diag_run_id": (os.environ.get("VEGA_RUN_ID") or "").strip(),
         }
 
     def get_speech_status(self) -> dict[str, Any]:
@@ -430,6 +437,14 @@ class VegaApi:
 
         execute = bool(getattr(item, "execute_allowed", False))
         command = str(getattr(item, "text", "") or "")
+        try:
+            from listen.logging_util import log_conversation_event
+
+            kind = str(getattr(item, "kind", "") or "")
+            if kind != "voice_command":
+                log_conversation_event("typed", command, source="typed")
+        except Exception:
+            pass
         with self._lock:
             handle = self.service.begin_request(execute_allowed=execute)
             if handle is None:
@@ -496,6 +511,37 @@ class VegaApi:
                 mq_request_id=getattr(item, "request_id", None),
                 interaction_id=getattr(handle, "interaction_id", None) or None,
             )
+            try:
+                from listen.logging_util import log_conversation_event
+
+                intent = getattr(outcome, "intent", None)
+                route = getattr(outcome, "route", None)
+                if intent or route:
+                    decide_ms = getattr(outcome, "decide_ms", None)
+                    log_conversation_event(
+                        "laya",
+                        str(intent or route or ""),
+                        intent=intent,
+                        route=route,
+                        route_reason=getattr(outcome, "route_reason", None),
+                        decide_ms=decide_ms if decide_ms else None,
+                        request_id=handle.request_id,
+                    )
+                state = str(getattr(outcome, "state", "") or "")
+                if state.casefold() in {"cancelled", "canceled"}:
+                    log_conversation_event(
+                        "canceled",
+                        command,
+                        request_id=handle.request_id,
+                    )
+                elif state.casefold() in {"rejected", "error"}:
+                    log_conversation_event(
+                        "rejected" if state.casefold() == "rejected" else "failed",
+                        str(getattr(outcome, "result_text", "") or ""),
+                        request_id=handle.request_id,
+                    )
+            except Exception:
+                pass
             payload = self._serialize_outcome(outcome, request_id=handle.request_id)
             payload["mq_request_id"] = getattr(item, "request_id", None)
             payload["execute_allowed"] = execute

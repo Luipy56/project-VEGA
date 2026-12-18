@@ -75,9 +75,9 @@ class CancelVisual127Tests(unittest.TestCase):
         sync = (root / "ui_assets" / "mq_gui_sync.js").read_text(encoding="utf-8")
         self.assertIn("shouldPresentCancellation", sync)
         self.assertIn("toneForSemantic", sync)
-        from version import __version__
+        from version import version_tuple
 
-        self.assertEqual(__version__, "0.0.127")
+        self.assertGreaterEqual(version_tuple(), (0, 0, 127))
 
     def test_cancel_status_yields_to_next_turn(self) -> None:
         key, label = status_after_outcome("Cancelled", True, False)
