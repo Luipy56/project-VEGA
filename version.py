@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-__version__ = "0.0.135-fork"
+__version__ = "0.0.136-fork"
 
 _VERSION_RE = re.compile(
     r"^(?:[vV])?(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)"
