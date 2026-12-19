@@ -203,7 +203,7 @@
   const CONTEXT_COPY = {
     en: {
       enabledLabel: "Keep short-lived speech context",
-      generativeModelLabel: "Chat model (Ollama)",
+      generativeModelLabel: "Chat model",
       retentionLabel: "Retention",
       clearBtn: "Clear context now",
       cleared: "Context cleared",
@@ -431,9 +431,58 @@
     const key = String(state || "ready").toLowerCase();
     els.statusDot.dataset.state = key;
     els.statusLabel.textContent = label || state || "Ready";
+    if (key === "speaking") document.body.dataset.wave = "speaking";
+    else if (key === "listening" || key === "recording") document.body.dataset.wave = "listening";
+    else document.body.dataset.wave = "idle";
+    paintWaveform(key);
+  }
+
+  function paintStartup(st) {
+    const overlay = document.getElementById("init-overlay");
+    const engines = (st && st.engines) || {};
+    const map = { laya: "laya", qwen: "qwen35", qwen3_tts: "qwen3_tts", reference_b: "reference_b", speech: "speech" };
+    let done = 0;
+    let total = 0;
+    Object.keys(map).forEach((view) => {
+      const eng = engines[map[view]] || engines[view] || {};
+      const status = String(eng.status || "pending");
+      const row = document.querySelector('#init-list li[data-engine="' + view + '"]');
+      if (row) {
+        row.dataset.status = status;
+        const state = row.querySelector(".init-state");
+        if (state) state.textContent = status;
+      }
+      total += 1;
+      if (status === "ready" || status === "skipped") done += 1;
+      const detailId = { laya: "d-ready-laya", qwen: "d-ready-qwen", qwen3_tts: "d-ready-tts", reference_b: "d-ready-refb", speech: "d-ready-speech" }[view];
+      const detail = document.getElementById(detailId);
+      if (detail) detail.textContent = status + (eng.detail ? " · " + eng.detail : "");
+    });
+    const fill = document.getElementById("init-progress-fill");
+    if (fill) fill.style.width = Math.max(8, Math.round((done / Math.max(1, total)) * 100)) + "%";
+    const phase = String((st && st.phase) || "pending").toLowerCase();
+    const kicker = document.getElementById("init-kicker");
+    const retry = document.getElementById("init-retry");
+    if (phase === "ready") {
+      if (kicker) kicker.textContent = "All systems online.";
+      if (overlay) overlay.hidden = true;
+      document.body.dataset.startup = "ready";
+      if (retry) retry.hidden = true;
+    } else if (phase === "failed") {
+      if (kicker) kicker.textContent = "Startup failed";
+      if (overlay) overlay.hidden = false;
+      document.body.dataset.startup = "failed";
+      if (retry) retry.hidden = false;
+    } else {
+      if (kicker) kicker.textContent = "Initializing systems...";
+      if (overlay) overlay.hidden = false;
+      document.body.dataset.startup = "loading";
+      if (retry) retry.hidden = true;
+    }
   }
 
   window.__vegaModelStartupUI = function (st) {
+    paintStartup(st);
     const phase = String((st && st.phase) || "pending").toLowerCase();
     if (phase === "ready") {
       if (document.body.dataset.modelStartup === "1") {
@@ -454,7 +503,7 @@
       mascotOrchPhase = null;
       mascotResponsePhase = "failed";
     } else {
-      setStatus("processing", "Preparing systems...");
+      setStatus("processing", "Initializing systems...");
       mascotOrchPhase = "thinking";
       mascotResponsePhase = "processing";
     }
@@ -1308,8 +1357,97 @@
   }
 
   function setSettingsPane(pane) {
-    const name = String(pane || "listen");
-  
+    const name = String(pane || "general");
+    document.querySelectorAll(".settings-tab").forEach((btn) => {
+      const on = btn.getAttribute("data-pane") === name;
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll(".settings-pane").forEach((el) => {
+      const id = el.id || "";
+      const match = id === `settings-pane-${name}`;
+      el.hidden = !match;
+    });
+  }
+
+  let modelDraft = "";
+  let modelCommitted = "";
+
+  function renderModelPicker(info) {
+    const list = document.getElementById("model-picker-list");
+    const value = document.getElementById("model-picker-value");
+    const status = document.getElementById("ollama-status-text");
+    const dot = document.getElementById("ollama-dot");
+    const current = document.getElementById("model-current-line");
+    const options = Array.isArray(info && info.options) ? info.options : [];
+    const selected = String((info && (info.selected || info.configured)) || "");
+    const loaded = String((info && info.loaded) || "");
+    if (!modelCommitted) modelCommitted = selected;
+    if (!modelDraft) modelDraft = selected;
+    if (dot) dot.dataset.ok = info && info.ollama_ok ? "true" : "false";
+    if (status) {
+      if (!info || !info.ollama_ok) status.textContent = "Connection failure";
+      else if (!options.length) status.textContent = "No models installed";
+      else status.textContent = "Connected";
+    }
+    if (value) value.textContent = modelDraft || "Select a model";
+    if (current) {
+      current.textContent =
+        "Current model: " + (selected || "none") +
+        (loaded ? " · Loaded: " + loaded : " · Loaded: none");
+    }
+    if (!list) return;
+    list.innerHTML = "";
+    if (!info || !info.ollama_ok) {
+      const li = document.createElement("li");
+      li.textContent = (info && info.ollama_detail) || "Ollama is not reachable";
+      list.appendChild(li);
+      return;
+    }
+    if (!options.length) {
+      const li = document.createElement("li");
+      li.textContent = "No local models found";
+      list.appendChild(li);
+      return;
+    }
+    const isLoaded = (name) =>
+      loaded && (name === loaded || loaded.indexOf(name) === 0 || name.indexOf(loaded) === 0);
+    const ordered = options.slice().sort((a, b) => {
+      const rank = (name) => (isLoaded(name) ? 0 : name === selected ? 1 : name === modelDraft ? 2 : 3);
+      return rank(a) - rank(b) || a.localeCompare(b);
+    });
+    ordered.forEach((name) => {
+      const li = document.createElement("li");
+      li.setAttribute("role", "option");
+      li.dataset.model = name;
+      li.setAttribute("aria-selected", name === modelDraft ? "true" : "false");
+      const label = document.createElement("span");
+      label.textContent = name;
+      li.appendChild(label);
+      const marks = document.createElement("span");
+      marks.className = "model-marks";
+      if (isLoaded(name)) {
+        const tag = document.createElement("span");
+        tag.className = "model-loaded";
+        tag.textContent = "Loaded";
+        marks.appendChild(tag);
+      }
+      if (name === modelDraft) {
+        const tag = document.createElement("span");
+        tag.className = "model-check";
+        tag.textContent = "✓";
+        marks.appendChild(tag);
+      }
+      if (marks.childElementCount) li.appendChild(marks);
+      li.addEventListener("click", () => {
+        modelDraft = name;
+        if (els.generativeModel) els.generativeModel.value = name;
+        renderModelPicker(info);
+        list.hidden = true;
+      });
+      list.appendChild(li);
+    });
+  }
+
   async function refreshGenerativeModelSettings() {
     if (!apiReady() || !window.pywebview.api.get_generative_model_settings) return;
     try {
@@ -1350,7 +1488,9 @@
     if (!info) return;
     const options = Array.isArray(info.options) ? info.options : [];
     const selected = String(info.selected || "");
-    fillModelSelect(els.generativeModel, options, selected, null);
+    modelCommitted = selected;
+    if (!modelDraft) modelDraft = selected;
+    fillModelSelect(els.generativeModel, options, modelDraft || selected, null);
     const vemaCurrent = els.vemaOllamaModel ? String(els.vemaOllamaModel.value || "") : "";
     fillModelSelect(
       els.vemaOllamaModel,
@@ -1358,32 +1498,28 @@
       vemaCurrent,
       "(empty = context model)"
     );
+    renderModelPicker(info);
     if (selected) {
       if (els.dChatModel) els.dChatModel.textContent = selected;
       if (els.dLlm && (!els.dLlm.textContent || els.dLlm.textContent === "—")) {
         els.dLlm.textContent = selected;
       }
     }
-  }
-
-    document.querySelectorAll(".settings-tab").forEach((btn) => {
-      const on = btn.getAttribute("data-pane") === name;
-      btn.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    document.querySelectorAll(".settings-pane").forEach((el) => {
-      const id = el.id || "";
-      const match = id === `settings-pane-${name}`;
-      el.hidden = !match;
-    });
+    const loadedEl = document.getElementById("d-loaded-model");
+    if (loadedEl) loadedEl.textContent = info.loaded || "none";
   }
 
   function setSettingsOpen(open) {
     settingsOpen = open;
+    document.body.classList.toggle("settings-open", open);
     els.settingsPanel.hidden = !open;
     els.settingsBackdrop.hidden = !open;
     els.settingsBtn.setAttribute("aria-pressed", open ? "true" : "false");
+    if (apiReady() && window.pywebview.api.set_chrome_title) {
+      window.pywebview.api.set_chrome_title(open ? "Settings" : "VEGA").catch(() => {});
+    }
     // Settings is an overlay — never resize the main window for it.
-    if (open) setSettingsPane("listen");
+    if (open) setSettingsPane("general");
   }
 
   function setDetailsOpen(open) {
@@ -1704,8 +1840,7 @@
   }
 
   function contextLangFromLocale(locale) {
-    const key = String(locale || "").toLowerCase();
-    return key.startsWith("es") ? "es" : "en";
+    return "en";
   }
 
   function applyContextLocaleCopy(locale) {
@@ -2110,6 +2245,52 @@
     startPresentationMenuPoll();
   }
 
+
+  function ensureWaveform() {
+    const root = document.getElementById("waveform");
+    if (!root || root.childElementCount) return;
+    for (let i = 0; i < 26; i += 1) {
+      const bar = document.createElement("span");
+      root.appendChild(bar);
+    }
+  }
+
+  function paintWaveform(state) {
+    ensureWaveform();
+    const root = document.getElementById("waveform");
+    if (!root) return;
+    const active = state === "speaking" || state === "listening" || state === "recording";
+    Array.from(root.children).forEach((bar, idx) => {
+      const mid = 11;
+      const dist = Math.abs(idx - mid);
+      const base = active ? Math.max(8, 26 - dist * 1.6) : Math.max(6, 16 - dist * 0.7);
+      bar.style.height = base + "px";
+    });
+  }
+
+  async function refreshMemoryGlance() {
+    if (!apiReady() || !window.pywebview.api.get_memory_glance) return;
+    try {
+      const info = await window.pywebview.api.get_memory_glance();
+      const strip = document.getElementById("memory-strip");
+      if (!strip) return;
+      if (!info || !info.ok) {
+        strip.hidden = true;
+        return;
+      }
+      strip.hidden = false;
+      const used = document.getElementById("memory-used");
+      const avail = document.getElementById("memory-available");
+      const fill = document.getElementById("memory-bar-fill");
+      if (used) used.textContent = (info.used_gib != null ? info.used_gib + " GiB used" : "n/a");
+      if (avail) avail.textContent = (info.available_gib != null ? info.available_gib + " GiB available" : "n/a");
+      if (fill && info.total_bytes && info.used_bytes) {
+        const pct = Math.max(0, Math.min(100, (info.used_bytes / info.total_bytes) * 100));
+        fill.style.width = pct.toFixed(1) + "%";
+      }
+    } catch (e) {}
+  }
+
   async function bootstrap() {
     if (!apiReady()) return;
     try {
@@ -2132,6 +2313,8 @@
       if (!info) return;
       els.dOllaya.textContent = info.ollaya_label || "—";
       if (els.dChatModel) els.dChatModel.textContent = info.generative_model || "—";
+      refreshMemoryGlance();
+      refreshGenerativeModelSettings();
       if (els.dLlm) els.dLlm.textContent = info.generative_model || "—";
       els.dModel.textContent = info.model_label || "—";
       els.dThreshold.textContent =
@@ -2248,7 +2431,7 @@
 
   document.querySelectorAll(".settings-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
-      setSettingsPane(btn.getAttribute("data-pane") || "listen");
+      setSettingsPane(btn.getAttribute("data-pane") || "general");
     });
   });
 
@@ -2263,21 +2446,59 @@
   });
 
   
-  if (els.generativeModel) {
-    els.generativeModel.addEventListener("change", async () => {
-      if (!apiReady() || !window.pywebview.api.set_generative_model) return;
-      const want = els.generativeModel.value;
-      try {
-        const info = await window.pywebview.api.set_generative_model(want);
-        applyGenerativeModelSettings(info);
-        if (info && info.selected) {
-          if (els.dChatModel) els.dChatModel.textContent = String(info.selected);
-          if (els.dLlm) els.dLlm.textContent = String(info.selected);
-        }
-        if (info && info.error) console.warn("set_generative_model", info.error);
-      } catch (e) {
-        console.warn(e);
+  const pickerBtn = document.getElementById("model-picker-btn");
+  const pickerList = document.getElementById("model-picker-list");
+  if (pickerBtn && pickerList) {
+    pickerBtn.addEventListener("click", () => {
+      const open = pickerList.hidden;
+      pickerList.hidden = !open;
+      pickerBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (!pickerList.hidden) pickerBtn.setAttribute("aria-expanded", "true");
+    });
+  }
+  const applyBtn = document.getElementById("model-apply-btn");
+  const cancelModelBtn = document.getElementById("model-cancel-btn");
+  const applyStatus = document.getElementById("model-apply-status");
+  if (cancelModelBtn) {
+    cancelModelBtn.addEventListener("click", async () => {
+      modelDraft = modelCommitted;
+      if (pickerList) pickerList.hidden = false;
+      await refreshGenerativeModelSettings();
+      if (applyStatus) {
+        applyStatus.hidden = false;
+        applyStatus.textContent = "Selection restored. Active model unchanged.";
       }
+    });
+  }
+  if (applyBtn) {
+    applyBtn.addEventListener("click", async () => {
+      if (!apiReady() || !window.pywebview.api.apply_generative_model) return;
+      const want = modelDraft || (els.generativeModel && els.generativeModel.value) || "";
+      if (applyStatus) {
+        applyStatus.hidden = false;
+        applyStatus.textContent = "Loading model…";
+      }
+      try {
+        const info = await window.pywebview.api.apply_generative_model(want);
+        if (info && info.error) {
+          if (applyStatus) applyStatus.textContent = info.error;
+          modelDraft = modelCommitted;
+          applyGenerativeModelSettings(info);
+          return;
+        }
+        modelCommitted = String((info && info.selected) || want);
+        modelDraft = modelCommitted;
+        applyGenerativeModelSettings(info);
+        if (applyStatus) applyStatus.textContent = "Model applied.";
+      } catch (e) {
+        if (applyStatus) applyStatus.textContent = String(e && e.message ? e.message : e);
+      }
+    });
+  }
+  const initRetry = document.getElementById("init-retry");
+  if (initRetry) {
+    initRetry.addEventListener("click", async () => {
+      try { await window.pywebview.api.model_startup_retry(); } catch (e) {}
     });
   }
 
@@ -2654,4 +2875,4 @@
 
 })();
 
-try { window.addEventListener('pywebviewready', () => { modelStartup.start(); refreshGenerativeModelSettings(); }); } catch (e) {}
+try { window.addEventListener('pywebviewready', () => { modelStartup.start(); }); } catch (e) {}

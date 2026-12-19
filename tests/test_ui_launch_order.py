@@ -42,7 +42,6 @@ class UiLaunchOrderTests(unittest.TestCase):
         self.assertIn("context-enabled", html)
         self.assertIn("context-clear-btn", html)
         self.assertIn("other people in the room", html)
-        self.assertIn("otras personas en la habitación", html)
         self.assertIn("get_context_settings", ui)
         self.assertIn("set_context_enabled", ui)
         self.assertIn("vema-enabled", html)

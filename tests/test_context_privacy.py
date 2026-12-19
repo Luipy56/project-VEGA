@@ -127,7 +127,6 @@ class ContextPrivacyUiAssetsTests(unittest.TestCase):
         self.assertIn('id="context-enabled"', html)
         self.assertIn('id="context-clear-btn"', html)
         self.assertIn("other people in the room", html)
-        self.assertIn("otras personas en la habitación", html)
         js = (ROOT / "ui_assets" / "app.js").read_text(encoding="utf-8")
         self.assertIn("set_context_enabled", js)
         self.assertIn("clear_context", js)

@@ -16,14 +16,9 @@ step_percent = 10
 [ui]
 # Assistant spoken+typed replies (en default). User STT may stay Spanish.
 assistant_language = "en"
-companion_y = 243
-companion_x = 655
-presentation_mode = "interaction"
-interaction_y = 181
-interaction_x = 516
-window_width = 480
-window_height = 620
-window_height_details = 740
+window_width = 420
+window_height = 724
+window_height_details = 820
 # Optional floating utility behavior (off by default).
 always_on_top = false
 

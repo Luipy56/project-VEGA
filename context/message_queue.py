@@ -350,6 +350,15 @@ class MessageQueue:
                 )
                 if self._cancel_active.is_set() or run_epoch != self._read_epoch():
                     canceled = True
+                elif outcome is not None:
+                    # Publish validated text now. Do not wait for TTS drain.
+                    with self._cv:
+                        if self._active is item and run_epoch == self._epoch:
+                            outcome["mq_published_early"] = True
+                            item.outcome = outcome
+                            self._publish_outcome(item, outcome)
+                if canceled:
+                    pass
                 elif self._speech_waiter is not None and not canceled:
                     out_state = str((outcome or {}).get("state") or "")
                     skip_speech = bool((outcome or {}).get("skip_speech"))
@@ -421,7 +430,22 @@ class MessageQueue:
                     self._set_terminal(item, "completed")
                     terminal = "completed"
             item.outcome = outcome
-            self._publish_outcome(item, outcome or {})
+            already = bool((outcome or {}).get("mq_published_early"))
+            same_answer = (
+                already
+                and self._last_outcome is not None
+                and self._last_outcome.get("mq_request_id") == item.request_id
+                and str(self._last_outcome.get("state") or "") == str((outcome or {}).get("state") or "")
+                and not canceled
+            )
+            if not same_answer:
+                if canceled and already and str((outcome or {}).get("state") or "") not in {"Cancelled", "Canceled"}:
+                    # Speech cancel must not replace an already published answer.
+                    kept = dict(self._last_outcome or outcome or {})
+                    kept["mq_status"] = item.status
+                    self._last_outcome = kept
+                else:
+                    self._publish_outcome(item, outcome or {})
             self._remember(item)
             _mq_log(
                 "turn_completed" if terminal != "canceled" else "canceled",
