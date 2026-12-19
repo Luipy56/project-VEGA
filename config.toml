@@ -90,6 +90,9 @@ transport = "http"
 dry_run = false
 # Live Smart Session Client: ordinary work uses /vema/v1/work without prefer=create.
 smart_session_client = true
+# Safe continuity (0.0.129): confirmed bindings only. false = Maestro work locked (no legacy unsafe execute).
+# Enable only after human acceptance of the confirmation contract.
+safe_session_continuity = false
 # Sanitize/structure model for title+prompt JSON (context/vema_sanitize.py).
 # Empty = fall back to [context] ollama_model. Evaluate models separately.
 ollama_model = "qwen3.5:9b"

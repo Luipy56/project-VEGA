@@ -53,15 +53,16 @@ def request_id_error(value: str) -> str | None:
 
 
 def constrain_work_prompt(user_text: str, prompt: str) -> str:
-    # Keep a short user task when the model expanded it into a topic essay.
+    """Prefer the operator utterance for Maestro delegation (faithful forwarding)."""
     user = (user_text or "").strip()
     model = (prompt or "").strip()
-    if not model:
-        return model
-    # Keep the user's task, including constraints, when the model writes an essay.
-    if user and len(user) <= 500 and len(model) > max(len(user) + 80, int(len(user) * 1.8)):
+    if user and len(user) <= 800:
+        if not model:
+            return user
+        if len(model) > max(len(user) + 40, int(len(user) * 1.3)):
+            return user
         return user
-    return model
+    return model or user
 
 
 def session_ref_error(value: str) -> str | None:

@@ -358,16 +358,16 @@ def _build_agent(cfg: PydanticAIConfig) -> Any:
     )
 
     @agent.tool
-    def maestro_work(ctx: RunContext[VegaDeps], prompt: str, force_create: bool = False) -> str:
+    def maestro_work(ctx: RunContext[VegaDeps], prompt: str) -> str:
         """Delegate investigation of a named remote project to Maestro.
 
         Put the user task in prompt, including the project name as they said it.
         Treat that name as a catalog identity, not a topic to explain.
         Do not expand it into science or guessed product copy.
-        A project name is not a request id. force_create: true only if the user
-        clearly demands a brand-new Maestro session.
+        A project name is not a request id.
+        Do not pass session_ref or force_create — Python owns session confirmation.
         """
-        args = {"prompt": prompt, "force_create": force_create}
+        args = {"prompt": prompt}
         return _dispatch_tool(ctx.deps, "maestro_work", args)
 
     @agent.tool
@@ -550,7 +550,16 @@ def _prepare_tool_args(deps: VegaDeps, name: str, args: dict[str, Any]) -> tuple
                 original_chars=len(prompt),
                 constrained_chars=len(constrained),
             )
-        cleaned["prompt"] = constrained
+        # Faithful forwarding: prefer the operator utterance for Maestro.
+        user = (deps.original_user_text or "").strip()
+        if user and len(user) <= 800:
+            cleaned["prompt"] = user
+        else:
+            cleaned["prompt"] = constrained
+        # 0.0.129: model must never supply routing knobs (always stripped).
+        cleaned.pop("session_ref", None)
+        cleaned.pop("force_create", None)
+        cleaned.pop("prefer_create", None)
         return cleaned, None
     if name == "maestro_request_status":
         rid = str(cleaned.get("request_id") or "").strip()
@@ -591,8 +600,44 @@ def _prepare_tool_args(deps: VegaDeps, name: str, args: dict[str, Any]) -> tuple
 
 
 
+
+def _host_vema_speakable(deps: VegaDeps) -> str:
+    """English host message for confirm / lock / accepted Maestro request."""
+    for name, _args, out in reversed(list(deps.tool_log or [])):
+        if name != "maestro_work":
+            continue
+        try:
+            obj = json.loads(out)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        state = str(obj.get("state") or obj.get("tool_result_state") or "").casefold()
+        text = str(obj.get("text") or "").strip()
+        if state in {
+            "need_confirm",
+            "cancelled",
+            "rejected",
+            "safe_continuity_off",
+        }:
+            return text
+        if state in {"queued", "accepted", "running", "resume", "create"} and text:
+            # Prefer a short English ack; keep host text if already good.
+            rid = str(obj.get("request_id") or "").strip()
+            if "Maestro" in text or "Confirm" in text or "locked" in text.casefold():
+                return text
+            if rid:
+                return (
+                    f"Maestro accepted the request. Request state is {state}. "
+                    f"Request id {rid}."
+                )
+            return f"Maestro accepted the request. Request state is {state}."
+        break
+    return ""
+
+
 def _work_result_is_accepted(out: str) -> bool:
-    """True when a work tool result means delegation already happened."""
+    """True when a work tool result means remote delegation already happened."""
     try:
         obj = json.loads(out)
     except json.JSONDecodeError:
@@ -602,9 +647,22 @@ def _work_result_is_accepted(out: str) -> bool:
     if obj.get("duplicate_suppressed"):
         return True
     state = str(obj.get("state") or obj.get("tool_result_state") or "").casefold()
-    if state in {"queued", "accepted", "running", "work", "create", "resume"}:
+    # Confirmation / lock states are local — never mark the turn as delegated.
+    if state in {
+        "need_confirm",
+        "need_resolve",
+        "cancelled",
+        "rejected",
+        "safe_continuity_off",
+        "safe_routing_block",
+        "missing_binding_ref",
+        "session_ref_not_bound",
+    }:
+        return False
+    if state in {"queued", "accepted", "running", "create", "resume"}:
         return True
-    if obj.get("request_id") or obj.get("session_ref"):
+    # Do not treat a bare session_ref on a confirm payload as acceptance.
+    if state in {"work", ""} and (obj.get("request_id") or obj.get("session_ref")):
         return True
     return False
 
@@ -737,13 +795,20 @@ def _dispatch_tool(deps: VegaDeps, name: str, args: dict[str, Any]) -> str:
 
     from context.agent_local_tools import AgentLocalAction, execute_agent_local_action
 
+    # 0.0.129: maestro_work never forwards model session_ref / force_create.
+    if name == "maestro_work":
+        route_ref = ""
+        route_force = False
+    else:
+        route_ref = str(args.get("session_ref") or "")
+        route_force = bool(args.get("force_create"))
     action = AgentLocalAction(
         action=name,  # type: ignore[arg-type]
         prompt=str(args.get("prompt") or ""),
         request_id=str(args.get("request_id") or ""),
         client_request_id=str(args.get("client_request_id") or ""),
-        session_ref=str(args.get("session_ref") or ""),
-        force_create=bool(args.get("force_create")),
+        session_ref=route_ref,
+        force_create=route_force,
     )
     # Reject empty session_ref for meta
     if name == "maestro_session_meta" and not action.session_ref.strip():
@@ -1931,6 +1996,11 @@ def orchestrate_pydantic_ai_query(
         )
         text = model_text.strip()
         prose_meta = {"policy_exception": True}
+
+    # 0.0.129: host-authored VEMA confirmation / ack wins over model paraphrase.
+    host_vema = _host_vema_speakable(deps)
+    if host_vema:
+        text = host_vema
 
     # One authoritative answer for Aqua + TTS (strip parroted voice-contract prose).
     from context.speech_safe import strip_role_instruction_echo

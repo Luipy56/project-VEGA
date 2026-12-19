@@ -546,61 +546,9 @@ def answer_vema_query(
     t0 = time.time() if False else __import__("time").time()
 
     try:
-        if force_create:
-            payload: dict[str, Any] = {
-                "title": sanitized.title,
-                "prompt": sanitized.prompt,
-                "priority": "normal",
-                "dry_run": bool(cfg.dry_run),
-                "hints": {
-                    "catalog_project": None,
-                    "hosts": [],
-                    "tags": ["vega", "voice", "force_create"],
-                },
-            }
-            if excerpt:
-                payload["context_excerpt"] = excerpt[:4000]
-            task_id = maestro.create_task(payload)
-            text = _vema_success_text(
-                task_id, sanitized.title, dry_run=bool(cfg.dry_run)
-            )
-            finish_semantic_work(
-                iid,
-                client_request_id=client_request_id,
-                uncertain=False,
-                prompt=sanitized.prompt,
-                maestro_request_id=str(task_id),
-            )
-            log_event(
-                "vema",
-                "vema.request.finished",
-                level="INFO",
-                interaction_id=iid or None,
-                client_request_id=client_request_id,
-                maestro_request_id=str(task_id),
-                action="create",
-                state="force_create",
-                elapsed_ms=round((__import__("time").time() - t0) * 1000.0, 1),
-            )
-            return VemaRouteResult(
-                ok=True,
-                text=text,
-                reason="ok",
-                matched=True,
-                task_id=task_id,
-                title=sanitized.title,
-                prompt=sanitized.prompt,
-                dry_run=bool(cfg.dry_run),
-                elapsed_ms=sanitized.elapsed_ms,
-                interaction_id=iid,
-                client_request_id=client_request_id,
-                action="create",
-                phase="accepted",
-                outcome_state="Completed",
-            )
-
-        work_fn = getattr(maestro, "work", None)
-        if not callable(work_fn):
+        # 0.0.130: force_create no longer bypasses authorization.
+        # All remote work goes through AuthorizedMaestroEgress (fail closed).
+        if not callable(getattr(maestro, "work", None)):
             raise MaestroClientError(
                 "Maestro client missing work(); cannot do semantic handoff"
             )
@@ -640,17 +588,101 @@ def answer_vema_query(
                 outcome_state="Rejected",
             )
 
-        work_hints: dict[str, Any] = {}
-        if excerpt:
-            # Ambient buffer excerpt for Maestro (same cap as force-create path).
-            work_hints["context_excerpt"] = excerpt[:4000]
-        resp = work_fn(
-            prompt=sanitized.prompt,
-            client_request_id=client_request_id,
-            hints=work_hints or None,
-            session_ref="",
-            filters=None,
+        from context.vema_authorized_egress import (
+            AuthorizedMaestroEgress,
+            AuthzContext,
+            WorkMode,
         )
+        from context.vema_safe_routing import (
+            build_pending_from_query,
+            decide_safe_work,
+            safe_session_continuity_enabled,
+        )
+        from context.vema_session_binding import get_session_binding_store
+
+        execute_allowed = bool(
+            getattr(answer_vema_query, "_execute_allowed", False)
+        )
+        # Faithful operator text — do not forward sanitizer essays as authority.
+        forward = (query or "").strip() or sanitized.prompt
+        authz = AuthzContext(
+            execute_allowed=execute_allowed,
+            interaction_id=iid,
+            client_request_id=client_request_id,
+            operator_text=query,
+            forward_prompt=forward,
+            mode=WorkMode.REJECT,
+        )
+        store = get_session_binding_store()
+        if not safe_session_continuity_enabled(cfg):
+            authz = authz.with_mode(WorkMode.REJECT)
+        else:
+            decision = decide_safe_work(
+                store=store,
+                prompt=forward,
+                original_user_text=query,
+                model_session_ref="",
+                model_force_create=False,
+                client_request_id=client_request_id,
+                es=False,
+            )
+            client_request_id = decision.client_request_id or client_request_id
+            if decision.action in {"need_resolve", "need_confirm"}:
+                authz = authz.with_mode(
+                    WorkMode.RESOLVE, client_request_id=client_request_id
+                )
+            elif decision.action == "execute_resume" and decision.binding is not None:
+                authz = authz.with_mode(
+                    WorkMode.CONFIRMED_RESUME,
+                    session_ref=decision.binding.session_ref,
+                    prefer="resume",
+                    client_request_id=client_request_id,
+                )
+            elif decision.action == "execute_create":
+                authz = authz.with_mode(
+                    WorkMode.CONFIRMED_CREATE,
+                    prefer="create",
+                    client_request_id=client_request_id,
+                )
+            elif decision.action in {"cancelled", "rejected"}:
+                finish_semantic_work(
+                    iid, client_request_id=client_request_id, uncertain=False
+                )
+                return VemaRouteResult(
+                    ok=decision.action == "cancelled",
+                    text=(decision.message or decision.action)[:800],
+                    reason=decision.action,
+                    matched=True,
+                    interaction_id=iid,
+                    client_request_id=client_request_id,
+                    outcome_state="Rejected",
+                    phase=decision.action,
+                )
+            else:
+                authz = authz.with_mode(WorkMode.REJECT)
+
+        eg = AuthorizedMaestroEgress(maestro, vema_cfg=cfg).submit_work(authz)
+        if eg.reason == "need_confirm":
+            pending = build_pending_from_query(
+                sessions_payload=eg.raw if eg.raw else {"sessions": []},
+                prompt=forward,
+                original_user_text=query,
+            )
+            store.set_pending(pending)
+        resp = {
+            "ok": eg.ok,
+            "action": eg.action
+            or ("clarify" if eg.reason == "need_confirm" else ""),
+            "state": (
+                "need_clarification"
+                if eg.reason == "need_confirm"
+                else (eg.state or eg.reason)
+            ),
+            "request_id": eg.request_id or client_request_id,
+            "session_ref": eg.session_ref,
+            "message": eg.text,
+            "data": eg.raw,
+        }
     except MaestroClientError as exc:
         classified = classify_exception(exc)
         recovered_state = ""
@@ -854,7 +886,9 @@ def answer_vema_query(
                     original_user_text=query,
                 )
             )
-    text = user_message_for_resolution(parsed, es=es)
+    # Prefer host egress English text when provided.
+    host_msg = str((resp or {}).get("message") or "").strip()
+    text = host_msg or user_message_for_resolution(parsed, es=False)
     if not text.strip():
         text = _vema_success_text(request_id, sanitized.title, dry_run=bool(cfg.dry_run))
     finish_semantic_work(

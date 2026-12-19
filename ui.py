@@ -446,6 +446,7 @@ class VegaApi:
         except Exception:
             pass
         with self._lock:
+            self._ui_execute_checked = bool(execute)
             handle = self.service.begin_request(execute_allowed=execute)
             if handle is None:
                 try:
@@ -825,6 +826,19 @@ class VegaApi:
         # Safety: never leak prompt/transcript dumps into Details JSON.
         for banned in ("prompt_context", "buffer_text", "transcript_dump", "fragments"):
             details.pop(banned, None)
+        # 0.0.131 structured VEMA confirmation for Aqua.
+        vema_candidates = getattr(outcome, "vema_candidates", None) or []
+        vema_pending = bool(getattr(outcome, "vema_pending", False))
+        try:
+            from context.vema_confirmation import get_confirmation_machine
+
+            snap = get_confirmation_machine().snapshot()
+            if not vema_candidates:
+                vema_candidates = list(snap.get("candidates") or [])
+            if snap.get("pending"):
+                vema_pending = True
+        except Exception:
+            snap = {}
         return {
             "state": outcome.state,
             "transcript": outcome.transcript,
@@ -841,6 +855,16 @@ class VegaApi:
             "response_text": panel.text,
             "response_label": panel.label,
             "response_show_answer": panel.show_answer,
+            "skip_speech": bool(getattr(outcome, "skip_speech", False)),
+            "vema_pending": vema_pending,
+            "vema_phase": str(
+                getattr(outcome, "vema_phase", "") or snap.get("phase") or ""
+            ),
+            "vema_txn_id": str(
+                getattr(outcome, "vema_txn_id", "") or snap.get("txn_id") or ""
+            ),
+            "vema_candidates": vema_candidates,
+            "spoken_summary": str(getattr(outcome, "spoken_summary", "") or ""),
         }
 
 
@@ -1058,6 +1082,9 @@ class VegaApi:
             "dry_run": bool(cfg.dry_run),
             "ollama_model": str(cfg.ollama_model),
             "transport": str(cfg.transport),
+            # Effective runtime flag (config.toml ⊕ config.local.toml merge).
+            "safe_session_continuity": bool(cfg.safe_session_continuity),
+            "smart_session_client": bool(cfg.smart_session_client),
         }
 
     def _invalidate_vema_clients(self) -> None:
@@ -1081,6 +1108,161 @@ class VegaApi:
             raw["ollama_model"] = str(ollama_model).strip()
         self._invalidate_vema_clients()
         return self.get_vema_settings()
+
+    def get_vema_confirmation(self) -> dict[str, Any]:
+        """Snapshot of the Python-owned VEMA confirmation state machine."""
+        try:
+            from context.vema_confirmation import get_confirmation_machine
+
+            return get_confirmation_machine().snapshot()
+        except Exception as exc:  # noqa: BLE001
+            return {"phase": "idle", "pending": False, "error": str(exc)}
+
+    def vema_confirm(self, ordinal: int | None = None) -> dict[str, Any]:
+        """Explicit Aqua Confirm — binds session; executes only when Execute mode."""
+        from context.vema_confirmation import get_confirmation_machine
+        from context.vema_speech import speak_vema_summary
+        from context.vema_authorized_egress import (
+            AuthorizedMaestroEgress,
+            AuthzContext,
+            WorkMode,
+        )
+        from context.maestro_client import VemaConfig
+
+        execute = False
+        try:
+            execute = bool(getattr(self, "_last_execute_allowed", False))
+        except Exception:
+            execute = False
+        # Prefer live checkbox via service active handle if present.
+        with self._lock:
+            h = self._active_handle
+            if h is not None:
+                execute = bool(getattr(h, "execute_allowed", False))
+        # If no active turn, read execute from a soft flag set by submit.
+        execute = bool(getattr(self, "_ui_execute_checked", execute))
+
+        machine = get_confirmation_machine()
+        handled = machine.confirm(
+            ordinal=int(ordinal) if ordinal not in (None, "", False) else None,
+            create=False,
+            execute_allowed=execute,
+            client_request_id="",
+        )
+        result_text = handled.message
+        executed = False
+        state = "Completed"
+        if handled.action in {"cancelled", "rejected"}:
+            state = "Rejected"
+        elif handled.execute_authorized and handled.binding is not None:
+            vema_raw = self.service.config.raw.get("vema", {}) or {}
+            cfg = VemaConfig.from_mapping(vema_raw)
+            client = None
+            try:
+                client = self.service._maestro() if cfg.enabled else None
+            except Exception:
+                client = None
+            if client is None:
+                state = "Rejected"
+                result_text = "Maestro client unavailable after confirm."
+            else:
+                mode = (
+                    WorkMode.CONFIRMED_CREATE
+                    if handled.action == "execute_create"
+                    else WorkMode.CONFIRMED_RESUME
+                )
+                authz = AuthzContext(
+                    execute_allowed=True,
+                    operator_text=handled.txn.original_user_text if handled.txn else "",
+                    forward_prompt=handled.txn.prompt if handled.txn else "",
+                    mode=mode,
+                    session_ref=handled.binding.session_ref if handled.binding else "",
+                    prefer="create" if handled.action == "execute_create" else "resume",
+                )
+                eg = AuthorizedMaestroEgress(client, vema_cfg=cfg).submit_work(authz)
+                result_text = eg.text or handled.message
+                executed = bool(eg.remote_work and eg.ok)
+                state = "Completed" if eg.ok else "Rejected"
+                machine.consume_execute_auth()
+        try:
+            speak_vema_summary(
+                handled.spoken_summary or result_text,
+                prompt_config=self.service.config.raw,
+            )
+        except Exception:
+            pass
+        snap = machine.snapshot()
+        return {
+            "state": state,
+            "result_text": result_text,
+            "response_text": result_text,
+            "executed": executed,
+            "vema_pending": bool(snap.get("pending")),
+            "vema_phase": snap.get("phase"),
+            "vema_txn_id": snap.get("txn_id"),
+            "vema_candidates": snap.get("candidates") or handled.candidates,
+            "spoken_summary": handled.spoken_summary,
+            "action": handled.action,
+            "skip_speech": False,
+            "response_phase": "answer",
+            "response_show_answer": True,
+        }
+
+    def vema_reject(self) -> dict[str, Any]:
+        """Explicit Aqua Reject — clears pending confirmation; releases MQ path."""
+        from context.vema_confirmation import get_confirmation_machine
+        from context.vema_speech import speak_vema_summary
+
+        handled = get_confirmation_machine().reject()
+        try:
+            speak_vema_summary(
+                handled.spoken_summary,
+                prompt_config=self.service.config.raw,
+            )
+        except Exception:
+            pass
+        return {
+            "state": "Rejected",
+            "result_text": handled.message,
+            "response_text": handled.message,
+            "executed": False,
+            "vema_pending": False,
+            "vema_phase": "idle",
+            "vema_candidates": [],
+            "spoken_summary": handled.spoken_summary,
+            "action": "cancelled",
+            "skip_speech": False,
+            "response_phase": "answer",
+            "response_show_answer": True,
+        }
+
+    def vema_select_candidate(self, ordinal: int) -> dict[str, Any]:
+        """Select a candidate index without executing remote work."""
+        from context.vema_confirmation import get_confirmation_machine
+        from context.vema_speech import speak_vema_summary
+
+        handled = get_confirmation_machine().select_candidate(int(ordinal))
+        try:
+            speak_vema_summary(
+                handled.spoken_summary,
+                prompt_config=self.service.config.raw,
+            )
+        except Exception:
+            pass
+        snap = get_confirmation_machine().snapshot()
+        return {
+            "state": "Completed",
+            "result_text": handled.message,
+            "response_text": handled.message,
+            "executed": False,
+            "vema_pending": True,
+            "vema_phase": snap.get("phase"),
+            "vema_candidates": snap.get("candidates") or handled.candidates,
+            "spoken_summary": handled.spoken_summary,
+            "action": handled.action,
+            "response_phase": "answer",
+            "response_show_answer": True,
+        }
 
     def set_vema_enabled(self, enabled: bool) -> dict[str, Any]:
         """Opt-in Maestro (VEMA) handoff. Default off."""

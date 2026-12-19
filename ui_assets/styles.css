@@ -2080,3 +2080,43 @@ body[data-presentation="expanding"] .queue-panel {
   border: 1px solid rgba(0, 0, 0, 0.18);
   user-select: none;
 }
+
+/* VEGA 0.0.131 - VEMA Confirm / Reject */
+.vema-confirm-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.vema-confirm-bar[hidden] { display: none !important; }
+.vema-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.vema-cand {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 6px;
+  align-items: start;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.04);
+}
+.vema-cand[data-selected="true"] {
+  background: rgba(90, 160, 255, 0.18);
+}
+.vema-cand-idx { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.vema-cand-meta { opacity: 0.75; font-size: 11px; }
+.vema-confirm-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}

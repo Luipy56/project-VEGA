@@ -1,5 +1,10 @@
 # Changelog
 
+## Core experimental line (fork labels 0.0.128-fork to 0.0.136-fork)
+
+These notes belong to the accepted Core baseline. The fork patch numbers
+overlap the canonical 0.0.128 to 0.0.131 security releases below.
+
 ## 0.0.134-fork
 
 - Phase 2B.4: non-wake speech stays in ambient memory. Wake commands and typed input stay in conversation history only.
@@ -38,6 +43,32 @@
 
 - Experimental worktree version label: GUI title / Settings show `v0.0.128-fork` so this build is distinct from installed `v0.0.118`.
 - Patch bump policy: every material update increments patch; `-fork` suffix is kept.
+## Canonical security line
+
+## 0.0.130
+
+- AuthorizedMaestroEgress: sole outbound Maestro work boundary (fail closed; no unsafe bypass flag).
+- Preview cannot remote-work; confirmed resume sends prefer=resume / resume_only.
+- Legacy answer_vema_query and orchestrate routed through the same gate.
+- Host English VEMA speech via SpeechScheduler / Qwen3-TTS; stale MQ speech drain addressed at speak time.
+- Faithful operator prompt forwarding for delegation.
+
+0.0.129
+
+- VEMA confirmation contract: no legacy unsafe `maestro_work` when `safe_session_continuity` is off.
+- Model `session_ref` / `force_create` removed from the effective work tool path; Python owns routing.
+- Read-only resolve → confirm → execute; host English speakable text for confirm/ack.
+- Faithful operator prompt forwarding; `need_confirm` does not mark the turn as delegated.
+- Expose effective `safe_session_continuity` in VEMA settings (runtime merge).
+
+
+## 0.0.128
+
+- Safe VEMA session continuity (feature flag `safe_session_continuity`, default **off**).
+- Persistent user-confirmed `SessionBindingStore`; MRU cache is not a binding.
+- Model `session_ref` and `force_create` are untrusted and ignored when the flag is on.
+- Strict resolve → user confirmation → execute (read-only resolve; no work side effects).
+- Maestro keeps `[source:vema]` from authenticated gateway context; no duplicate SessionStore.
 
 ## 0.0.127
 

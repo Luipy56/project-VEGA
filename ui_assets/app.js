@@ -128,6 +128,10 @@
     resultBadge: document.getElementById("result-badge"),
     resultAction: document.getElementById("result-action"),
     resultDetail: document.getElementById("result-detail"),
+    vemaConfirmBar: document.getElementById("vema-confirm-bar"),
+    vemaCandidates: document.getElementById("vema-candidates"),
+    vemaConfirmBtn: document.getElementById("vema-confirm-btn"),
+    vemaRejectBtn: document.getElementById("vema-reject-btn"),
     resultCommand: document.getElementById("result-command"),
     responsePanel: document.getElementById("response-panel"),
     responseBadge: document.getElementById("response-badge"),
@@ -306,6 +310,83 @@
   function labelForIntent(intent) {
     if (!intent) return "—";
     return INTENT_LABELS[intent] || intent.replaceAll("_", " ");
+  }
+
+
+  let vemaSelectedOrdinal = null;
+
+  function renderVemaConfirmation(outcome) {
+    if (!els.vemaConfirmBar) return;
+    const pending = !!(outcome && outcome.vema_pending);
+    const cands = (outcome && outcome.vema_candidates) || [];
+    if (!pending || !cands.length) {
+      els.vemaConfirmBar.hidden = true;
+      if (els.vemaCandidates) els.vemaCandidates.innerHTML = "";
+      vemaSelectedOrdinal = null;
+      return;
+    }
+    els.vemaConfirmBar.hidden = false;
+    if (!els.vemaCandidates) return;
+    els.vemaCandidates.innerHTML = "";
+    cands.forEach((c) => {
+      const row = document.createElement("div");
+      row.className = "vema-cand";
+      row.setAttribute("role", "listitem");
+      const idx = c.index || 0;
+      const selected = !!c.selected || vemaSelectedOrdinal === idx;
+      row.dataset.selected = selected ? "true" : "false";
+      row.innerHTML =
+        `<span class="vema-cand-idx">${idx}</span>` +
+        `<span><div>${escapeHtml(c.title || "(untitled)")}</div>` +
+        `<div class="vema-cand-meta">${escapeHtml(
+          [c.project_id, c.host, c.ref ? String(c.ref).slice(0, 12) : ""]
+            .filter(Boolean)
+            .join(" · ")
+        )}</div></span>`;
+      row.addEventListener("click", () => {
+        vemaSelectedOrdinal = idx;
+        if (apiReady() && window.pywebview.api.vema_select_candidate) {
+          window.pywebview.api.vema_select_candidate(idx).then((res) => {
+            renderVemaConfirmation(res || { vema_pending: true, vema_candidates: cands.map((x) => ({
+              ...x,
+              selected: x.index === idx,
+            }))});
+            if (res && (res.response_text || res.result_text)) {
+              setResponseFromOutcome(res);
+            }
+          }).catch(() => {});
+        } else {
+          renderVemaConfirmation({
+            vema_pending: true,
+            vema_candidates: cands.map((x) => ({ ...x, selected: x.index === idx })),
+          });
+        }
+      });
+      els.vemaCandidates.appendChild(row);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+
+  function setResponseFromOutcome(outcome) {
+    try {
+      if (typeof applyOutcomeToResponsePanel === "function") {
+        applyOutcomeToResponsePanel(outcome);
+        return;
+      }
+    } catch (e) {}
+    if (els.responseBody) {
+      els.responseBody.textContent =
+        (outcome && (outcome.response_text || outcome.result_text)) || "";
+    }
+    renderVemaConfirmation(outcome || {});
   }
 
   function apiReady() {
@@ -2540,6 +2621,37 @@
   } else {
     focusCommand();
   }
+
+  if (els.vemaConfirmBtn) {
+    els.vemaConfirmBtn.addEventListener("click", async () => {
+      if (!apiReady() || !window.pywebview.api.vema_confirm) return;
+      try {
+        const res = await window.pywebview.api.vema_confirm(vemaSelectedOrdinal);
+        if (res) {
+          renderVemaConfirmation(res);
+          if (typeof setResponseFromOutcome === "function") setResponseFromOutcome(res);
+          else if (els.responseBody) {
+            els.responseBody.textContent = res.response_text || res.result_text || "";
+          }
+        }
+      } catch (e) {}
+    });
+  }
+  if (els.vemaRejectBtn) {
+    els.vemaRejectBtn.addEventListener("click", async () => {
+      if (!apiReady() || !window.pywebview.api.vema_reject) return;
+      try {
+        const res = await window.pywebview.api.vema_reject();
+        if (res) {
+          renderVemaConfirmation(res);
+          if (els.responseBody) {
+            els.responseBody.textContent = res.response_text || res.result_text || "";
+          }
+        }
+      } catch (e) {}
+    });
+  }
+
 })();
 
 try { window.addEventListener('pywebviewready', () => { modelStartup.start(); refreshGenerativeModelSettings(); }); } catch (e) {}
