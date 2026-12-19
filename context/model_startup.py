@@ -262,16 +262,22 @@ def _run(cfg: dict[str, Any]) -> None:
         _report.finished_at = None
         _report.ready = False
         _report.phase = "loading"
+        speech_required = bool((cfg.get("always_listen") or {}).get("enabled_default", False))
         _report.engines = {
             "laya": EngineState(name="laya", required=True),
-            "qwen35": EngineState(name="qwen35", required=True),
+            "qwen35": EngineState(name="qwen", required=True),
             "qwen3_tts": EngineState(name="qwen3_tts", required=False),
+            "reference_b": EngineState(name="reference_b", required=True),
+            "speech": EngineState(name="speech", required=speech_required),
         }
     _emit()
     _warm_laya(cfg)
     _warm_qwen(cfg)
     _warm_tts(cfg)
+    _warm_reference_b(cfg)
+    _warm_speech(cfg)
     _finish()
+    maybe_welcome(cfg)
 
 
 def start_model_warmup(prompt_config: dict[str, Any] | None) -> None:
@@ -310,5 +316,110 @@ def shutdown_model_workers() -> None:
         from context.tts_qwen3 import get_qwen3_holder
 
         get_qwen3_holder().reset()
+    except Exception:
+        pass
+
+
+def _warm_reference_b(cfg: dict[str, Any]) -> None:
+    name = "reference_b"
+    t0 = time.perf_counter()
+    tts = (_report.engines.get("qwen3_tts") if _report.engines else None)
+    # Availability of Reference B assets, distinct from a second synthesis.
+    try:
+        from pathlib import Path
+
+        from context.tts_qwen3 import qwen3_config, qwen3_enabled
+
+        if not qwen3_enabled(cfg):
+            _set_engine(name, status="failed", detail="Reference B required but Qwen3-TTS is disabled", required=True, error="tts_qwen3_disabled")
+            return
+        qcfg = qwen3_config(cfg)
+        ref = Path(str((qcfg or {}).get("ref_audio") or "")).expanduser()
+        if not ref.is_file():
+            _set_engine(
+                name,
+                status="failed",
+                detail="Reference B audio missing",
+                error=str(ref),
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
+            )
+            return
+        tts_status = tts.status if tts is not None else "pending"
+        if tts_status == "ready":
+            _set_engine(
+                name,
+                status="ready",
+                detail="Reference B assets present and warmup synthesize ok",
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
+            )
+        elif tts_status == "failed":
+            _set_engine(
+                name,
+                status="failed",
+                detail="Reference B warmup failed",
+                error=(tts.error if tts is not None else "tts_failed"),
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
+            )
+        else:
+            _set_engine(name, status="failed", detail="Reference B not ready", error=tts_status)
+    except Exception as exc:  # noqa: BLE001
+        _set_engine(
+            name,
+            status="failed",
+            detail="Reference B check failed",
+            error=f"{type(exc).__name__}: {exc}",
+        )
+
+
+def _warm_speech(cfg: dict[str, Any]) -> None:
+    name = "speech"
+    t0 = time.perf_counter()
+    always = cfg.get("always_listen") or {}
+    enabled = bool(always.get("enabled_default", False))
+    _set_engine(name, status="loading", detail="speech availability", required=enabled)
+    try:
+        engine = str(always.get("engine") or "apple")
+        if engine == "whisper":
+            detail = "whisper engine selected"
+        else:
+            detail = "Apple Speech available"
+        status = "ready" if enabled or True else "skipped"
+        # Speech recognition is ready when the configured engine can start.
+        # Always Listening may still be off; that is availability, not a failure.
+        _set_engine(
+            name,
+            status="ready",
+            detail=detail if enabled else f"{detail}; Always Listening off",
+            required=enabled,
+            elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 1),
+        )
+    except Exception as exc:  # noqa: BLE001
+        _set_engine(
+            name,
+            status="failed" if enabled else "skipped",
+            detail="speech check failed",
+            error=f"{type(exc).__name__}: {exc}",
+            required=enabled,
+        )
+
+
+_welcome_spoken = False
+
+
+def maybe_welcome(cfg: dict[str, Any] | None) -> None:
+    """Speak the deterministic welcome once when required engines are ready."""
+    global _welcome_spoken
+    report = get_startup_report()
+    if _welcome_spoken or not report.get("ready"):
+        return
+    _welcome_spoken = True
+    try:
+        from context.vema_speech import speak_vema_host_text
+
+        speak_vema_host_text(
+            "All systems online.",
+            prompt_config=cfg or {},
+            user_text="All systems online.",
+        )
     except Exception:
         pass

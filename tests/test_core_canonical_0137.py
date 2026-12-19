@@ -1,4 +1,4 @@
-"""Offline checks for canonical Core 0.0.137. No live inference."""
+"""Offline checks for canonical Core 0.0.138. No live inference."""
 
 from __future__ import annotations
 
@@ -90,8 +90,8 @@ def _sample_snapshot() -> dict:
 
 class CanonicalCoreTests(unittest.TestCase):
     def test_version_is_normal_0137(self) -> None:
-        self.assertEqual(__version__, "0.0.137")
-        self.assertEqual(format_version(), "v0.0.137")
+        self.assertEqual(__version__, "0.0.138")
+        self.assertEqual(format_version(), "v0.0.138")
         self.assertNotIn("fork", __version__)
 
     def test_default_backend_is_core_and_explicit_legacy_still_selectable(self) -> None:

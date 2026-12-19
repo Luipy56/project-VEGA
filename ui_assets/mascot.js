@@ -999,6 +999,31 @@
       }
     }
 
+    function drawInstrumentation(cx, cy, radius, color, alpha) {
+      const ticks = 64;
+      const inner = radius + 7;
+      ctx.save();
+      ctx.strokeStyle = `rgba(${color.r|0},${color.g|0},${color.b|0},${alpha * 0.42})`;
+      ctx.lineWidth = 1;
+      for (let i = 0; i < ticks; i++) {
+        const a = (i / ticks) * Math.PI * 2 - Math.PI / 2;
+        const major = i % 8 === 0;
+        const len = major ? 5.5 : 3;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+        ctx.lineTo(cx + Math.cos(a) * (inner + len), cy + Math.sin(a) * (inner + len));
+        ctx.stroke();
+      }
+      ctx.fillStyle = `rgba(${color.r|0},${color.g|0},${color.b|0},${alpha * 0.9})`;
+      const mark = radius + 12.5;
+      [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dy]) => {
+        ctx.beginPath();
+        ctx.arc(cx + dx * mark, cy + dy * mark, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+    }
+
     function drawEyes(cx, cy, radius, geo, color, alpha) {
       const pose = composeEyePose(
         { x: gazeX, y: gazeY },
@@ -1044,7 +1069,7 @@
       const cx = w * 0.5;
       const cy = h * 0.5;
       const scale = 1 + breath + (current.pulse || 0) * 0.5 * Math.sin(speakPhase * 0.7);
-      const radius = (Math.min(w, h) * 0.42) * scale;
+      const radius = (Math.min(w, h) * 0.36) * scale;
       const color = current.color || CYAN;
       const alpha = clamp(current.brightness, 0.12, 1);
 
@@ -1069,6 +1094,7 @@
       } else {
         drawRing(cx, cy, radius, current, color, alpha);
       }
+      drawInstrumentation(cx, cy, radius, color, alpha);
       // Eyes drawn in screen space (not rotating with ring).
       drawEyes(cx, cy, radius, current, color, alpha);
     }

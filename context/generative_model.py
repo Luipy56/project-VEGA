@@ -90,3 +90,81 @@ def apply_generative_model_to_raw(raw: dict[str, Any], model: str) -> str:
 
 def local_config_path(config_toml: Path) -> Path:
     return config_toml.with_name("config.local.toml")
+
+
+def list_loaded_ollama_models(
+    *,
+    base_url: str = DEFAULT_OLLAMA_BASE,
+    timeout_s: float = 5.0,
+) -> tuple[bool, list[str], str]:
+    """Return (ok, names, detail) from GET /api/ps. Residency, not inventory."""
+    url = f"{base_url.rstrip('/')}/api/ps"
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.URLError as exc:
+        return False, [], f"ollama_unreachable: {exc}"
+    except Exception as exc:  # noqa: BLE001
+        return False, [], f"{type(exc).__name__}: {exc}"
+    names: list[str] = []
+    for item in payload.get("models") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or item.get("model") or "").strip()
+        if name and name not in names:
+            names.append(name)
+    return True, names, "ok"
+
+
+def model_is_loaded(model: str, loaded: list[str]) -> bool:
+    want = (model or "").strip()
+    if not want:
+        return False
+    if want in loaded:
+        return True
+    stem = want.split(":")[0]
+    return any(stem and stem == str(name).split(":")[0] and want.split(":")[-1] in str(name) for name in loaded) or any(
+        str(name).startswith(want) or want.startswith(str(name)) for name in loaded
+    )
+
+
+def load_ollama_model(
+    model: str,
+    *,
+    base_url: str = DEFAULT_OLLAMA_BASE,
+    timeout_s: float = 120.0,
+) -> tuple[bool, str]:
+    """Ask Ollama to load an installed model. Never pulls or downloads."""
+    cleaned = (model or "").strip()
+    if not cleaned:
+        return False, "empty_model"
+    body = json.dumps(
+        {
+            "model": cleaned,
+            "prompt": "OK",
+            "stream": False,
+            "keep_alive": "30m",
+            "options": {"num_predict": 1},
+            "think": False,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        f"{base_url.rstrip('/')}/api/generate",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        return False, f"{type(exc).__name__}: {exc}"
+    if payload.get("error"):
+        return False, str(payload.get("error"))
+    ok, loaded, detail = list_loaded_ollama_models(base_url=base_url)
+    if not ok:
+        return False, detail
+    if not model_is_loaded(cleaned, loaded):
+        return False, "model_not_resident_after_load"
+    return True, "ok"

@@ -1017,10 +1017,12 @@ class VegaApi:
         return self.get_context_settings()
 
     def get_generative_model_settings(self) -> dict[str, Any]:
-        """Selected generative Ollama model + installed tags (/api/tags)."""
+        """Installed Ollama models, configured chat model, and resident models."""
         from context.generative_model import (
             FALLBACK_MODEL,
+            list_loaded_ollama_models,
             list_ollama_model_names,
+            model_is_loaded,
             ollama_base_url,
             resolve_generative_model,
         )
@@ -1029,50 +1031,134 @@ class VegaApi:
         selected = resolve_generative_model(raw)
         base = ollama_base_url(raw)
         ok, names, detail = list_ollama_model_names(base_url=base)
-        # Ensure the selected tag appears even if Ollama is briefly down.
+        pok, loaded, pdetail = list_loaded_ollama_models(base_url=base)
         options = list(names)
-        if selected and selected not in options:
-            options = [selected] + options
-        if FALLBACK_MODEL not in options:
-            options = options + [FALLBACK_MODEL]
+        loaded_name = ""
+        for name in loaded:
+            if model_is_loaded(selected, [name]) or name == selected:
+                loaded_name = name
+                break
+        if not loaded_name and loaded:
+            loaded_name = loaded[0]
         return {
             "selected": selected,
+            "configured": selected,
+            "loaded": loaded_name,
+            "loaded_models": loaded,
             "fallback": FALLBACK_MODEL,
             "options": options,
             "ollama_ok": ok,
-            "ollama_detail": detail,
+            "ollama_detail": detail if ok else detail,
+            "residency_ok": pok,
+            "residency_detail": pdetail,
             "base_url": base,
+            "empty": bool(ok and not options),
         }
 
     def set_generative_model(self, model: str) -> dict[str, Any]:
-        """Persist last-selected generative model and invalidate agent cache."""
+        """Compatibility entry. Persist only after a verified load."""
+        return self.apply_generative_model(model)
+
+    def apply_generative_model(self, model: str) -> dict[str, Any]:
+        """Load the chosen installed model, verify residency, then persist."""
         from context.generative_model import (
             FALLBACK_MODEL,
             apply_generative_model_to_raw,
+            list_ollama_model_names,
+            load_ollama_model,
             local_config_path,
+            ollama_base_url,
+            resolve_generative_model,
         )
         from context.pydantic_ai_backend import invalidate_pydantic_agent
 
+        snap = self._mq.snapshot()
+        if snap.get("has_work") or snap.get("busy"):
+            return {
+                **self.get_generative_model_settings(),
+                "error": "VEGA is busy. Apply the model when idle.",
+            }
+        previous = resolve_generative_model(self.service.config.raw)
         cleaned = str(model or "").strip() or FALLBACK_MODEL
+        base = ollama_base_url(self.service.config.raw)
+        ok, names, detail = list_ollama_model_names(base_url=base)
+        if not ok:
+            return {**self.get_generative_model_settings(), "error": f"Ollama unavailable: {detail}"}
+        if cleaned not in names:
+            return {
+                **self.get_generative_model_settings(),
+                "error": f"Model is not installed: {cleaned}",
+            }
+        loaded_ok, load_detail = load_ollama_model(cleaned, base_url=base)
+        if not loaded_ok:
+            # Recover the previous model when the new load fails.
+            if previous and previous != cleaned:
+                load_ollama_model(previous, base_url=base)
+            return {
+                **self.get_generative_model_settings(),
+                "error": f"Could not load {cleaned}: {load_detail}",
+            }
         apply_generative_model_to_raw(self.service.config.raw, cleaned)
         try:
             update_generative_model_toml(
                 local_config_path(self._config_path), model=cleaned
             )
         except Exception as exc:  # noqa: BLE001
+            apply_generative_model_to_raw(self.service.config.raw, previous)
+            if previous:
+                load_ollama_model(previous, base_url=base)
             return {**self.get_generative_model_settings(), "error": str(exc)}
         try:
             invalidate_pydantic_agent(reason=f"model_change:{cleaned}")
         except Exception:
             pass
-        # Warm the newly selected model in the background (non-blocking).
-        try:
-            from context.model_startup import retry_model_warmup
-
-            retry_model_warmup(self.service.config.raw)
-        except Exception:
-            pass
         return self.get_generative_model_settings()
+
+    def get_memory_glance(self) -> dict[str, Any]:
+        """Compact real memory glance for the response footer. No invented values."""
+        try:
+            from context.vega_core.operations import system_status
+
+            payload = system_status()
+            result = payload.get("result") if isinstance(payload, dict) else {}
+            rows = []
+            if isinstance(result, dict):
+                sections = result.get("sections") or {}
+                mem = sections.get("memory") if isinstance(sections, dict) else None
+                if isinstance(mem, list):
+                    rows = mem
+            values = {}
+            for row in rows:
+                if isinstance(row, dict) and row.get("metric"):
+                    values[str(row.get("metric"))] = row.get("value")
+            def _num(key):
+                raw = values.get(key)
+                try:
+                    return int(raw)
+                except Exception:
+                    return None
+            total = _num("mem_physical_total_bytes")
+            used = _num("mem_used_approx_bytes")
+            free = _num("mem_free_bytes")
+            avail = _num("mem_available_approx_bytes")
+            if avail is None and total is not None and used is not None:
+                avail = max(0, total - used)
+            def gib(n):
+                if n is None:
+                    return None
+                return round(n / (1024 ** 3), 1)
+            return {
+                "ok": total is not None and used is not None,
+                "total_bytes": total,
+                "used_bytes": used,
+                "available_bytes": avail,
+                "free_bytes": free,
+                "used_gib": gib(used),
+                "available_gib": gib(avail),
+                "total_gib": gib(total),
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)}
 
     def get_vema_settings(self) -> dict[str, Any]:
         raw = self.service.config.raw.get("vema", {}) or {}
@@ -1532,7 +1618,7 @@ class VegaApi:
                     try:
                         b = nsw.standardWindowButton_(btn)
                         if b is not None:
-                            b.setHidden_(True)
+                            b.setHidden_(False)
                     except Exception:  # noqa: BLE001
                         pass
                 try:
@@ -1555,10 +1641,11 @@ class VegaApi:
                     except Exception:  # noqa: BLE001
                         pass
                 try:
-                    nsw.setTitlebarAppearsTransparent_(False)
-                    nsw.setTitleVisibility_(AppKit.NSWindowTitleVisible)
+                    nsw.setTitle_("VEGA")
+                    nsw.setTitlebarAppearsTransparent_(True)
+                    nsw.setTitleVisibility_(AppKit.NSWindowTitleHidden)
                     mask = int(nsw.styleMask())
-                    mask &= ~int(AppKit.NSWindowStyleMaskFullSizeContentView)
+                    mask |= int(AppKit.NSWindowStyleMaskFullSizeContentView)
                     nsw.setStyleMask_(mask)
                 except Exception:  # noqa: BLE001
                     pass
@@ -1804,6 +1891,27 @@ class VegaApi:
             except Exception as exc:  # noqa: BLE001
                 return {"ok": False, "error": str(exc), "presentation": self.get_presentation()}
             return {"ok": True, "presentation": self.get_presentation()}
+
+    def set_chrome_title(self, title: str) -> bool:
+        """Set the native window title. Settings uses its own title."""
+        want = str(title or "VEGA").strip() or "VEGA"
+        native = self._ns_window()
+        if native is None:
+            return False
+
+        def _apply() -> None:
+            try:
+                native.setTitle_(want)
+            except Exception:
+                pass
+
+        try:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(_apply)
+        except Exception:
+            _apply()
+        return True
 
     def set_always_on_top(self, enabled: bool) -> dict[str, Any]:
         want = bool(enabled)
@@ -2088,7 +2196,7 @@ def run_app(service: CommandService) -> int:
     entry = str(INDEX.resolve())
 
     window_kwargs: dict[str, Any] = {
-        "title": f"VEGA {format_version()}",
+        "title": "VEGA",
         "url": entry,
         "js_api": api,
         "width": width,
@@ -2098,7 +2206,7 @@ def run_app(service: CommandService) -> int:
         "on_top": on_top,
         "text_select": True,
         "confirm_close": False,
-        "background_color": "#1c1c1e",
+        "background_color": "#f4f8fb",
         "transparent": True,
         "vibrancy": True,
         "shadow": True,
@@ -2109,6 +2217,7 @@ def run_app(service: CommandService) -> int:
 
     window = webview.create_window(**window_kwargs)
     holder["window"] = window
+
     if start_companion:
 
         def _apply_start_companion_chrome(*_args: Any) -> None:
@@ -2337,8 +2446,53 @@ def run_app(service: CommandService) -> int:
     except Exception:  # noqa: BLE001
         pass
 
+    def _tune_glass(*_args: Any) -> None:
+        native = getattr(window, "native", None)
+        if native is None:
+            return
+
+        def _apply() -> None:
+            try:
+                import AppKit
+
+                native.setTitle_("VEGA")
+                native.setTitlebarAppearsTransparent_(True)
+                native.setTitleVisibility_(AppKit.NSWindowTitleHidden)
+                try:
+                    native.setAppearance_(
+                        AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameAqua)
+                    )
+                except Exception:
+                    pass
+                mask = int(native.styleMask())
+                mask |= int(AppKit.NSWindowStyleMaskFullSizeContentView)
+                native.setStyleMask_(mask)
+                content = native.contentView()
+                views = list(content.subviews()) if content is not None else []
+                for view in views:
+                    if view.className() == "NSVisualEffectView":
+                        view.setMaterial_(AppKit.NSVisualEffectMaterialPopover)
+                        view.setBlendingMode_(AppKit.NSVisualEffectBlendingModeBehindWindow)
+                        view.setState_(AppKit.NSVisualEffectStateActive)
+            except Exception:
+                pass
+
+        try:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(_apply)
+        except Exception:
+            _apply()
+
+    try:
+        window.events.shown += _tune_glass
+    except Exception:  # noqa: BLE001
+        pass
+
     from listen.logging_util import log_event
     log_event("ui", "app.started", level="INFO", version=__version__)
+
+
     webview.start(debug=False)
     speech.shutdown()
     return 0

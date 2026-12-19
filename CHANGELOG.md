@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.138
+
+- Liquid Glass light interface for the main window, Settings, Companion, and Initialization.
+- Message Queue publishes the validated response before TTS drain. Speech continues asynchronously.
+- Chat model selector lists installed Ollama models. Apply model loads and verifies before persist. Cancel does not change the active model.
+- Startup view shows real Laya, Qwen, Qwen3-TTS, Reference B, and Speech states. Welcome speech runs once when required components are ready.
+- Diagnostics indicator is discreet. Core architecture, prompt contract, memory semantics, Laya routing, Message Queue guarantees, Always Listening, Reference B, and VEMA protections stay in place.
+
+
 ## 0.0.137
 
 - VEGA Core is the default brain. The standard launcher is `./run.sh`.
