@@ -1,4 +1,4 @@
-"""VEGA Core turn orchestrator (experimental)."""
+"""VEGA Core turn orchestrator."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from assemble import (
+from .assemble import (
     Budget,
     OversizedRequestError,
     assemble_ollama_messages,
@@ -16,14 +16,14 @@ from assemble import (
     load_schema,
     load_system_prompt,
 )
-from dispatch import (
+from .dispatch import (
     DispatchError,
     any_operation_failed,
     dispatch_actions,
     maybe_needs_followup_inference,
 )
-from memory import MemoryBundle
-from validate import parse_and_validate, route_outputs
+from .memory import MemoryBundle
+from .validate import parse_and_validate, route_outputs
 
 ROOT = Path(__file__).resolve().parent
 
@@ -222,10 +222,7 @@ class VegaCore:
 
             messages, meta = assemble_ollama_messages(
                 self.memory,
-                user_text=user_text if rounds == 1 else (
-                    "Using only the verified operation result, produce the "
-                    "user-facing JSON response. speech/display only. No actions."
-                ),
+                user_text=user_text,
                 system_prompt=self.system_prompt,
                 verified_result=verified,
                 include_ambient=pack_ambient and rounds == 1,
@@ -576,7 +573,7 @@ def example_ollama_payload(
     num_predict: int = 2048,
 ) -> dict[str, Any]:
     """Document the intended /api/chat body (not sent in offline phase)."""
-    from ollama_client import build_chat_body
+    from .ollama_client import build_chat_body
 
     body = build_chat_body(
         messages,

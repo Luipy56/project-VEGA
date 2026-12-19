@@ -3,15 +3,14 @@
 Policy:
 * Patch increments on every material update (default bump).
 * Minor and major change only when the operator explicitly asks.
-* Experimental worktree builds keep a ``-fork`` suffix so the GUI
-  title is distinct from installed release apps (e.g. 0.0.118).
+* Canonical releases use a normal MAJOR.MINOR.PATCH number.
 """
 
 from __future__ import annotations
 
 import re
 
-__version__ = "0.0.136-fork"
+__version__ = "0.0.137"
 
 _VERSION_RE = re.compile(
     r"^(?:[vV])?(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)"

@@ -97,9 +97,9 @@ safe_session_continuity = false
 # Empty = fall back to [context] ollama_model. Evaluate models separately.
 ollama_model = "qwen3.5:9b"
 
-# Qwen harness: pydantic_ai (default). Rollback: agent_local or ollama_structured.
+# Qwen harness: vega_core (default). Explicit rollback: pydantic_ai, agent_local, or ollama_structured.
 [agent]
-backend = "pydantic_ai"
+backend = "vega_core"
 
 [agent_local]
 prompt_variant = "a1"  # a0 baseline | a1 improved; compare before flipping
@@ -112,7 +112,7 @@ session_persistence = false
 timeout_seconds = 180
 mode = "ask"
 
-# Pydantic AI is the default Qwen backend (native tools + conversation memory).
+# Legacy Pydantic AI harness. Not the default. Core does not fall back to it.
 [pydantic_ai]
 enabled = true
 model = "qwen3.5:9b"

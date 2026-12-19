@@ -160,8 +160,7 @@ class SilentJsonTests(unittest.TestCase):
         self.assertIn(reason, {"silent_no_audio", "complete"})
 
     def test_empty_object_is_silent_ok(self) -> None:
-        sys.path.insert(0, str(ROOT / "experiments" / "phase2b" / "vega_core"))
-        from core import VegaCore
+        from context.vega_core.core import VegaCore
 
         core = VegaCore(execute_allowed=False)
         res = core.turn(

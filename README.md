@@ -33,6 +33,15 @@ Architecture diagram: [test.ldeluipy.es/#vega](https://test.ldeluipy.es/#vega).
 ./run.sh --version
 ```
 
+
+## Brain and launcher
+
+VEGA Core is the default brain. Start the app with `./run.sh`.
+Diagnostics stay off unless `VEGA_CORE_DIAG=1`.
+Live Maestro stays disabled until a later acceptance.
+Legacy harnesses run only when `[agent] backend` or `VEGA_AGENT_BACKEND` selects them.
+Core does not fall back to those harnesses.
+
 ## What you get
 
 | Piece | Notes |

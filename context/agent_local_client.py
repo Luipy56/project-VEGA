@@ -545,5 +545,5 @@ def agent_backend_name(raw: Mapping[str, Any] | None) -> str:
             return "pydantic_ai"
         if backend in {"ollama", "ollama_structured", "structured", "legacy"}:
             return "ollama_structured"
-    # No explicit backend: pydantic_ai is the product default.
-    return "pydantic_ai"
+    # No explicit backend: VEGA Core is the product default.
+    return "vega_core"

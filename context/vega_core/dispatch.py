@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from operations import format_system_status_for_model, system_status
+from .operations import format_system_status_for_model, system_status
 
 
 class DispatchError(RuntimeError):

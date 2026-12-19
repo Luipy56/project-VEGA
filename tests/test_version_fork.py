@@ -1,19 +1,17 @@
+"""Canonical version is a normal release number."""
+
+from __future__ import annotations
+
 import unittest
 
-from version import __version__, format_version, parse_version, version_tuple
+from version import __version__, format_version, parse_version
 
 
-class VersionForkTests(unittest.TestCase):
-    def test_current_is_fork_and_bumped(self) -> None:
-        self.assertEqual(__version__, "0.0.132-fork")
-        self.assertEqual(format_version(), "v0.0.132-fork")
-        self.assertEqual(version_tuple(), (0, 0, 132))
-        self.assertEqual(parse_version()[3], "fork")
+class CanonicalVersionTests(unittest.TestCase):
+    def test_current_is_normal_release(self) -> None:
+        self.assertEqual(__version__, "0.0.137")
+        self.assertEqual(format_version(), "v0.0.137")
+        self.assertEqual(parse_version()[3], "")
 
-    def test_plain_release_still_parses(self) -> None:
-        self.assertEqual(parse_version("0.0.118"), (0, 0, 118, ""))
+    def test_parser_still_accepts_legacy_suffix(self) -> None:
         self.assertEqual(parse_version("v0.0.118-fork"), (0, 0, 118, "fork"))
-
-
-if __name__ == "__main__":
-    unittest.main()

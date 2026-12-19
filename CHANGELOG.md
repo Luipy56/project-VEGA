@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.137
+
+- VEGA Core is the default brain. The standard launcher is `./run.sh`.
+- Core runtime moved from experiments to `context/vega_core`, with the editable prompt and JSON schemas.
+- No silent fallback to legacy orchestration. Live Maestro stays disabled.
+- Diagnostics and transcripts stay off unless `VEGA_CORE_DIAG=1` or `VEGA_LOG_TRANSCRIPTS=1`.
+- `system_status` sends a compact valid snapshot with human-readable units. JSON is not sliced.
+- The response-only round keeps the original user request.
+- Reference B strict voice, Laya, Message Queue, listening protection, and VEMA 0.0.128-0.0.131 protections stay in place.
+
+
 ## Core experimental line (fork labels 0.0.128-fork to 0.0.136-fork)
 
 These notes belong to the accepted Core baseline. The fork patch numbers

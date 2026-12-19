@@ -12,16 +12,14 @@ from unittest.mock import MagicMock
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-CORE = ROOT / "experiments" / "phase2b" / "vega_core"
-if str(CORE) not in sys.path:
-    sys.path.insert(0, str(CORE))
+CORE = ROOT / "context" / "vega_core"
 
-from assemble import assemble_ollama_messages, content_chars  # noqa: E402
+from context.vega_core.assemble import assemble_ollama_messages, content_chars  # noqa: E402
 from context.vega_core_backend import _sync_history_to_delivery  # noqa: E402
-from core import VegaCore  # noqa: E402
+from context.vega_core.core import VegaCore  # noqa: E402
 from listen.listening_gate import reset_listening_gate_for_tests  # noqa: E402
 from listen.manager import AlwaysListenManager  # noqa: E402
-from memory import MemoryBundle, format_context_time  # noqa: E402
+from context.vega_core.memory import MemoryBundle, format_context_time  # noqa: E402
 
 PROMPT = (CORE / "prompts" / "system.txt").read_text(encoding="utf-8")
 

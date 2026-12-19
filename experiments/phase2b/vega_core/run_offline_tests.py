@@ -8,18 +8,18 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from assemble import Budget, content_chars, est_tokens  # noqa: E402
-from core import VegaCore, example_ollama_payload  # noqa: E402
-from memory import MemoryBundle, monotonic_clock  # noqa: E402
-from ollama_client import build_chat_body, chat, parse_chat_response  # noqa: E402
-from operations import mock_system_status  # noqa: E402
-from validate import ValidationError, parse_and_validate, route_outputs  # noqa: E402
+from context.vega_core.assemble import Budget, content_chars, est_tokens  # noqa: E402
+from context.vega_core.core import VegaCore, example_ollama_payload  # noqa: E402
+from context.vega_core.memory import MemoryBundle, monotonic_clock  # noqa: E402
+from context.vega_core.ollama_client import build_chat_body, chat, parse_chat_response  # noqa: E402
+from context.vega_core.operations import mock_system_status  # noqa: E402
+from context.vega_core.validate import ValidationError, parse_and_validate, route_outputs  # noqa: E402
 
-FIXTURES = ROOT.parent / "fixtures"
-OUT = ROOT / "out"
+FIXTURES = ROOT / "experiments" / "phase2b" / "fixtures"
+OUT = Path(__file__).resolve().parent / "out"
 OUT.mkdir(parents=True, exist_ok=True)
 
 
@@ -616,7 +616,7 @@ class PayloadExampleTests(unittest.TestCase):
     def test_write_example_payload(self) -> None:
         core = VegaCore()
         core.memory.ambient.append("ambient: favorite color red")
-        from assemble import assemble_ollama_messages
+        from context.vega_core.assemble import assemble_ollama_messages
 
         messages, meta = assemble_ollama_messages(
             core.memory,

@@ -14,13 +14,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-CORE = ROOT / "experiments" / "phase2b" / "vega_core"
-if str(CORE) not in sys.path:
-    sys.path.insert(0, str(CORE))
+CORE = ROOT / "context" / "vega_core"
 
 from context import core_run_diag  # noqa: E402
 from listen import logging_util  # noqa: E402
-from ollama_client import parse_chat_response  # noqa: E402
+from context.vega_core.ollama_client import parse_chat_response  # noqa: E402
 
 
 class Phase2B3ObservabilityTests(unittest.TestCase):
@@ -53,11 +51,13 @@ class Phase2B3ObservabilityTests(unittest.TestCase):
 
             self.assertFalse(_diag_enabled())
         run_sh = (ROOT / "run.sh").read_text(encoding="utf-8")
-        self.assertNotIn("VEGA_CORE_DIAG", run_sh)
+        self.assertIn('VEGA_CORE_DIAG="${VEGA_CORE_DIAG:-0}"', run_sh)
+        self.assertIn('VEGA_LOG_TRANSCRIPTS="${VEGA_LOG_TRANSCRIPTS:-0}"', run_sh)
         launcher = (ROOT / "scripts" / "launch_vega_core_experimental.sh").read_text(
             encoding="utf-8"
         )
-        self.assertIn('VEGA_CORE_DIAG="${VEGA_CORE_DIAG:-1}"', launcher)
+        self.assertIn("./run.sh", launcher)
+        self.assertNotIn("VEGA_CORE_DIAG:-1", launcher)
 
     def test_parse_keeps_provider_durations_without_inventing(self) -> None:
         parsed = parse_chat_response(

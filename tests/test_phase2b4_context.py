@@ -10,18 +10,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-CORE = ROOT / "experiments" / "phase2b" / "vega_core"
-if str(CORE) not in sys.path:
-    sys.path.insert(0, str(CORE))
+CORE = ROOT / "context" / "vega_core"
 
-from assemble import assemble_ollama_messages  # noqa: E402
+from context.vega_core.assemble import assemble_ollama_messages  # noqa: E402
 from context.buffer import ContextConfig, TemporalBuffer  # noqa: E402
 from context.vega_core_backend import (  # noqa: E402
     _sync_history_to_delivery,
     ambient_source_allowed,
 )
-from core import VegaCore  # noqa: E402
-from memory import MemoryBundle  # noqa: E402
+from context.vega_core.core import VegaCore  # noqa: E402
+from context.vega_core.memory import MemoryBundle  # noqa: E402
 
 PROMPT = (CORE / "prompts" / "system.txt").read_text(encoding="utf-8")
 

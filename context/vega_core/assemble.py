@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from memory import MemoryBundle, format_observation
+from .memory import MemoryBundle, format_observation
 
 
 CHARS_PER_TOKEN = 4

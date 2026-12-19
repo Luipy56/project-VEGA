@@ -1,18 +1,13 @@
-"""Experimental VEGA Core inference backend (no Pydantic AI).
+"""VEGA Core inference backend (no Pydantic AI).
 
-Selected via::
-
-    export VEGA_AGENT_BACKEND=vega_core
-
-Fail closed if the experimental Core package cannot be imported.
-Never silently falls back to pydantic_ai / legacy harness.
+Core is the default brain. An explicit VEGA_AGENT_BACKEND value may select
+a legacy harness for rollback. Core never falls back silently.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-import sys
 import threading
 import time
 import uuid
@@ -27,27 +22,20 @@ from context.generative_model import FALLBACK_MODEL, resolve_generative_model
 EventCallback = Callable[[str, dict[str, Any]], None]
 
 _ROOT = Path(__file__).resolve().parents[1]
-_CORE_DIR = _ROOT / "experiments" / "phase2b" / "vega_core"
+_CORE_DIR = _ROOT / "context" / "vega_core"
 _lock = threading.RLock()
 _core_instance: Any | None = None
 _last_diag: dict[str, Any] | None = None
 _IMPORT_ERROR: str | None = None
 
 
-def _ensure_core_path() -> None:
-    core = str(_CORE_DIR)
-    if core not in sys.path:
-        sys.path.insert(0, core)
-
-
 def core_import_ok() -> tuple[bool, str]:
-    """Return (ok, detail). Used by launcher gates."""
+    """Return (ok, detail). Used by launcher gates. No legacy fallback."""
     global _IMPORT_ERROR
     try:
-        _ensure_core_path()
-        import core as _core  # type: ignore  # noqa: F401
-        import ollama_client as _oc  # type: ignore  # noqa: F401
-        import validate as _v  # type: ignore  # noqa: F401
+        from context.vega_core import core as _core
+        from context.vega_core import ollama_client as _oc
+        from context.vega_core import validate as _v
 
         del _core, _oc, _v
         _IMPORT_ERROR = None
@@ -101,10 +89,9 @@ def startup_verification(*, prompt_config: Mapping[str, Any] | None = None) -> d
     """Collect visible startup identity for logs / preflight."""
     ok, detail = core_import_ok()
     if not ok:
-        raise RuntimeError(f"experimental_core_unavailable: {detail}")
+        raise RuntimeError(f"vega_core_unavailable: {detail}")
 
-    _ensure_core_path()
-    from assemble import Budget, load_schema, load_system_prompt  # type: ignore
+    from context.vega_core.assemble import Budget, load_schema, load_system_prompt
 
     system = load_system_prompt(_CORE_DIR)
     schema = load_schema(_CORE_DIR, response_only=False)
@@ -133,7 +120,7 @@ def startup_verification(*, prompt_config: Mapping[str, Any] | None = None) -> d
     payload = {
         "git_commit": commit,
         "launcher_name": os.environ.get("VEGA_LAUNCHER_NAME")
-        or "VEGA Core Experimental",
+        or "VEGA",
         "effective_harness": "vega_core",
         "model": model,
         "provider_endpoint": "http://127.0.0.1:11434/api/chat",
@@ -170,7 +157,7 @@ def startup_verification(*, prompt_config: Mapping[str, Any] | None = None) -> d
         except Exception:
             pass
     # Visible banner for terminal / preflight capture
-    print("=== VEGA Core Experimental — startup verification ===", flush=True)
+    print("=== VEGA Core startup verification ===", flush=True)
     for k, v in payload.items():
         print(f"{k}={v}", flush=True)
     print("=== end startup verification ===", flush=True)
@@ -179,10 +166,9 @@ def startup_verification(*, prompt_config: Mapping[str, Any] | None = None) -> d
 
 def _get_core(*, execute_allowed: bool, cancel_event: Any | None) -> Any:
     global _core_instance
-    _ensure_core_path()
-    from core import VegaCore  # type: ignore
-    from memory import monotonic_clock  # type: ignore
-    from operations import mock_system_status  # type: ignore
+    from context.vega_core.core import VegaCore
+    from context.vega_core.memory import monotonic_clock
+    from context.vega_core.operations import mock_system_status
 
     def collector() -> dict[str, Any]:
         try:
@@ -219,8 +205,7 @@ def _get_core(*, execute_allowed: bool, cancel_event: Any | None) -> Any:
 
 
 def _make_provider(schema_full: dict[str, Any], schema_only: dict[str, Any], budget: Any):
-    _ensure_core_path()
-    from ollama_client import chat  # type: ignore
+    from context.vega_core.ollama_client import chat
 
     def provider(messages: list[dict[str, str]], meta: dict[str, Any]) -> dict[str, Any]:
         response_only = bool(meta.get("response_only"))
@@ -580,7 +565,7 @@ def orchestrate_vega_core_query(
         return OrchestrationResult(
             ok=False,
             text="",
-            reason=f"experimental_core_unavailable: {detail}",
+            reason=f"vega_core_unavailable: {detail}",
             status="core_missing",
             iterations=0,
             elapsed_ms=(time.perf_counter() - started) * 1000.0,
@@ -649,8 +634,7 @@ def orchestrate_vega_core_query(
             error=str(exc),
         )
 
-    _ensure_core_path()
-    from assemble import Budget, load_schema  # type: ignore
+    from context.vega_core.assemble import Budget, load_schema
 
     budget = Budget()
     schema_full = load_schema(_CORE_DIR, response_only=False)

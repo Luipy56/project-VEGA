@@ -406,7 +406,7 @@ class Qwen3TtsBackend:
     ) -> bool:
         """Single fallback: RVC if allowed/available, else say. Never after play.
 
-        When VEGA_TTS_REF_B_STRICT is on (Core Experimental), never switch voice:
+        When VEGA_TTS_REF_B_STRICT is on, never switch voice:
         refuse Apple say / RVC and leave display/error to the caller.
         """
         import os

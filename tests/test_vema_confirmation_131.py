@@ -74,7 +74,7 @@ def _store() -> Any:
 
 class Version131Tests(unittest.TestCase):
     def test_version(self) -> None:
-        self.assertEqual(__version__, "0.0.131")
+        self.assertEqual(__version__, "0.0.137")
 
 
 class MarkerAndMetaTests(unittest.TestCase):
